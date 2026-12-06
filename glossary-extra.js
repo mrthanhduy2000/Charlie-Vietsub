@@ -52,23 +52,34 @@
         const hv = haveOf(g), have = hv.set;
         if (RISKY && (!riskySeen || riskySeen.size !== RISKY.length)) riskySeen = new Set(RISKY);
         const vis = viIndex();
+        const str = String(text);
         let n = 0;
-        for (const raw of String(text).split("\n")) {
-            let line = raw.trim();
-            if (!line || line.startsWith("#")) continue;
+        for (let pos = 0, len = str.length; pos < len;) {
+            let end = str.indexOf("\n", pos);
+            if (end === -1) end = len;
+            let line = str.slice(pos, end).trim();
+            pos = end + 1;
+            if (!line || line.charCodeAt(0) === 35) continue;
+            const rawLine = line;
             let risky = false, keep = false;
-            if (line[0] === "~") { risky = true; line = line.slice(1); }
-            else if (line[0] === "=") { keep = true; line = line.slice(1); }
-            const parts = line.split("|");
-            const en = parts[0].trim(), vi = (parts[1] || "").trim();
-            if (!en || parts.length > 2 || (parts.length === 2 && !vi)) { report.issues.push(`${key}: "${raw.trim()}" malformed`); continue; }
+            const c0 = line.charCodeAt(0);
+            if (c0 === 126) { risky = true; line = line.slice(1); }
+            else if (c0 === 61) { keep = true; line = line.slice(1); }
+            const bar = line.indexOf("|");
+            const extraBar = bar !== -1 && line.indexOf("|", bar + 1) !== -1;
+            const en = (bar === -1 ? line : line.slice(0, bar)).trim();
+            const vi = bar === -1 ? "" : line.slice(bar + 1).trim();
+            if (!en || extraBar || (bar !== -1 && !vi)) { report.issues.push(`${key}: "${rawLine}" malformed`); continue; }
             if (vi && DASH.test(vi)) { report.issues.push(`${key}: "${en}" long dash`); continue; }
             const k = en.toLowerCase();
             if (!vi && !keep && k === en && !hasUpperLetter.test(en)) { report.issues.push(`${key}: "${en}" lowercase with no rendering and no =`); continue; }
             // (2.7.1) English writes these ordinary words capitalized, so the capital tells nothing:
             // the series "Wednesday" kept every weekday as written ("vào thứ Tư Wednesday", 8 times
             // in 2 of 75 saved videos). They need a rendering, never "kept as written"
-            if (!vi && (ALWAYS_CAPITALIZED.has(k) || (k.endsWith("s") && ALWAYS_CAPITALIZED.has(k.slice(0, -1))))) { report.issues.push(`${key}: "${en}" an everyday word English capitalizes, needs a rendering`); continue; }
+            if (!vi && (ALWAYS_CAPITALIZED.has(k) || (k.charCodeAt(k.length - 1) === 115 && ALWAYS_CAPITALIZED.has(k.slice(0, -1))))) {
+                report.issues.push(`${key}: "${en}" an everyday word English capitalizes, needs a rendering`);
+                continue;
+            }
             if (vi) {
                 const prior = vis.get(k);
                 if (prior === undefined) { vis.set(k, vi); g.vi[k] = vi; }

@@ -241,7 +241,11 @@ function escapeRegex(str) {
 
 // Muc co chu hoa -> phai so khop dung chu hoa (tranh "Excel" bat nham "excel")
 function needsExactCase(term) {
-    return /[A-Z]/.test(term);
+    for (let i = 0; i < term.length; i++) {
+        const c = term.charCodeAt(i);
+        if (c >= 65 && c <= 90) return true;
+    }
+    return false;
 }
 
 // A brand with a capital inside ("ChatGPT", "PyTorch", "iPhone") is also found in a lower-case caption:
@@ -249,9 +253,14 @@ function needsExactCase(term) {
 // not an English word ("palm" for PaLM, "rope" for RoPE, "got" for GoT): CST_LOOSE_BRAND_SKIP lists the
 // ones that are, made from a word list by tools/brand-loose-skip.js. Four letters at least.
 function isLooseBrand(term, skip) {
-    if (!/[a-z][A-Z]/.test(term)) return false;
+    let inner = false;
+    for (let i = 1; i < term.length; i++) {
+        const prev = term.charCodeAt(i - 1), cur = term.charCodeAt(i);
+        if (prev >= 97 && prev <= 122 && cur >= 65 && cur <= 90) { inner = true; break; }
+    }
+    if (!inner) return false;
     const low = term.toLowerCase();
-    if (/\s/.test(low)) return true;
+    if (low.indexOf(" ") !== -1 || /\s/.test(low)) return true;
     return low.length >= 4 && !skip.has(low);
 }
 
@@ -286,45 +295,89 @@ function termToPattern(term) {
 // start only that bucket's own small regex is tried. Same results as the one big alternation: longer
 // terms first ("Claude Code" before "Claude"), plurals through termToPattern, no letter or digit
 // right before or after a match.
-function buildMasterRegex(terms, flags, brand) {
+const GLOSSARY_SPLIT_THRESHOLD = 64;
+const GLOSSARY_MAX_PREFIX = 5;
+const GLOSSARY_CONSONANT_RE = /[bcdfghjklmnpqrstvwxz]$/i;
+const RISKY_OPEN_RE = /[.!?]["')\]]?\s$/;
+const isAsciiWordCode = c => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95;
+
+function buildMasterRegex(terms, flags, mode) {
     if (terms.length === 0) return null;
     const ci = flags.includes("i");
-    const buckets = [new Map(), new Map(), new Map()];   // key length 1, 2, 3
+    const riskyMode = mode === "risky";
+    const patternFn = mode === true || mode === "brand" ? brandToPattern : riskyMode ? escapeRegex : termToPattern;
+    const buckets = Array.from({ length: GLOSSARY_MAX_PREFIX }, () => new Map());
+    const pushBucket = (idx, key, term) => {
+        const m = buckets[idx];
+        let bucket = m.get(key);
+        if (!bucket) { bucket = []; m.set(key, bucket); }
+        bucket.push(term);
+    };
     for (const term of terms) {
         // the literal start every match shares: "study" matches "stud(y|ies)"
-        const lit = /[bcdfghjklmnpqrstvwxz]y$/i.test(term) ? term.slice(0, -1) : term;
+        const last = term.charCodeAt(term.length - 1);
+        const lit = !riskyMode && (last === 121 || last === 89) && term.length > 1 && GLOSSARY_CONSONANT_RE.test(term[term.length - 2]) ? term.slice(0, -1) : term;
         if (!lit) continue;
         const key = lit.slice(0, 3).toLowerCase();
-        const m = buckets[key.length - 1];
-        if (!m.has(key)) m.set(key, []);
-        m.get(key).push(term);
+        pushBucket(key.length - 1, key, term);
+    }
+    // Split only oversized 3-character buckets ("the": ~1,100 terms) onto 4/5-character prefixes so
+    // first-hit compilation stays tiny without multiplying bucket count across the whole glossary.
+    const splitPrefixes = new Set();
+    for (const [key3, list] of buckets[2]) {
+        if (list.length <= GLOSSARY_SPLIT_THRESHOLD) continue;
+        const stay = [];
+        for (const term of list) {
+            const last = term.charCodeAt(term.length - 1);
+            const lit = !riskyMode && (last === 121 || last === 89) && term.length > 1 && GLOSSARY_CONSONANT_RE.test(term[term.length - 2]) ? term.slice(0, -1) : term;
+            if (lit.length <= 3) stay.push(term);
+            else {
+                const subKey = lit.slice(0, GLOSSARY_MAX_PREFIX).toLowerCase();
+                pushBucket(subKey.length - 1, subKey, term);
+            }
+        }
+        if (stay.length) buckets[2].set(key3, stay);
+        else buckets[2].delete(key3);
+        splitPrefixes.add(key3);
     }
     const compiled = new Map();
     const bucketRegex = (k, key) => {
-        const id = k + key;
+        const list = buckets[k].get(key);
+        if (!list) return null;
+        const id = k + ":" + key;
         let re = compiled.get(id);
         if (re === undefined) {
-            const list = buckets[k].get(key);
-            re = list ? new RegExp(`(?:${list.slice().sort((a, b) => b.length - a.length).map(brand ? brandToPattern : termToPattern).join("|")})(?![\\w])`, ci ? "iy" : "y") : null;
+            re = new RegExp(`(?:${list.slice().sort((a, b) => b.length - a.length).map(patternFn).join("|")})(?![\\w])`, ci ? "iy" : "y");
             compiled.set(id, re);
         }
         return re;
     };
-    // Every bucket's regex is built on first use, and the big ones ("the ...": 1,100 terms) cost 40 to
-    // 80 ms: the first window of a video paid for them. warm() builds them largest first within a time
-    // budget, so the page can do it in idle slices after the glossary loads (next release).
-    const pending = [];
-    buckets.forEach((m, k) => m.forEach((list, key) => pending.push([list.length, k, key])));
-    pending.sort((a, b) => a[0] - b[0]);
-    const isWord = c => /\w/.test(c);
+    let pending = null;
+    const ensurePending = () => {
+        if (pending) return pending;
+        pending = [];
+        buckets.forEach((m, k) => m.forEach((list, key) => pending.push([list.length, k, key])));
+        pending.sort((a, b) => a[0] - b[0]);
+        return pending;
+    };
+    const tryBucket = (text, i, k) => {
+        if (i + k >= text.length) return null;
+        const re = bucketRegex(k, text.slice(i, i + k + 1).toLowerCase());
+        if (!re) return null;
+        re.lastIndex = i;
+        const m = re.exec(text);
+        return m ? m[0] : null;
+    };
     const matchAt = (text, i) => {
+        if (splitPrefixes.size && i + 2 < text.length && splitPrefixes.has(text.slice(i, i + 3).toLowerCase())) {
+            for (let k = GLOSSARY_MAX_PREFIX - 1; k >= 3; k--) {
+                const m = tryBucket(text, i, k);
+                if (m) return m;
+            }
+        }
         for (let k = 2; k >= 0; k--) {
-            if (i + k >= text.length) continue;
-            const re = bucketRegex(k, text.substr(i, k + 1).toLowerCase());
-            if (!re) continue;
-            re.lastIndex = i;
-            const m = re.exec(text);
-            if (m) return m[0];
+            const m = tryBucket(text, i, k);
+            if (m) return m;
         }
         return null;
     };
@@ -333,20 +386,22 @@ function buildMasterRegex(terms, flags, brand) {
         size: terms.length,
         // true once every bucket is built
         warm(budgetMs) {
+            const queue = ensurePending();
             const end = Date.now() + budgetMs;
-            while (pending.length && Date.now() < end) {
-                const [, k, key] = pending.pop();
+            while (queue.length && Date.now() < end) {
+                const [, k, key] = queue.pop();
                 const re = bucketRegex(k, key);
                 // the engine compiles on a first run and again, natively, on the next
                 if (re) for (let i = 0; i < 2; i++) { re.lastIndex = 0; re.test("a b"); }
             }
-            return pending.length === 0;
+            return queue.length === 0;
         },
         // every match, left to right, not overlapping (what a global regex's replace visits)
         matches(text) {
             const out = [];
             for (let i = 0; i < text.length; i++) {
-                if (i > 0 && isWord(text[i - 1])) continue;
+                if (i > 0 && isAsciiWordCode(text.charCodeAt(i - 1))) continue;
+                if (riskyMode && (i === 0 || RISKY_OPEN_RE.test(text.slice(Math.max(0, i - 3), i)))) continue;
                 const m = matchAt(text, i);
                 if (m) { out.push({ index: i, text: m }); i += m.length - 1; }
             }
@@ -399,9 +454,7 @@ function warmGlossaryMatchers() {
     const step = () => {
         if (gen !== glossaryWarmGen) return;
         let done = true;
-        for (const m of [state.reExact, state.reBrand, state.reLoose]) if (m && m.warm && !m.warm(GLOSSARY_WARM_SLICE_MS)) { done = false; break; }
-        // the risky-name alternation is one regex: compiled here too, not on the first window
-        if (done && state.reRisky) for (let i = 0; i < 2; i++) { state.reRisky.lastIndex = 0; state.reRisky.test("a b"); }
+        for (const m of [state.reExact, state.reBrand, state.reLoose, state.reRisky]) if (m && m.warm && !m.warm(GLOSSARY_WARM_SLICE_MS)) { done = false; break; }
         if (!done) { const t = setTimeout(step, 20); if (t && t.unref) t.unref(); }
     };
     const t = setTimeout(step, 300);
@@ -409,6 +462,15 @@ function warmGlossaryMatchers() {
 }
 
 function rebuildGlossaryRegex() {
+    state.glossaryCanon = new Map();
+    if (!state.glossaryEnabled || state.glossaryKeep.length === 0) {
+        glossaryWarmGen++;
+        state.reExact = null;
+        state.reLoose = null;
+        state.reBrand = null;
+        state.reRisky = null;
+        return;
+    }
     const risky = new Set(
         (typeof CST_RISKY_PROPER !== "undefined" ? CST_RISKY_PROPER : [])
     );
@@ -418,7 +480,6 @@ function rebuildGlossaryRegex() {
     const brands = [];
     const riskyList = [];
 
-    state.glossaryCanon = new Map();
     const skipBrand = new Set(typeof CST_LOOSE_BRAND_SKIP !== "undefined" ? CST_LOOSE_BRAND_SKIP : []);
     for (const term of state.glossaryKeep) {
         if (!term || term.length < 2) continue;
@@ -439,16 +500,7 @@ function rebuildGlossaryRegex() {
         // Tang thu ba: ten rieng trung tu tieng Anh thong dung.
         // Chi bao ve khi KHONG dung dau cau, tranh bat nham
         // "Notion of freedom" hay "Excel at your job" o dau cau.
-        if (riskyList.length > 0) {
-            const sorted = [...riskyList].sort((a, b) => b.length - a.length);
-            const parts = sorted.map(escapeRegex);
-            state.reRisky = new RegExp(
-                `(?<![.!?]["')\\]]?\\s)(?<!^)(?<![\\w])(?:${parts.join("|")})(?![\\w])`,
-                "g"
-            );
-        } else {
-            state.reRisky = null;
-        }
+        state.reRisky = buildMasterRegex(riskyList, "g", "risky");
     } catch (err) {
         console.warn("Khong dung duoc bieu thuc tu dien:", err.message);
         state.reExact = null;
@@ -501,6 +553,7 @@ const tokenId = (p1, p2, p3) => parseInt(p1 !== undefined ? p1 : (p2 !== undefin
 
 function protectGlossary(text) {
     if (!state.glossaryEnabled) return { text, terms: [] };
+    if (typeof ensureGlossaryReady === "function") ensureGlossaryReady();
 
     let out = text;
 
@@ -825,10 +878,22 @@ async function requestUnit(req, opts = {}) {
 // Vietnamese rendering comes back in Vietnamese, so its words ("interest", "rate") are no excuse for
 // English left in a line (2.5.9: with thousands of rendered terms they had whitelisted most words).
 function qualityKeepSet() {
+    if (typeof ensureGlossaryReady === "function") ensureGlossaryReady();
     if (!state._qualityKeep || state._qualityKeepSrc !== state.glossaryKeep) {
         const asVi = state.glossaryTranslateAs || new Map();
-        state._qualityKeep = new Set(state.glossaryKeep.filter(t => !asVi.has(String(t).toLowerCase()))
-            .flatMap(t => String(t).toLowerCase().split(/\s+/)));
+        const keep = new Set();
+        for (const raw of state.glossaryKeep) {
+            const low = String(raw).toLowerCase();
+            if (!low || asVi.has(low)) continue;
+            for (let i = 0; i < low.length;) {
+                while (i < low.length && low.charCodeAt(i) <= 32) i++;
+                let j = i;
+                while (j < low.length && low.charCodeAt(j) > 32) j++;
+                if (j > i) keep.add(low.slice(i, j));
+                i = j;
+            }
+        }
+        state._qualityKeep = keep;
         state._qualityKeepSrc = state.glossaryKeep;
     }
     return state._qualityKeep;
@@ -1417,6 +1482,7 @@ function segmentGroupVi(group, viText, nextStart) {
         const t = stripHints(viText);
         return [{ start: group.start, end: group.end, text: t, lines: [t] }];
     }
+    if (typeof ensureGlossaryReady === "function") ensureGlossaryReady();
     return seg.segmentGroupSafe(viText, group.srcCues, {
         maxEnd,
         keepTerms: state.glossaryMultiTerms || []
@@ -2703,8 +2769,113 @@ function watchNavigation() {
 }
 
 
+let glossaryPending = null;
+let glossaryReloadTimer = null;
+let glossaryMultiCache = [];
+let glossaryMultiDirty = false;
+
+Object.defineProperty(state, "glossaryMultiTerms", {
+    configurable: true,
+    enumerable: true,
+    get() {
+        ensureGlossaryReady();
+        if (glossaryMultiDirty) {
+            glossaryMultiDirty = false;
+            const multiSeen = new Set();
+            for (const src of [state.glossaryKeep, state.glossaryTranslateAs.values()]) {
+                for (const raw of src) {
+                    const t = String(raw);
+                    if (t.indexOf(" ") !== -1 || /\s/.test(t.trim())) multiSeen.add(t.trim());
+                }
+            }
+            glossaryMultiCache = [...multiSeen];
+        }
+        return glossaryMultiCache;
+    },
+    set(v) {
+        glossaryMultiDirty = false;
+        glossaryMultiCache = Array.isArray(v) ? v : [];
+    }
+});
+
+function clearGlossaryTables(defaultNorm) {
+    glossaryWarmGen++;
+    state.glossaryKeep = [];
+    state.glossaryMultiTerms = [];
+    state.glossaryTranslateAs = new Map();
+    state.glossaryUserTerms = new Map();
+    state.glossaryCanon = new Map();
+    state.glossaryNormalize = defaultNorm;
+    state._qualityKeep = null;
+    state.reExact = null;
+    state.reLoose = null;
+    state.reBrand = null;
+    state.reRisky = null;
+}
+
+function materializeGlossary({ saved, enabledGroups, groups, defaultNorm }) {
+    if (!saved.glossaryEnabled) {
+        clearGlossaryTables(defaultNorm);
+        return;
+    }
+    state.glossaryTranslateAs = new Map();
+    const keepSet = new Set();
+
+    const userKeep = String(saved.userKeep || "")
+        .split("\n")
+        .map(s => s.trim())
+        .filter(s => s.length > 0 && s.charCodeAt(0) !== 35);
+    for (const t of userKeep) keepSet.add(t);
+
+    const userRules = [];
+    String(saved.userNormalize || "")
+        .split("\n")
+        .map(s => s.trim())
+        .filter(s => s.includes("=>"))
+        .forEach(line => {
+            const [from, to] = line.split("=>").map(p => p.trim());
+            if (!from || !to) return;
+            userRules.push([from, to]);
+            keepSet.add(from);
+        });
+
+    for (const key of enabledGroups) {
+        const g = groups[key];
+        if (!g) continue;
+        if (Array.isArray(g.terms)) {
+            for (const t of g.terms) keepSet.add(t);
+        }
+        if (g.vi) {
+            for (const [en, vi] of Object.entries(g.vi)) state.glossaryTranslateAs.set(en, vi);
+        }
+    }
+
+    // A term the user asked to keep in English wins over the group's Vietnamese rendering
+    for (const t of userKeep) state.glossaryTranslateAs.delete(t.toLowerCase());
+    for (const [from, to] of userRules) state.glossaryTranslateAs.set(from.toLowerCase(), to);
+
+    const userMap = new Map();
+    for (const t of userKeep) userMap.set(t.toLowerCase(), true);
+    for (const [from] of userRules) userMap.set(from.toLowerCase(), true);
+    state.glossaryUserTerms = userMap;
+    state.glossaryKeep = [...keepSet];
+    glossaryMultiCache = [];
+    glossaryMultiDirty = true;
+    state.glossaryNormalize = defaultNorm;
+    state._qualityKeep = null;
+
+    rebuildGlossaryRegex();
+}
+
+function ensureGlossaryReady() {
+    if (!glossaryPending) return;
+    const pending = glossaryPending;
+    glossaryPending = null;
+    materializeGlossary(pending);
+}
+
 // Nap tu dien: gop cac nhom nganh dang bat voi danh sach nguoi dung tu them
-async function loadGlossary() {
+async function loadGlossary(opts) {
     const groups = (typeof CST_GLOSSARY_GROUPS !== "undefined") ? CST_GLOSSARY_GROUPS : {};
     const defaultNorm = (typeof CST_DEFAULT_NORMALIZE !== "undefined") ? CST_DEFAULT_NORMALIZE : [];
     const allGroupKeys = Object.keys(groups);
@@ -2723,57 +2894,19 @@ async function loadGlossary() {
         state.glossaryEnabled = saved.glossaryEnabled;
         state.glossaryFp = glossaryChoiceFp(saved, enabledGroups);
 
-        // Gom thuat ngu tu cac nhom nganh dang bat
-        const fromGroups = [];
-        // Settled Vietnamese renderings of the enabled groups; a user rule below overrides them
-        state.glossaryTranslateAs = new Map();
-        for (const key of enabledGroups) {
-            if (groups[key] && Array.isArray(groups[key].terms)) {
-                for (const t of groups[key].terms) fromGroups.push(t);
-            }
-            for (const [en, vi] of Object.entries((groups[key] && groups[key].vi) || {})) {
-                state.glossaryTranslateAs.set(en, vi);
-            }
+        const idleYoutube = !!(opts && opts.deferIfIdle) && getCurrentSite() === "youtube" &&
+            !/^\/(watch|shorts|embed|live)\b/.test((typeof location !== "undefined" && location.pathname) || "");
+        if ((opts && opts.deferUntilUsed) || idleYoutube) {
+            clearGlossaryTables(defaultNorm);
+            glossaryPending = saved.glossaryEnabled ? { saved, enabledGroups, groups, defaultNorm } : null;
+            return;
         }
-
-        // Thuat ngu nguoi dung tu them, moi dong mot tu
-        const userKeep = saved.userKeep
-            .split("\n")
-            .map(s => s.trim())
-            .filter(s => s.length > 0 && !s.startsWith("#"));
-        // A term the user asked to keep in English wins over the group's Vietnamese rendering
-        for (const t of userKeep) state.glossaryTranslateAs.delete(t.toLowerCase());
-
-        // Quy tac dich rieng: "tu goc => dang muon hien"
-        // Ve trai duoc bao ve, khi khoi phuc thi dien ve phai
-        const userTerms = [];
-        saved.userNormalize
-            .split("\n")
-            .map(s => s.trim())
-            .filter(s => s.includes("=>"))
-            .forEach(line => {
-                const [from, to] = line.split("=>").map(p => p.trim());
-                if (!from || !to) return;
-                userTerms.push(from);
-                state.glossaryTranslateAs.set(from.toLowerCase(), to);
-            });
-
-        state.glossaryUserTerms = new Map([...userKeep, ...userTerms].map(t => [t.toLowerCase(), true]));
-        state.glossaryKeep = [...new Set([...userKeep, ...userTerms, ...fromGroups])];
-        // Thuat ngu nhieu tu (dang hien thi cuoi cung) de bo phan doan khong cat doi
-        // (filter first, then dedupe: the same list without a second 90,000-entry Set)
-        const multiSeen = new Set();
-        for (const src of [state.glossaryKeep, state.glossaryTranslateAs.values()]) {
-            for (const t of src) if (/\s/.test(String(t).trim())) multiSeen.add(t);
-        }
-        state.glossaryMultiTerms = [...multiSeen];
-        state.glossaryNormalize = defaultNorm;
-
-        rebuildGlossaryRegex();
+        glossaryPending = null;
+        materializeGlossary({ saved, enabledGroups, groups, defaultNorm });
     } catch (err) {
         console.warn("Khong nap duoc tu dien:", err.message);
-        state.glossaryKeep = [];
-        state.glossaryNormalize = defaultNorm;
+        glossaryPending = null;
+        clearGlossaryTables(defaultNorm);
     }
 }
 
@@ -2794,7 +2927,7 @@ async function loadSettings() {
         state.perCueMode = saved.perCueMode;
         state.originalFirst = saved.originalFirst;
         if (saved.subStyle) state.subStyle = saved.subStyle;
-        await loadGlossary();
+        await loadGlossary({ deferIfIdle: true });
     } catch (err) {
         console.warn("Khong doc duoc tuy chon da luu:", err.message);
     }
@@ -2834,7 +2967,10 @@ async function init() {
                 if (changes.dubPrepareWait) state.prepareWait = changes.dubPrepareWait.newValue !== false;
                 // Tu dien thay doi: ap dung cho cac cau dich tiep theo, khong can tai lai trang
                 if (changes.glossaryEnabled || changes.enabledGroups || changes.userKeep || changes.userNormalize) {
-                    loadGlossary();
+                    const active = !!(state.active || state.busy || (typeof yt !== "undefined" && (yt.active || yt.busy)));
+                    clearTimeout(glossaryReloadTimer);
+                    if (active) glossaryReloadTimer = setTimeout(() => loadGlossary(), 120);
+                    else loadGlossary({ deferUntilUsed: true });
                 }
                 if (changes.dubEnabled) {
                     state.dubEnabled = changes.dubEnabled.newValue !== false;

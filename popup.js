@@ -44,22 +44,44 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     updateSubOptions(false);
 
-    // 3. Settings Event Listeners with Immediate Storage Sync
+    // 3. Settings Event Listeners with Serialized Patch Sync (falls back to storage.sync outside worker)
+    function saveSyncPatch(values, fallback = values) {
+        try {
+            chrome.runtime.sendMessage({ action: "settingsPatch", values }, r => {
+                if (chrome.runtime.lastError || !r || !r.ok) chrome.storage.sync.set(fallback);
+            });
+        } catch (e) {
+            chrome.storage.sync.set(fallback);
+        }
+    }
+
     dualModeBox.addEventListener("change", () => {
-        chrome.storage.sync.set({ dualMode: dualModeBox.checked });
+        const dual = dualModeBox.checked;
+        saveSyncPatch({ dualMode: dual, subStyle: { mode: dual ? "dual" : "single" } }, { dualMode: dual });
         updateSubOptions(true);
     });
 
-
     origFirstBox.addEventListener("change", () => {
-        chrome.storage.sync.set({ originalFirst: origFirstBox.checked });
+        saveSyncPatch({ originalFirst: origFirstBox.checked });
     });
 
     dubbingBox.addEventListener("change", () => {
-        // Ghi cài đặt là đủ: cả youtube.js lẫn content.js đều nghe storage.onChanged cho khóa này.
-        // Trước đây còn gửi thêm tin nhắn "setOptions" mà KHÔNG file nào xử lý (việc thừa).
-        chrome.storage.sync.set({ dubEnabled: dubbingBox.checked });
+        saveSyncPatch({ dubEnabled: dubbingBox.checked });
+        veSanSang();
     });
+
+    try {
+        chrome.storage.onChanged.addListener((changes, area) => {
+            if (area !== "sync") return;
+            if (changes.dualMode) {
+                dualModeBox.checked = !!changes.dualMode.newValue;
+                updateSubOptions(true);
+            }
+            if (changes.originalFirst) origFirstBox.checked = !!changes.originalFirst.newValue;
+            if (changes.dubEnabled) dubbingBox.checked = changes.dubEnabled.newValue !== false;
+            if (changes.dubEnabled || changes.geminiApiKey || changes.useAi) veSanSang();
+        });
+    } catch (e) { /* ngoài tiện ích */ }
 
     // 5. Trạng thái THẬT của trang đang xem (dịch tới đâu, đang đọc giọng nào)
     async function docTrangThaiTrang(tab) {
@@ -95,9 +117,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         return true;
     }
 
+    let isYoutubeWatch = false;
     function veTrangThai(st) {
         const stop = document.getElementById("stopBtn");
         if (stop) stop.hidden = !(st && st.active);
+        const fb = document.getElementById("forgetAudio");
+        if (fb) fb.hidden = !(isYoutubeWatch || (st && st.dub && st.dub.on));
         const el = document.getElementById("pageStatus");
         if (!el) return;
         if (!st) { el.hidden = true; return; }
@@ -116,6 +141,21 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (st.active) setIdleLabel(`Dịch lại ${noun}`);
     }
 
+    let progressSeq = 0;
+    const isMoving = x => !!x && (x.busy || (x.active && x.tong > 0 && x.xong < x.tong));
+    function pollPageProgress(tab, initial) {
+        const seq = ++progressSeq;
+        (async (cur) => {
+            for (let i = 0; i < 300 && seq === progressSeq && isMoving(cur); i++) {
+                await new Promise(r => setTimeout(r, 1000));
+                if (seq !== progressSeq) return;
+                cur = await docTrangThaiTrang(tab);
+                if (seq !== progressSeq) return;
+                veTrangThai(cur);
+            }
+        })(initial);
+    }
+
     // 5b. Detect Active Tab for Live Status Indicator
     try {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -126,8 +166,9 @@ document.addEventListener("DOMContentLoaded", async () => {
                 liveStatusText.textContent = "Coursera bài giảng";
             } else if (tab.url.includes("youtube.com")) {
                 liveStatusText.textContent = "YouTube video";
+                isYoutubeWatch = /\/(watch|shorts|embed|live)\b/.test(tab.url);
                 const fb = document.getElementById("forgetAudio");
-                if (fb) fb.hidden = false;
+                if (fb) fb.hidden = !isYoutubeWatch;
             } else if (/^https?:/.test(tab.url)) {
                 liveStatusText.textContent = "Trang video khác";
             } else {
@@ -139,14 +180,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Read again while the translation is still going: the "Đã dịch x/y đoạn" bar was a snapshot
         // taken when the popup opened and never moved (nor reached "Đã dịch xong"). Not awaited, so
         // the rest of the popup is wired at once; the popup's own lifetime ends the loop.
-        const moving = x => !!x && (x.busy || (x.active && x.tong > 0 && x.xong < x.tong));
-        (async (cur) => {
-            for (let i = 0; i < 300 && moving(cur); i++) {
-                await new Promise(r => setTimeout(r, 1000));
-                cur = await docTrangThaiTrang(tab);
-                veTrangThai(cur);
-            }
-        })(st);
+        pollPageProgress(tab, st);
     } catch (e) {
         // Fallback gracefully
         liveStatusText.textContent = "Coursera & YouTube";
@@ -260,20 +294,27 @@ document.addEventListener("DOMContentLoaded", async () => {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
             const r = tab && tab.id ? await chrome.tabs.sendMessage(tab.id, { method: "phimTat", command: "bat-tat-phu-de" }) : null;
             if (r && r.ok && r.on === false) {
+                progressSeq++;
                 stopBtn.hidden = true;
                 setIdleLabel(`Bắt đầu dịch ${noun}`);
+                const st = await docTrangThaiTrang(tab);
+                veTrangThai(st || { active: false, busy: false, dub: { on: false } });
                 showStatus("Đã tắt phụ đề tiếng Việt.", "success");
             } else showStatus("Chưa tắt được: dùng menu trên video.", "error");
         } catch (e) { showStatus("Chưa tắt được: dùng menu trên video.", "error"); }
     });
 
     // What is ready before the first click, as one chip per requirement, plus one line for the first fix
+    let readySeq = 0;
     async function veSanSang() {
+        const seq = ++readySeq;
         const box = document.getElementById("readyHint");
         const strip = document.getElementById("readySteps");
         if (!box || !strip) return;
+        box.hidden = true;
         const chips = [];
         const paint = () => {
+            if (seq !== readySeq) return;
             strip.replaceChildren(...chips.map(c => {
                 const el = document.createElement("span");
                 el.className = "ready-step " + c.state;
@@ -283,6 +324,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             strip.hidden = chips.length === 0;
         };
         const show = (text, fixLabel) => {
+            if (seq !== readySeq) return;
             document.getElementById("readyText").textContent = text;
             const fix = document.getElementById("readyFix");
             fix.textContent = fixLabel;
@@ -291,6 +333,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         };
         try {
             const ai = await chrome.storage.sync.get({ geminiApiKey: "", useAi: true });
+            if (seq !== readySeq) return;
             const hasKey = !!String(ai.geminiApiKey || "").trim();
             if (ai.useAi === false) chips.push({ state: "off", label: "Google Dịch" });
             else if (hasKey) chips.push({ state: "ok", label: "Gemini sẵn sàng" });
@@ -302,7 +345,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
             if (dubbingBox.checked) {
                 chrome.runtime.sendMessage({ action: "localTtsStatus" }, r => {
-                    if (chrome.runtime.lastError || !r) return;
+                    if (seq !== readySeq || chrome.runtime.lastError || !r) return;
                     if (r.running) {
                         chips.push({ state: "ok", label: "VieNeu chạy" });
                         paint();
@@ -415,6 +458,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             idleLabel = `Dịch lại ${noun}`;
             btnLabel.textContent = "Đã kích hoạt phụ đề!";
             showStatus("Đang xử lý. Xem thanh tiến trình trên video.", "success");
+            docTrangThaiTrang(tab).then(s => {
+                if (!s) return;
+                veTrangThai(s);
+                pollPageProgress(tab, s);
+            });
 
             setTimeout(() => {
                 translateBtn.classList.remove("is-success");

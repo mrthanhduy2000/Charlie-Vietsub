@@ -4,6 +4,15 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.2.6", luc: "06/12/2026", ten: "Tăng tốc nạp từ điển và hoàn thiện trạng thái giao diện",
+            y: [
+                "Tách nhóm tiền tố 5 ký tự cho các cụm thuật ngữ lớn và gom nhóm tên riêng giữa câu theo tiền tố, giảm thời gian khớp cửa sổ dịch đầu tiên từ 52,6 ms xuống 7,6 ms mà không đổi kết quả trên kho video đã lưu. Các trang YouTube chưa mở video và chế độ tắt bảo vệ thuật ngữ không còn dựng sẵn bộ khớp từ điển khi mở trang.",
+                "Sửa nút trạng thái Gemini AI và Giọng VieNeu ở đầu trang Cài đặt để nhảy đúng sang tab tương ứng và phản ánh rõ khi đang tắt AI hoặc tắt lồng tiếng.",
+                "Thêm ô tìm kiếm nhóm ngành, nút chọn tất cả / bỏ chọn tất cả và kiểm tra cú pháp quy tắc dịch riêng ngay trong mục Thuật ngữ của Cài đặt.",
+                "Đồng bộ tức thì cảnh báo VieNeu, thẻ tiến trình dịch và nút tắt phụ đề ngay trong cửa sổ tiện ích mà không cần đóng mở lại."
+            ]
+        },
+        {
             v: "3.2.5", luc: "26/11/2026", ten: "Giảm dồn trễ và giữ nhịp giữa các câu",
             y: [
                 "Căn thời điểm kết thúc câu để chừa nhịp nghỉ và thời gian khởi phát của câu kế tiếp. Khi hai câu đọc sát nhau, giữ tốc độ chuyển nhẹ hơn và vẫn dùng giới hạn tốc độ đã chọn.",

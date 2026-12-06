@@ -18,6 +18,7 @@ function popup({ url = "https://www.youtube.com/watch?v=abc", chromeOver = {}, s
             classList: { add: (...c) => c.forEach(x => cls.add(x)), remove: (...c) => c.forEach(x => cls.delete(x)), toggle: (c, on = !cls.has(c)) => (on ? cls.add(c) : cls.delete(c), on), contains: c => cls.has(c) },
             addEventListener: (t, f) => { handlers[t] = f; }, handlers, setAttribute() {}, getAttribute: () => null,
             querySelector: () => el(`${id} >`), querySelectorAll: () => [], appendChild(k) { kids.push(k); }, kids,
+            replaceChildren(...a) { kids.length = 0; a.forEach(x => kids.push(x)); },
             append(...a) { a.forEach(x => kids.push(x)); }
         };
     };
@@ -154,4 +155,73 @@ test("translate button: when the first message fails the scripts are injected an
     assert.deepEqual([...P.injected[1].files], ["content.js"]);
     assert.match(P.el("status").textContent, /Đang xử lý/);
     await tick(40);
+});
+
+test("toggling dubbing refreshes VieNeu readiness immediately and sends settingsPatch", async () => {
+    const patches = [];
+    const P = popup({
+        sync: { geminiApiKey: "AIza-key", useAi: true, dubEnabled: true },
+        chromeOver: {
+            runtime: {
+                lastError: null,
+                sendMessage: (m, cb) => {
+                    if (m.action === "settingsPatch") { patches.push(m.values); return cb && cb({ ok: true }); }
+                    if (m.action === "localTtsStatus") return cb && cb({ ok: true, running: false });
+                    return cb && cb({ ok: false });
+                },
+                getURL: p => "chrome-extension://x/" + p,
+                openOptionsPage: cb => cb && cb(),
+                getManifest: () => ({ version: "x", content_scripts: [{ js: ["content.js"] }] })
+            }
+        }
+    });
+    await P.run();
+    await tick(10);
+    assert.equal(P.el("readyHint").hidden, false, "warns when VieNeu is stopped and dubbing is on");
+    assert.match(P.el("readyText").textContent, /VieNeu chưa chạy/);
+
+    // Turning dubbing off clears the VieNeu warning immediately
+    P.el("dubbingMode").checked = false;
+    P.el("dubbingMode").handlers.change();
+    await tick(10);
+    assert.equal(P.el("readyHint").hidden, true, "VieNeu warning clears when dubbing is turned off");
+    assert.deepEqual(patches.map(p => p.dubEnabled), [false]);
+
+    // Turning dualMode on sends both dualMode and subStyle.mode through settingsPatch
+    P.el("dualMode").checked = true;
+    P.el("dualMode").handlers.change();
+    assert.deepEqual(JSON.parse(JSON.stringify(patches.at(-1))), { dualMode: true, subStyle: { mode: "dual" } });
+});
+
+test("starting translation from an idle popup begins live progress polling, and stopping hides the now card", async () => {
+    let stage = 0;
+    const statuses = [
+        null,
+        { site: "youtube", title: "Demo Talk", active: true, busy: true, dub: { on: false }, xong: 2, tong: 5 },
+        { site: "youtube", title: "Demo Talk", active: true, busy: false, dub: { on: false }, xong: 5, tong: 5 },
+        { site: "youtube", title: "Demo Talk", active: false, busy: false, dub: { on: false }, xong: 0, tong: 0 }
+    ];
+    const P = popup({
+        tabMessage: async (id, m) => {
+            if (m.method === "getStatus") return statuses[Math.min(stage, statuses.length - 1)];
+            if (m.method === "translate") { stage = 1; return { status: "ok" }; }
+            if (m.method === "phimTat" && m.command === "bat-tat-phu-de") { stage = 3; return { ok: true, on: false }; }
+            return { ok: true };
+        }
+    });
+    await P.run();
+    assert.equal(P.el("nowCard").hidden || !P.el("nowTitle").textContent, true);
+    await P.el("translateBtn").handlers.click();
+    await tick(10);
+    assert.equal(P.el("nowCard").hidden, false, "nowCard appears after starting translation");
+    assert.equal(P.el("nowCount").textContent, "Đã dịch 2/5 đoạn");
+    stage = 2;
+    await tick(25);
+    assert.equal(P.el("nowCount").textContent, "Đã dịch xong", "progress loop ran after clicking translate");
+    assert.equal(P.el("stopBtn").hidden, false);
+
+    await P.el("stopBtn").handlers.click();
+    assert.equal(P.el("stopBtn").hidden, true);
+    assert.equal(P.el("nowCard").hidden, true, "stopping subtitles hides the stale nowCard");
+    assert.equal(P.el("btnLabel").textContent, "Bắt đầu dịch video");
 });

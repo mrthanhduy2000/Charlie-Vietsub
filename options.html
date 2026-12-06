@@ -915,9 +915,12 @@
         .more-body { display: flex; flex-direction: column; gap: 10px; }
         .more-body .form-label { margin-top: 6px; }
 
+        .glossary-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        #glossaryFilter { flex: 1 1 220px; }
         #groupList { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
         #groupList .group-row { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 9px; row-gap: 1px;
             border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 7px 10px; font-size: 13px; }
+        #groupList .group-row[hidden] { display: none; }
         #groupList .group-row input { grid-row: 1 / 3; }
         #groupList .group-row:has(input:checked) { border-color: var(--primary-border); background: var(--primary-light); }
         #groupList .group-count { grid-column: 2; margin-left: 0; font-size: 11px; }
@@ -968,7 +971,7 @@
                 <button type="button" class="theme-btn" data-theme-set="dark" title="Luôn dùng giao diện tối">Tối</button>
                 <button type="button" class="theme-btn" data-theme-set="auto" title="Theo cài đặt sáng/tối của máy">Theo máy</button>
             </div>
-            <span class="header-badge" title="Cập nhật lúc 20:46 26/11/2026">Phiên bản v3.2.5 · cập nhật 20:46 26/11/2026</span>
+            <span class="header-badge" title="Cập nhật lúc 22:52 06/12/2026">Phiên bản v3.2.6 · cập nhật 22:52 06/12/2026</span>
         </div>
     </header>
 
@@ -1404,15 +1407,23 @@
                         <span class="toggle-text"><span class="toggle-title">Bảo vệ thuật ngữ khi dịch</span></span>
                         <input type="checkbox" id="glossaryEnabled" checked>
                     </label>
-                    <details class="more">
+                    <p class="field-hint" id="glossarySummary" role="status"></p>
+                    <details class="more" id="glossaryDetails">
                         <summary>Nhóm ngành và danh sách riêng</summary>
                         <div class="more-body">
                             <p class="field-hint">Chỉ bật các ngành bạn hay xem để câu dịch tự nhiên hơn.</p>
+                            <div class="glossary-toolbar">
+                                <input type="search" id="glossaryFilter" class="form-input" data-no-save="1" placeholder="Tìm nhóm ngành (ví dụ: y khoa, tài chính, AI)" aria-label="Tìm nhóm ngành thuật ngữ">
+                                <button type="button" class="btn btn-secondary" id="glossarySelectAll" data-no-save="1">Chọn tất cả</button>
+                                <button type="button" class="btn btn-secondary" id="glossarySelectNone" data-no-save="1">Bỏ chọn tất cả</button>
+                            </div>
+                            <p class="field-hint" id="glossaryFilterEmpty" hidden>Không có nhóm ngành nào khớp với từ khóa này.</p>
                             <div id="groupList"></div>
                             <label class="form-label" for="userKeep">Từ giữ nguyên (mỗi dòng một từ)</label>
                             <textarea id="userKeep" class="glossary-box" placeholder="Claude Code&#10;landing page&#10;conversion rate"></textarea>
                             <label class="form-label" for="userNormalize">Quy tắc dịch riêng (gốc =&gt; muốn hiện)</label>
                             <textarea id="userNormalize" class="glossary-box" placeholder="machine learning =&gt; học máy&#10;cash flow =&gt; dòng tiền"></textarea>
+                            <div class="field-hint" id="glossaryCustomStatus" role="status"></div>
                         </div>
                     </details>
                 </div>

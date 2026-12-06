@@ -358,6 +358,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (confirm("Khôi phục kiểu phụ đề về cấu hình mặc định?")) {
                 currentStyle = { ...defaultSubStyle };
                 populateStyleInputs();
+                scheduleSave();
                 flashStatus("✓ Đã khôi phục kiểu phụ đề mặc định!");
             }
         });
@@ -529,7 +530,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ---- Bộ nhớ đệm ----
     const fmtMB = b => (b / 1048576 < 0.1 ? `${Math.round(b / 1024)} KB` : b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${(b / 1048576).toFixed(1)} MB`);
     async function showCacheStats(res) {
-        const r = res || await new Promise(rs => chrome.runtime.sendMessage({ action: "cacheStats" }, rs));
+        const r = res || await bgSend({ action: "cacheStats" });
         const trEl = document.getElementById("cacheTr"), auEl = document.getElementById("cacheAudio");
         if (!r || !r.ok || !r.tr || !r.audio) { if (trEl) trEl.textContent = "Chưa đọc được (mở trang này từ trong tiện ích)."; if (auEl) auEl.textContent = ""; return; }
         if (trEl) trEl.textContent = `${fmtMB(r.tr.bytes + (r.local ? r.local.bytes : 0))} · ${r.tr.count} đoạn (tối đa ${fmtMB(r.tr.maxBytes)})`;
@@ -549,7 +550,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const clearCache = which => async () => {
         const label = { tr: "bản dịch", audio: "audio", all: "toàn bộ bộ nhớ đệm" }[which];
         if (!confirm(`Xóa ${label} đã lưu? Lần xem sau sẽ phải gọi Gemini lại cho những nội dung này.`)) return;
-        const r = await new Promise(rs => chrome.runtime.sendMessage({ action: "cacheClear", which }, rs));
+        const r = await bgSend({ action: "cacheClear", which });
         showCacheStats(r);
         flashStatus(`✓ Đã xóa ${label}.`);
     };
@@ -559,7 +560,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Only the saved videos the last quality review covered; the new batch stays
     document.getElementById("clearReviewedVideos")?.addEventListener("click", async () => {
         if (!confirm("Xóa bản dịch của những video đã được rà soát? Video mới chưa rà soát được giữ nguyên. Xem lại một video đã xóa sẽ phải dịch lại (tốn phí Gemini).")) return;
-        const r = await new Promise(rs => chrome.runtime.sendMessage({ action: "cacheClear", which: "reviewed" }, rs));
+        const r = await bgSend({ action: "cacheClear", which: "reviewed" });
         showCacheStats(r);
         flashStatus(`✓ Đã xóa ${(r && r.removed) || 0} video đã rà soát.`);
     });
@@ -861,6 +862,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     const normBox = document.getElementById("userNormalize");
     const enabledBox = document.getElementById("glossaryEnabled");
     const listEl = document.getElementById("groupList");
+    const glossarySummaryEl = document.getElementById("glossarySummary");
+    const glossaryFilterInput = document.getElementById("glossaryFilter");
+    const glossaryFilterEmpty = document.getElementById("glossaryFilterEmpty");
+    const glossarySelectAllBtn = document.getElementById("glossarySelectAll");
+    const glossarySelectNoneBtn = document.getElementById("glossarySelectNone");
+    const glossaryCustomStatus = document.getElementById("glossaryCustomStatus");
 
     const groups = window.CST_GLOSSARY_GROUPS || {};
     const allKeys = Object.keys(groups);
@@ -877,28 +884,118 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (normBox) normBox.value = savedGlossary.userNormalize;
     if (enabledBox) enabledBox.checked = savedGlossary.glossaryEnabled;
 
+    const groupRows = [];
     if (listEl) {
         listEl.innerHTML = "";
+        const frag = document.createDocumentFragment();
+        const enabledSet = new Set(enabledGroupKeys);
         for (const key of allKeys) {
             const row = document.createElement("label");
             row.className = "group-row";
             const box = document.createElement("input");
             box.type = "checkbox";
             box.dataset.group = key;
-            box.checked = enabledGroupKeys.includes(key);
+            box.checked = enabledSet.has(key);
             const name = document.createElement("span");
             name.textContent = groups[key].label;
             const count = document.createElement("span");
             count.className = "group-count";
             const viCount = Object.keys(groups[key].vi || {}).length;
+            const termCount = groups[key].terms.length;
             count.textContent = viCount
-                ? `${groups[key].terms.length} từ · ${viCount} dịch sẵn`
-                : `${groups[key].terms.length} từ`;
+                ? `${termCount.toLocaleString("vi-VN")} từ · ${viCount.toLocaleString("vi-VN")} dịch sẵn`
+                : `${termCount.toLocaleString("vi-VN")} từ`;
             count.title = "Từ \"dịch sẵn\" luôn hiện theo một cách dịch tiếng Việt chuẩn; các từ còn lại giữ nguyên tiếng Anh";
             row.append(box, name, count);
-            listEl.appendChild(row);
+            frag.appendChild(row);
+            groupRows.push({
+                key, row, box, termCount,
+                search: `${key} ${groups[key].label}`.toLowerCase()
+            });
+        }
+        listEl.appendChild(frag);
+    }
+
+    function renderGlossarySummary() {
+        if (!glossarySummaryEl) return;
+        if (enabledBox && !enabledBox.checked) {
+            glossarySummaryEl.textContent = "Đang tắt bảo vệ thuật ngữ khi dịch.";
+            return;
+        }
+        if (!groupRows.length) {
+            glossarySummaryEl.textContent = "";
+            return;
+        }
+        let activeGroups = 0, activeTerms = 0;
+        for (const r of groupRows) {
+            if (!r.box.checked) continue;
+            activeGroups++;
+            activeTerms += r.termCount;
+        }
+        glossarySummaryEl.textContent = `Đang bật ${activeGroups}/${groupRows.length} nhóm ngành (${activeTerms.toLocaleString("vi-VN")} lượt từ).`;
+    }
+
+    function renderGlossaryCustomStatus() {
+        if (!glossaryCustomStatus) return;
+        const keepCount = String(keepBox?.value || "")
+            .split("\n")
+            .map(s => s.trim())
+            .filter(s => s.length > 0 && !s.startsWith("#")).length;
+        let ruleCount = 0;
+        const badLines = [];
+        for (const raw of String(normBox?.value || "").split("\n")) {
+            const line = raw.trim();
+            if (!line || line.startsWith("#")) continue;
+            const parts = line.split("=>");
+            const from = (parts[0] || "").trim(), to = (parts[1] || "").trim();
+            if (parts.length !== 2 || !from || !to) badLines.push(line);
+            else ruleCount++;
+        }
+        if (badLines.length) {
+            glossaryCustomStatus.className = "field-hint warn";
+            const sample = badLines[0].length > 44 ? badLines[0].slice(0, 44) + "…" : badLines[0];
+            glossaryCustomStatus.textContent = `⚠ Có ${badLines.length} dòng quy tắc chưa đúng mẫu "gốc => muốn hiện" nên sẽ bị bỏ qua (ví dụ: "${sample}").`;
+        } else if (keepCount || ruleCount) {
+            glossaryCustomStatus.className = "field-hint ok";
+            glossaryCustomStatus.textContent = `✓ Đang áp dụng ${keepCount} từ giữ nguyên · ${ruleCount} quy tắc dịch riêng.`;
+        } else {
+            glossaryCustomStatus.className = "field-hint";
+            glossaryCustomStatus.textContent = "";
         }
     }
+
+    function filterGlossaryGroups(rawQuery) {
+        const q = String(rawQuery || "").trim().toLowerCase();
+        let shown = 0;
+        for (const r of groupRows) {
+            const match = !q || r.search.includes(q);
+            r.row.hidden = !match;
+            if (match) shown++;
+        }
+        if (glossaryFilterEmpty) glossaryFilterEmpty.hidden = !q || shown > 0;
+    }
+
+    const setVisibleGroups = checked => {
+        let changed = false;
+        for (const r of groupRows) {
+            if (r.row.hidden || r.box.checked === checked) continue;
+            r.box.checked = checked;
+            changed = true;
+        }
+        if (changed) {
+            renderGlossarySummary();
+            scheduleSave();
+        }
+    };
+    glossaryFilterInput?.addEventListener("input", () => filterGlossaryGroups(glossaryFilterInput.value));
+    glossarySelectAllBtn?.addEventListener("click", () => setVisibleGroups(true));
+    glossarySelectNoneBtn?.addEventListener("click", () => setVisibleGroups(false));
+    listEl?.addEventListener("change", renderGlossarySummary);
+    enabledBox?.addEventListener("change", renderGlossarySummary);
+    keepBox?.addEventListener("input", renderGlossaryCustomStatus);
+    normBox?.addEventListener("input", renderGlossaryCustomStatus);
+    renderGlossarySummary();
+    renderGlossaryCustomStatus();
 
     // ========================================================
     // 5. CÀI ĐẶT LỒNG TIẾNG
@@ -951,16 +1048,25 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     function renderReadiness() {
         const key = (geminiKeyInput?.value || "").trim();
-        if (!key) { setReadyChip("readyGemini", "off", "Chưa có API key"); setGemTrack("off"); }
+        if (optUseAiBox && !optUseAiBox.checked) {
+            setReadyChip("readyGemini", "off", "Đang tắt (dùng Google Dịch)");
+            setGemTrack("off");
+        } else if (!key) { setReadyChip("readyGemini", "off", "Chưa có API key"); setGemTrack("off"); }
         else if (geminiTest && geminiTest.key === key) {
             setReadyChip("readyGemini", geminiTest.ok ? "ok" : "err", geminiTest.ok ? "Gọi được Gemini" : "Chưa gọi được Gemini");
             setGemTrack(geminiTest.ok ? "ok" : "err", !geminiTest.ok);
         } else { setReadyChip("readyGemini", "warn", "Có key, chưa kiểm tra"); setGemTrack("warn"); }
         if (vieneuRunning === null) setReadyChip("readyVieneu", "pending", "Đang kiểm tra máy chủ");
+        else if (!vieneuRunning && autoDubBox && !autoDubBox.checked) setReadyChip("readyVieneu", "off", "Đang tắt lồng tiếng");
         else setReadyChip("readyVieneu", vieneuRunning ? "ok" : "err", vieneuRunning ? "Đang chạy trên máy này" : "Chưa sẵn sàng");
     }
-    readyChips.forEach(chip => chip.addEventListener("click", () => selectTab(document.getElementById(chip.dataset.goto), false)));
+    readyChips.forEach(chip => chip.addEventListener("click", () => {
+        const tab = document.getElementById(chip.dataset.goto);
+        if (tab && tab.dataset.tab) selectPanel(tab.dataset.tab, true);
+    }));
     geminiKeyInput?.addEventListener("input", renderReadiness);
+    optUseAiBox?.addEventListener("change", renderReadiness);
+    autoDubBox?.addEventListener("change", renderReadiness);
     renderReadiness();
 
     // ---- Giọng Việt trên máy (VieNeu): danh sách giọng theo vùng + trạng thái máy chủ ----
@@ -1088,67 +1194,73 @@ document.addEventListener("DOMContentLoaded", async () => {
             return previewAudio;
         };
         testBtn.addEventListener("click", async () => {
-            const P = window.CST_DUB_PLAN, E = window.CST_DUB_ENGINE, A = window.CST_DUB_AUDIO;
-            const sample = [
-                { en: "Now... what we need to understand is how the model processes its input.", vi: "Bây giờ, ¦ điều chúng ta cần hiểu là ¦ cách mô hình xử lý dữ liệu đầu vào.", start: 0, end: 3.6, pauses: [{ frac: 0.06, dur: 0.35, opener: true }] },
-                { en: "Really?", vi: "Thật sao?", start: 4.2, end: 5, pauses: [] },
-                { en: "This is a very important concept, so remember it.", vi: "Đây là một khái niệm rất quan trọng, ¦ các bạn hãy ghi nhớ nhé.", start: 5.6, end: 8.8, pauses: [] }
-            ];
-            const plans = sample.map((s, i) => P.planSegment({ id: "t" + i, index: i, start: s.start, end: s.end, slotEnd: s.end + 0.4, speaker: "S1", subtitleText: s.vi, speechSource: s.vi, srcText: s.en, sourcePauses: s.pauses, continuesNext: false }));
-            const provider = providerSel ? providerSel.value : "vieneu";
-            const key = (geminiKeyInput?.value || "").trim();
-            const useGemini = !!COST.PAID_TTS && (provider === "gemini" || (provider === "auto" && key && (optUseAiBox ? optUseAiBox.checked : true)));
-            speechSynthesis.cancel();
-            // VieNeu (giọng Việt trên máy): chọn VieNeu, hoặc Tự động khi máy chủ đang chạy
-            if ((provider === "vieneu" || provider === "auto") && await refreshLocalStatus()) {
-                testStatus.textContent = "⏳ Đang tạo giọng VieNeu trên máy...";
+            if (testBtn.disabled) return;
+            testBtn.disabled = true;
+            try {
+                const P = window.CST_DUB_PLAN, E = window.CST_DUB_ENGINE, A = window.CST_DUB_AUDIO;
+                const sample = [
+                    { en: "Now... what we need to understand is how the model processes its input.", vi: "Bây giờ, ¦ điều chúng ta cần hiểu là ¦ cách mô hình xử lý dữ liệu đầu vào.", start: 0, end: 3.6, pauses: [{ frac: 0.06, dur: 0.35, opener: true }] },
+                    { en: "Really?", vi: "Thật sao?", start: 4.2, end: 5, pauses: [] },
+                    { en: "This is a very important concept, so remember it.", vi: "Đây là một khái niệm rất quan trọng, ¦ các bạn hãy ghi nhớ nhé.", start: 5.6, end: 8.8, pauses: [] }
+                ];
+                const plans = sample.map((s, i) => P.planSegment({ id: "t" + i, index: i, start: s.start, end: s.end, slotEnd: s.end + 0.4, speaker: "S1", subtitleText: s.vi, speechSource: s.vi, srcText: s.en, sourcePauses: s.pauses, continuesNext: false }));
+                const provider = providerSel ? providerSel.value : "vieneu";
+                const key = (geminiKeyInput?.value || "").trim();
+                const useGemini = !!COST.PAID_TTS && (provider === "gemini" || (provider === "auto" && key && (optUseAiBox ? optUseAiBox.checked : true)));
+                speechSynthesis.cancel();
+                // VieNeu (giọng Việt trên máy): chọn VieNeu, hoặc Tự động khi máy chủ đang chạy
+                if ((provider === "vieneu" || provider === "auto") && await refreshLocalStatus()) {
+                    testStatus.textContent = "⏳ Đang tạo giọng VieNeu trên máy...";
+                    const t0 = performance.now();
+                    const text = plans.map(p => E.plainScript(p)).join(" ");
+                    const res = await bgSend({ action: "synthesizeSpeech", engine: LOCAL.id, text, voice: localVoiceSel.value });
+                    if (!res || !res.ok) { testStatus.textContent = `✕ VieNeu lỗi: ${res ? res.error : "không phản hồi"}`; return; }
+                    const bytes = A.base64ToBytes(res.audio);
+                    const clean = A.prepareSpeech(/wav/i.test(res.mimeType || "") ? A.decodeWav(bytes).samples : A.pcm16leToFloat(bytes), res.sampleRate);
+                    const audio = newPreviewAudio(new Blob([A.encodeWav(clean, res.sampleRate)], { type: "audio/wav" }));
+                    audio.volume = Number(volSlider.value) / 100;
+                    // Cùng tốc độ sàn như khi lồng tiếng thật (giọng chậm không dưới ~4 âm tiết/giây nghe
+                    // được, giữ cao độ); khi lồng tiếng, câu dày chữ còn được nhanh thêm cho khớp phụ đề
+                    const vmeta = LOCAL.voices.find(v => v.id === localVoiceSel.value);
+                    const tempo = Math.max(0.95, Math.min(LOCAL.maxFloor || 1.15, (LOCAL.minSps || 4) / (((vmeta && vmeta.sps) || 4.8) * 0.86)));
+                    audio.preservesPitch = true;
+                    audio.playbackRate = tempo;
+                    audio.play();
+                    testStatus.textContent = `✓ Giọng ${localVoiceSel.value} (VieNeu trên máy, nhịp x${tempo.toFixed(2)}), dài ${(clean.length / res.sampleRate).toFixed(1)} giây, tạo trong ${((performance.now() - t0) / 1000).toFixed(1)} giây, miễn phí.`;
+                    return;
+                }
+                if (provider === "vieneu") { testStatus.textContent = "✕ Máy chủ VieNeu chưa chạy (xem hướng dẫn ở trên)."; return; }
+                if (useGemini) {
+                    testStatus.textContent = "⏳ Đang tạo giọng Gemini AI...";
+                    await chrome.storage.sync.set({ geminiApiKey: key });
+                    const res = await bgSend({ action: "synthesizeSpeech", text: E.geminiScript(plans), voice: gVoiceSel.value, model: ttsModelInput.value.trim() });
+                    if (!res || !res.ok) { testStatus.textContent = `✕ Gemini TTS lỗi: ${res ? res.error : "không phản hồi"}`; return; }
+                    const bytes = A.base64ToBytes(res.audio);
+                    const samples = /wav/i.test(res.mimeType || "") ? A.decodeWav(bytes).samples : A.pcm16leToFloat(bytes);
+                    const clean = A.prepareSpeech(samples, res.sampleRate);
+                    const audio = newPreviewAudio(new Blob([A.encodeWav(clean, res.sampleRate)], { type: "audio/wav" }));
+                    audio.volume = Number(volSlider.value) / 100;
+                    audio.play();
+                    testStatus.textContent = `✓ Giọng ${gVoiceSel.value} (model ${res.model}), dài ${(clean.length / res.sampleRate).toFixed(1)} giây.`;
+                    return;
+                }
+                // Giọng hệ thống: phát từng cụm đúng mốc, giữ khoảng ngừng và ngữ điệu đã lập
+                const voice = speechSynthesis.getVoices().find(v => v.name === voiceSel?.value);
+                testStatus.textContent = voice ? `▶ Giọng hệ thống ${voice.name}, theo kế hoạch ngữ điệu (nhịp mở đầu, câu hỏi lên giọng, nhấn mạnh).` : "✕ Máy chưa có giọng tiếng Việt.";
+                if (!voice) return;
                 const t0 = performance.now();
-                const text = plans.map(p => E.plainScript(p)).join(" ");
-                const res = await new Promise(r => chrome.runtime.sendMessage({ action: "synthesizeSpeech", engine: LOCAL.id, text, voice: localVoiceSel.value }, r));
-                if (!res || !res.ok) { testStatus.textContent = `✕ VieNeu lỗi: ${res ? res.error : "không phản hồi"}`; return; }
-                const bytes = A.base64ToBytes(res.audio);
-                const clean = A.prepareSpeech(/wav/i.test(res.mimeType || "") ? A.decodeWav(bytes).samples : A.pcm16leToFloat(bytes), res.sampleRate);
-                const audio = newPreviewAudio(new Blob([A.encodeWav(clean, res.sampleRate)], { type: "audio/wav" }));
-                audio.volume = Number(volSlider.value) / 100;
-                // Cùng tốc độ sàn như khi lồng tiếng thật (giọng chậm không dưới ~4 âm tiết/giây nghe
-                // được, giữ cao độ); khi lồng tiếng, câu dày chữ còn được nhanh thêm cho khớp phụ đề
-                const vmeta = LOCAL.voices.find(v => v.id === localVoiceSel.value);
-                const tempo = Math.max(0.95, Math.min(LOCAL.maxFloor || 1.15, (LOCAL.minSps || 4) / (((vmeta && vmeta.sps) || 4.8) * 0.86)));
-                audio.preservesPitch = true;
-                audio.playbackRate = tempo;
-                audio.play();
-                testStatus.textContent = `✓ Giọng ${localVoiceSel.value} (VieNeu trên máy, nhịp x${tempo.toFixed(2)}), dài ${(clean.length / res.sampleRate).toFixed(1)} giây, tạo trong ${((performance.now() - t0) / 1000).toFixed(1)} giây, miễn phí.`;
-                return;
-            }
-            if (provider === "vieneu") { testStatus.textContent = "✕ Máy chủ VieNeu chưa chạy (xem hướng dẫn ở trên)."; return; }
-            if (useGemini) {
-                testStatus.textContent = "⏳ Đang tạo giọng Gemini AI...";
-                await chrome.storage.sync.set({ geminiApiKey: key });
-                const res = await new Promise(r => chrome.runtime.sendMessage({ action: "synthesizeSpeech", text: E.geminiScript(plans), voice: gVoiceSel.value, model: ttsModelInput.value.trim() }, r));
-                if (!res || !res.ok) { testStatus.textContent = `✕ Gemini TTS lỗi: ${res ? res.error : "không phản hồi"}`; return; }
-                const bytes = A.base64ToBytes(res.audio);
-                const samples = /wav/i.test(res.mimeType || "") ? A.decodeWav(bytes).samples : A.pcm16leToFloat(bytes);
-                const clean = A.prepareSpeech(samples, res.sampleRate);
-                const audio = newPreviewAudio(new Blob([A.encodeWav(clean, res.sampleRate)], { type: "audio/wav" }));
-                audio.volume = Number(volSlider.value) / 100;
-                audio.play();
-                testStatus.textContent = `✓ Giọng ${gVoiceSel.value} (model ${res.model}), dài ${(clean.length / res.sampleRate).toFixed(1)} giây.`;
-                return;
-            }
-            // Giọng hệ thống: phát từng cụm đúng mốc, giữ khoảng ngừng và ngữ điệu đã lập
-            const voice = speechSynthesis.getVoices().find(v => v.name === voiceSel?.value);
-            testStatus.textContent = voice ? `▶ Giọng hệ thống ${voice.name}, theo kế hoạch ngữ điệu (nhịp mở đầu, câu hỏi lên giọng, nhấn mạnh).` : "✕ Máy chưa có giọng tiếng Việt.";
-            if (!voice) return;
-            const t0 = performance.now();
-            for (const p of plans) for (const ph of p.phrases) {
-                const at = (p.start + ph.offset) * 1000;
-                setTimeout(() => {
-                    const u = new SpeechSynthesisUtterance(ph.text);
-                    u.voice = voice; u.lang = "vi-VN";
-                    u.rate = p.rate * ph.rateMul; u.pitch = ph.pitchMul;
-                    u.volume = Number(volSlider.value) / 100;
-                    speechSynthesis.speak(u);
-                }, Math.max(0, at - (performance.now() - t0)));
+                for (const p of plans) for (const ph of p.phrases) {
+                    const at = (p.start + ph.offset) * 1000;
+                    setTimeout(() => {
+                        const u = new SpeechSynthesisUtterance(ph.text);
+                        u.voice = voice; u.lang = "vi-VN";
+                        u.rate = p.rate * ph.rateMul; u.pitch = ph.pitchMul;
+                        u.volume = Number(volSlider.value) / 100;
+                        speechSynthesis.speak(u);
+                    }, Math.max(0, at - (performance.now() - t0)));
+                }
+            } finally {
+                testBtn.disabled = false;
             }
         });
     }
@@ -1281,7 +1393,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     area.addEventListener("input", saveUnlessBackup, true);
     area.addEventListener("change", saveUnlessBackup, true);
     document.addEventListener("click", e => {
-        if (e.target.closest(".mode-btn, .color-dot, #resetDefaultBtn")) scheduleSave();
+        if (e.target.closest(".mode-btn:not([data-period]), .color-dot")) scheduleSave();
     }, true);
     // Đóng tab khi còn thay đổi chưa ghi: ghi ngay
     window.addEventListener("pagehide", () => { if (saveTimer) saveNow(); });
@@ -1539,8 +1651,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         showIf(groupOf("geminiStrongModel"), useAi && (!costModeSel || costModeSel.value === "premium"));
         const budgetCard = document.getElementById("budgetDailyUsd");
         showIf(budgetCard && budgetCard.closest(".card"), useAi || gem);
+        showIf(document.getElementById("glossaryDetails"), !enabledBox || enabledBox.checked);
     }
-    [providerSel, optUseAiBox, costModeSel, speakersSel].forEach(el => el && el.addEventListener("change", capNhatHienThi));
+    [providerSel, optUseAiBox, costModeSel, speakersSel, enabledBox].forEach(el => el && el.addEventListener("change", capNhatHienThi));
     capNhatHienThi();
 
     // Giá trị ban đầu coi như đã lưu (tránh ghi thừa khi vừa mở trang)
@@ -1616,6 +1729,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         capNhatHienThi();
         veNhanLongTieng();
         renderReadiness();
+        renderGlossarySummary();
+        renderGlossaryCustomStatus();
         if (duckValue && duckSlider) duckValue.textContent = `${duckSlider.value}%`;
         if (volValue && volSlider) volValue.textContent = `${volSlider.value}%`;
     }

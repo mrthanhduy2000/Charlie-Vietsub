@@ -308,3 +308,46 @@ test("a brand matched in any case takes a plain s, never es: UniFi does not catc
     assert.deepEqual(t("two iphones and unifi"), ["iPhone", "UniFi"]);
     assert.deepEqual(t("we use UniFi here"), ["UniFi"]);
 });
+
+test("idle YouTube pages defer glossary tables until translation needs them, and disabled glossary skips matchers", async () => {
+    const noop = () => {};
+    const mkEnv = (url, pathname, stored = {}) => {
+        const sb = {
+            console: { log: noop, warn: noop, error: noop }, setTimeout: () => 0, clearTimeout: noop, setInterval: () => 0, clearInterval: noop,
+            requestAnimationFrame: f => f(), URL, Promise, Map, Set, Math, JSON, Date, RegExp, TextEncoder,
+            location: { href: url, hostname: "www.youtube.com", pathname },
+            document: stubNode(), MutationObserver: class { observe() {} disconnect() {} }, addEventListener: noop, postMessage: noop,
+            getComputedStyle: () => ({ position: "relative" }),
+            chrome: {
+                storage: { sync: { get: async d => ({ ...d, ...stored }), set: async () => {} }, local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener: noop } },
+                runtime: { id: "x", onMessage: { addListener: noop }, getURL: p => p, sendMessage: noop }
+            }
+        };
+        sb.window = sb; sb.globalThis = sb;
+        vm.createContext(sb);
+        for (const f of ["glossary.js", "glossary-extra.js", "glossary-data.js", "cst-cache.js", "cost-policy.js", "lang-detect.js", "vi-segmenter.js", "subtitle-style.js", "context-engine.js", "vi-quality.js", "content.js"]) vm.runInContext(read(f), sb);
+        return sb;
+    };
+    const home = mkEnv("https://www.youtube.com/", "/");
+    await home.loadSettings();
+    assert.ok(vm.runInContext("Boolean(state.glossaryFp)", home), "fingerprint is ready immediately");
+    assert.equal(vm.runInContext("state.reExact", home), null, "matchers stay unbuilt on YouTube home");
+    assert.equal(vm.runInContext("state.glossaryKeep.length", home), 0);
+    // Navigating to a video in the SPA and protecting a window materializes the tables on demand
+    assert.deepEqual([...home.protectGlossary("Interest rates in Python").terms], ["Python", "lãi suất"]);
+    assert.ok(vm.runInContext("state.reExact !== null && state.glossaryKeep.length > 2000", home));
+
+    const off = mkEnv("https://www.youtube.com/watch?v=abc", "/watch", { glossaryEnabled: false });
+    await off.loadGlossary();
+    assert.equal(vm.runInContext("state.reExact", off), null, "disabled glossary builds no regex");
+    assert.equal(vm.runInContext("state.glossaryKeep.length", off), 0);
+    assert.equal(vm.runInContext("state.glossaryMultiTerms.length", off), 0);
+});
+
+test("split 5-letter buckets and bucketed risky names preserve longest-match and sentence-start rules", async () => {
+    const sb = loadContent({ userKeep: "The\nThe Matrix\nThe Matrix Reloaded" });
+    await sb.loadGlossary();
+    const t = s => [...sb.protectGlossary(s).terms];
+    assert.deepEqual(t("Watch The Matrix Reloaded after The Matrix with The band"), ["The Matrix Reloaded", "The Matrix", "The"]);
+    assert.deepEqual(t("Lovable dogs are fun.\nLovable opens a new sentence. I built it in Lovable."), ["Lovable"]);
+});
