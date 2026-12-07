@@ -32,10 +32,10 @@ sense of weight, not an assertion.
 |---|---|---|
 | `source-reliability.test.js` | 25 | Structural evidence, metadata uncertainty, harmless segmentation/music, comparable-track limits, bounded selection/stale guards, generic track ranking and actual-versus-first-choice cache provenance. |
 | `preservation.test.js` | 12 | Numeric/unit/date/code conservation, narrow polarity/comparison contradictions, format/idiom abstention, candidate veto/atomic alignment, uncertainty and real refine prompt. |
-| `paragraph-pace.test.js` | 17 | Multi-sentence horizon, hard caps/FIFO, natural speed, phrase steps, pending translation/silence boundaries, per-voice robust duration learning and uncertainty. |
+| `paragraph-pace.test.js` | 20 | Multi-sentence horizon, hard caps/FIFO, natural speed, phrase steps, pending translation/silence boundaries, per-voice robust duration learning and uncertainty. |
 | `dub-session.test.js` | 20 | Session transitions, playback versus synthesis leases, stale cache/render/live callbacks, replacement failures, EOF pending translations, invalid timings and every browser loader. |
 | `dub-full-speech.test.js` | 14 | FIFO beyond lag limits, late first takes, missing translations, planning/eviction/jobs, long source silences, manual seek/pause, natural EOF drain, speed changes, ads and live fallback. |
-| `dub-onset.test.js` | 4 | Initial/seek predecode, paused startup without a hold, redundant-zero-seek avoidance and playback-onset accounting across resume. |
+| `dub-onset.test.js` | 5 | Initial/seek predecode, paused startup without a hold, redundant-zero-seek avoidance and playback-onset accounting across resume. |
 | `translation-progress.test.js` | 10 | Empty-answer salvage, selective fallback, partial checkpoint resume, source/track identity, completion cleanup, bounds and concurrent worker writes. |
 | `storage-consistency.test.js` | 13 | Settings delta saves, concurrent style patches, failed/queued saves, restore freeze, exact cache accounting, concurrent mutations, timeout completion and stale-version replacement. |
 | `vieneu-timing.test.js` | 2 | Worker queue/generation/processing timing with serial jobs; cache hits excluded; metadata reaches the local provider scheduler. |

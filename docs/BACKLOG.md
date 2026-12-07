@@ -83,9 +83,12 @@ none
   2.8.5 and by `docs/changes/loose-line-pauses.md`)*. Playback-sim, 101 saved videos: every silence of
   1.5 s or more while the source talks sits inside the line's own slot. 2.8.5 (`rateMemory` 1) took
   1,193 -> 1,068 on 100 videos; loose-line pauses took 1,439 -> 1,260 on 101 (by class: read at the
-  floor with punctuation 486 -> 374, held above the floor 880 -> 813, no punctuation 73 -> 73). Left:
-  the 813 lines held above their floor by pace smoothing (`rateStepDown`, look-ahead) and 73 lines
-  with no mark to pause at, where a longer pause has no place. Not heard by ear yet.
+  floor with punctuation 486 -> 374, held above the floor 880 -> 813, no punctuation 73 -> 73).
+  3.2.7 (`paceFloorMaxEarly`, `rateStepDownLoose: 0.06` when reaching the voice floor or filling to
+  within 0.6 s of cue end before a real pause) relaxes the rolling floor on pre-pause lines while
+  holding pace inside dense stretches (`hardening.test.js` caps per-sentence step-down at 0.06).
+  Left: lines held fast for an upcoming dense sentence and lines with no mark to pause at. Not heard
+  by ear yet.
 - **47. Cuts inside a phrase left after SEG_STRETCH** *(found 2.5.3)*. 17 of 7779 segment cuts over
   the user's 44 saved videos still fall inside a phrase, where a 2 s stretch reaches no better place. A 3 s
   stretch reached 11 but let segments grow past 13 s; cutting inside a line at its best phrase

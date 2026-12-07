@@ -35,6 +35,7 @@
         onsetAllowance: 0.15,     // media seconds reserved for the following take to start
         shortTransition: 0.4,     // carry the previous take's pace over a short audible rest
         transitionRateRatio: 1.14,
+        medTransitionRatio: 1.145,
         startTolerance: 0.04,     // bắt đầu cụm sớm tối đa (giây media)
         driftCorrect: 0.15,       // lệch audio vượt ngưỡng này thì tua lại
         // Drift handling (1.6.8). Measured in real Chrome on 120 s of VieNeu dubbing: the old
@@ -65,6 +66,7 @@
         prepTwoUnder: 1.2,
         prewarmAhead: 3,
         prewarmMin: 0.3,
+        prewarmMinWarm: 0.6,
         prewarmIdle: 12,
         // Edges without a click (2.4.6): Chrome cuts a media element's wave wherever a pause, a seek
         // or a start lands, and applies its volume once per audio buffer (~10 ms) without a ramp. A
@@ -97,7 +99,14 @@
         // end it more than midSilenceMax s before that part may chain on (a silence mid-sentence), it
         // may slow down by this much instead
         rateStepDownJoined: 0.08,
-        midSilenceMax: 0.4,
+        midSilenceMax: 0.25,
+        // ... and a loose finished sentence that, held fast by rateStepDown, would still end more than
+        // looseStepSilence s before its slot ends without a dense follow-up waiting (rushed speech
+        // followed by dead air while the speaker still talks, BACKLOG 48) may ease down up to
+        // rateStepDownLoose (still bounded by transitionRateRatio / medTransitionRatio)
+        rateStepDownLoose: 0.06,
+        looseStepSilence: 0.75,
+        paceFloorMaxEarly: 0.5,
         rateStepInSentence: 0.03, // the next part of a sentence being read: at most this change
         // Heard pace (2.5.1): the steps above are taken from the last line's heard pace over this
         // take's own pace, kept within paceComp of the last rate, when both takes have at least
@@ -685,6 +694,7 @@
             this.calibrationSamples = new Map();
             this.voiceSps = new Map();      // tốc độ nói thật của từng người nói (âm tiết/giây, đo từ audio)
             this.lastRate = null;
+            this.lastRateChange = 0;
             this.lastHeard = null;          // heard pace of the last line (syllables/s) and its syllables (chooseRate)
             this.lastHeardSyl = 0;
             this.warmup = true;             // lượt TTS đầu tiên nhỏ (có tiếng sớm nhất)
@@ -706,7 +716,7 @@
             this.running = true;
             const v = this.d.video;
             this.session().transition("start", { time: v.currentTime || 0, sourceId: this.d.sourceId || "", paused: v.paused });
-            this.speech = null; this.live = null; this.lastSpeechEnd = null; this.lastSpeechGap = null; this.lastRate = null;
+            this.speech = null; this.live = null; this.lastSpeechEnd = null; this.lastSpeechGap = null; this.lastRate = null; this.lastRateChange = 0;
             this.inAd = false; this.adCut = null; this.adResume = null; this.waiting = false;
             this.lastT = null; this.lastAdvance = null; this.lastTickAt = null; this.entryWait = null;
             this.headProbe = null; this.headPinned = false; this.playBlocked = false;
@@ -1397,7 +1407,11 @@
             const natural = r && r.duration ? r.duration : syl / Math.max(1, sps);
             const next = ps[i + 1];
             let end = p.start + (p.targetDuration || 0) + SYNC.fitSlack;
-            if (next) end = Math.min(end, p.continuesNext ? next.start : next.start - 0.12);
+            if (next) {
+                const complete = this.keepsSpeech() && this.provider.caps?.prerender;
+                const reserve = complete ? gapAfter(p, next) + SYNC.onsetAllowance : (p.continuesNext ? 0 : 0.12);
+                end = Math.min(end, next.start - reserve);
+            }
             const slot = end - p.start;
             return slot >= 0.5 ? natural / slot : null;
         }
@@ -1442,14 +1456,15 @@
                     duration: Math.max(0.05, prediction.duration + (prediction.samples >= 5 ? Math.min(prediction.duration * 0.08, prediction.uncertainty * 0.25) : 0) - (i === index ? offset : 0)),
                     minRate: i === index ? bounds.floor : Math.min(this.floorRate(q), limits.ceiling),
                     maxRate: i === index ? bounds.ceiling : limits.ceiling,
-                    reference: i === index ? reference : null, rest,
+                    reference: i === index ? reference : null, rest, onset: next ? SYNC.onsetAllowance : 0,
                     stepUp: prev && prev.continuesNext ? SYNC.rateStepInSentence : SYNC.rateStepUp,
                     stepDown: prev && prev.continuesNext && !q.continuesNext ? SYNC.rateStepInSentence : SYNC.rateStepDown,
                     // Clause/phrase boundaries keep their existing rests. Only full stops may borrow 60 ms.
                     minRest: !q.continuesNext && next ? Math.min(rest, SYNC.lagRest) : rest });
             }
             if (items.length < 2) return reference;
-            const decision = PLAN.planParagraph(items, { time: t, previousRate: this.lastRate || reference,
+            const previousChange = (this.lastSpeechEnd != null && t - this.lastSpeechEnd < SYNC.rateMemory) ? (this.lastRateChange || 0) : 0;
+            const decision = PLAN.planParagraph(items, { time: t, previousRate: this.lastRate || reference, previousChange,
                 stepUp: SYNC.rateStepUp, stepDown: SYNC.rateStepDown, beam: SYNC.paragraphBeam });
             r.paragraphRest = decision.rest;
             this.paragraph = { ...decision, id: p.id, predicted: items.filter(x => !this.rendered.has(x.id)).length };
@@ -1486,8 +1501,6 @@
             // để lấp khung, thay vì nói nhanh rồi phải nghỉ giữa câu hay chạy trước phụ đề
             const early = p.start - t;
             let floor = joined ? (early > 0.3 ? SYNC.minSpeechRate : Math.max(SYNC.minSpeechRate, this.floorRate(p) - 0.08)) : this.floorRate(p);
-            // a fast-speaking stretch: keep the pace up evenly, unless we are ahead of the subtitle
-            if (early <= 0.3) floor = Math.max(floor, lim.floor);
             let endAt = joined ? next.start - gapAfter(p, next) : p.start + (p.targetDuration || 0) + SYNC.fitSlack;
             if (next && !joined) endAt = Math.min(endAt, next.start - 0.12);
             if (complete && next) {
@@ -1495,6 +1508,41 @@
                 endAt = Math.min(endAt, next.start - gapAfter(p, next) - SYNC.onsetAllowance);
             }
             const win = Math.max(0.5, endAt - t);
+            const recent = !!(this.lastRate && t - this.lastRateEnd < SYNC.rateMemory);
+            const naturalEnd = t + (r.duration - offset) / Math.max(1, floor);
+            const pauseAfterLine = !joined && (!next || (next.start - SYNC.startTolerance) - naturalEnd >= SYNC.rateMemory);
+            let maxAheadNeed = 0;
+            if (!pauseAfterLine && this.provider.caps && this.provider.caps.prerender && i >= 0) {
+                let prevEnd = p.start + (p.targetDuration || 0);
+                for (let k = 1; k <= SYNC.lookAhead; k++) {
+                    const q = this.plans[i + k];
+                    if (!q || q.start - prevEnd > SYNC.rateMemory) break;
+                    const need = this.planNeed(i + k);
+                    if (need != null) maxAheadNeed = Math.max(maxAheadNeed, Math.min(lim.ceiling, need) - SYNC.rateStepUp * (k - 1));
+                    prevEnd = q.start + (q.targetDuration || 0);
+                }
+            }
+            // a fast-speaking stretch: keep the pace up evenly, unless we are ahead of the subtitle or
+            // holding lim.floor would force a mid-sentence freeze or dead air with no fast follow-up
+            if (early <= 0.3 && lim.floor > floor) {
+                if (joined) {
+                    const joinCap = Math.max(floor, (r.duration - offset) / Math.max(0.5, (next.start - SYNC.chainLead) - t),
+                        (this.planNeed(i + 1) || 0) - SYNC.rateStepInSentence);
+                    floor = Math.max(floor, Math.min(lim.floor, joinCap));
+                } else {
+                    const slotStop = next ? Math.min(p.end, next.start - gapAfter(p, next)) : p.end;
+                    const holdEnd = t + (r.duration - offset) / lim.floor;
+                    const relaxEnd = t + (r.duration - offset) / Math.max(floor, lim.floor - SYNC.rateStepDownLoose);
+                    const pauseAhead = pauseAfterLine || !next || next.start - relaxEnd >= SYNC.rateMemory;
+                    if (slotStop - holdEnd > SYNC.paceFloorMaxEarly && (pauseAhead || maxAheadNeed <= lim.floor - 0.04)) {
+                        const fillCap = (r.duration - offset) / Math.max(0.5, win - SYNC.paceFloorMaxEarly);
+                        const keepForNext = pauseAhead ? floor : maxAheadNeed - SYNC.rateStepUp;
+                        floor = Math.max(floor, Math.min(lim.floor, Math.max(fillCap, keepForNext)));
+                    } else {
+                        floor = Math.max(floor, lim.floor);
+                    }
+                }
+            }
             let want = (r.duration - offset) / win;
             if (lag > 0.25) want *= 1 + Math.min(SYNC.catchUpMax, lag * 0.05);
             want = Math.max(floor, want);
@@ -1502,7 +1550,6 @@
             // line slower than the next), so the same rate on two takes is not the same pace to the ear:
             // the last line's heard pace (its rate x its take's syllables per second) over this take's
             // own pace, kept within paceComp of the last rate. Short takes keep the plain last rate.
-            const recent = !!(this.lastRate && t - this.lastRateEnd < SYNC.rateMemory);
             const syl = p.phrases.reduce((a, ph) => a + ph.syl, 0);
             const native = syl / Math.max(0.3, r.duration - (r.slack || 0));
             let last = this.lastRate;
@@ -1518,12 +1565,27 @@
                 const gentle = Math.max(floor, last - stepDown);
                 const silence = (next.start - SYNC.chainLead) - (t + (r.duration - offset) / gentle);
                 if (silence > SYNC.midSilenceMax) stepDown = Math.max(stepDown, SYNC.rateStepDownJoined);
+            } else if (!joined && recent && (this.lastRateChange || 0) <= 0.05) {
+                // (3.2.7, BACKLOG 48) A loose sentence after a fast one: if gentle stepDown leaves a
+                // long silence inside the speaker's slot and stepping down to rateStepDownLoose (0.06)
+                // either reaches voice floor or fills to within 0.6 s of cue end, ease down smoothly
+                const baseFloor = this.floorRate(p);
+                const gentle = Math.max(floor, last - stepDown);
+                const slotStop = next ? Math.min(p.end, next.start - gapAfter(p, next)) : p.end;
+                const tailSilence = slotStop - (t + (r.duration - offset) / gentle);
+                const cand = Math.max(floor, last - SYNC.rateStepDownLoose);
+                const slowEnd = t + (r.duration - offset) / cand;
+                const pauseAhead = pauseAfterLine || !next || next.start - slowEnd >= SYNC.rateMemory;
+                const fillsOrFloors = cand <= baseFloor + 1e-6 || slowEnd >= p.end - 0.6;
+                if (fillsOrFloors && tailSilence > SYNC.looseStepSilence && (pauseAhead || maxAheadNeed <= gentle - 0.02)) {
+                    stepDown = SYNC.rateStepDownLoose;
+                }
             }
             // Look ahead: a dense sentence coming up (in the same stretch of speech) is reached by
             // speeding up gradually from here, since the rate may only climb rateStepUp per sentence.
             // Measured on a real timeline: without it a 35-syllable sentence in a 6.5 s slot (needs
             // 1.5x) got 1.3x and pushed 1.4 s of lag onto the next one.
-            if (this.provider.caps && this.provider.caps.prerender && i >= 0) {
+            if (!pauseAfterLine && this.provider.caps && this.provider.caps.prerender && i >= 0) {
                 let ahead = want;
                 let gapEnd = p.start + (r.duration - offset) / Math.max(1, want);
                 for (let k = 1; k <= SYNC.lookAhead; k++) {
@@ -1539,10 +1601,10 @@
                 want = Math.max(want, Math.min(ahead, earliest));
             }
             // A line that, read at the gentle step up, would overrun its slot by more than
-            // overrunStepAt pushes that lag onto every line after it: it may climb faster
+            // overrunStepAt pushes lag onto every line after it
             const fit = (r.duration - offset) / win;
-            const stepUp = recent && fit > last + SYNC.rateStepUp && (r.duration - offset) / (last + SYNC.rateStepUp) - win > SYNC.overrunStepAt
-                ? SYNC.rateStepUpOverrun : SYNC.rateStepUp;
+            const overruns = fit > last + SYNC.rateStepUp && (r.duration - offset) / (last + SYNC.rateStepUp) - win > SYNC.overrunStepAt;
+            const stepUp = recent && overruns ? SYNC.rateStepUpOverrun : SYNC.rateStepUp;
             if (recent) want = Math.max(last - stepDown, Math.min(last + stepUp, want));
             let ceiling = lag > SYNC.lagBoostAt ? lim.lagCeiling : lim.ceiling;
             // Vừa bắt kịp (trần trở về 1,3x): hạ tốc độ từ từ, không tụt 0,1 trong một câu
@@ -1583,14 +1645,20 @@
                 rate = this.paragraphRate(p, r, t, offset, rate, { floor: Math.min(upper, Math.max(lower, rate)), ceiling: upper });
                 // Use actual playback for the transition test. A delayed onset can leave a take
                 // sounding after its predicted end, and added pauses can reset the forecast's pace.
-                if (this.lastRate && this.lastSpeechEnd != null && t - this.lastSpeechEnd <= SYNC.shortTransition &&
-                    prevPlan && this.lastSpokenId === prevPlan.id) {
-                    rate = Math.min(rate, this.lastRate * SYNC.transitionRateRatio);
-                    if (!prevPlan.continuesNext) {
-                        rate = Math.max(rate, Math.min(this.lastRate / SYNC.transitionRateRatio, ceiling, lim.lagCeiling, cap || Infinity));
+                if (this.lastRate && this.lastSpeechEnd != null && prevPlan && this.lastSpokenId === prevPlan.id) {
+                    const actualRest = t - this.lastSpeechEnd;
+                    const ratio = actualRest <= SYNC.shortTransition ? SYNC.transitionRateRatio
+                        : (recent && actualRest < SYNC.rateMemory && lag <= SYNC.lagBoostAt ? SYNC.medTransitionRatio : 0);
+                    if (ratio) {
+                        rate = Math.min(rate, this.lastRate * ratio);
+                        if (!prevPlan.continuesNext) {
+                            rate = Math.max(rate, Math.min(this.lastRate / ratio, ceiling, lim.lagCeiling, cap || Infinity));
+                        }
                     }
                 }
             }
+            const prevRate = this.lastRate;
+            this.lastRateChange = (recent || (this.lastSpeechEnd != null && t - this.lastSpeechEnd < SYNC.rateMemory)) && prevRate ? rate - prevRate : 0;
             this.lastRate = rate;
             this.lastRateEnd = t + (r.duration - offset) / rate;
             if (SYNC.slackFreesPace && r.slack > 0) this.lastRateEnd = -Infinity;
@@ -1605,11 +1673,23 @@
             const i = this.plans.findIndex(p => p.id === currentId);
             const next = i >= 0 ? this.plans[i + 1] : null;
             const r = next && this.rendered.get(next.id);
+            const vr = Math.max(0.25, (this.d.video && this.d.video.playbackRate) || 1);
+            const curRemainWall = this.speech && this.speech.id === currentId ? (this.speech.end - this.timelineAt()) / vr : 0;
+            // Renew a next-take element that sat idle longer than prewarmIdle during a long current
+            // segment, while enough current speech remains (>= prewarmMinWarm) for the fresh one to warm
+            if (r && r.el && r.el.paused && !r.el.cstFade && !r.el.currentTime && r.madeAt != null &&
+                curRemainWall >= SYNC.prewarmMinWarm && this.d.now() - r.madeAt > SYNC.prewarmIdle * 1000) {
+                this.releaseAudio(r);
+            }
             if (r && !r.el) this.makeEl(r);
             // (2.5.1) A short next take would leave the line after it an element made just before
-            // its own start, which Chrome starts cold: make that one now too
+            // its own start, which Chrome starts cold: make (or renew if idle) that one now too
             if (r && r.duration < SYNC.prepTwoUnder) {
                 const n2 = this.plans[i + 2], r2 = n2 && this.rendered.get(n2.id);
+                if (r2 && r2.el && r2.el.paused && !r2.el.cstFade && !r2.el.currentTime && r2.madeAt != null &&
+                    curRemainWall + r.duration / vr >= SYNC.prewarmMinWarm && this.d.now() - r2.madeAt > SYNC.prewarmIdle * 1000) {
+                    this.releaseAudio(r2);
+                }
                 if (r2 && !r2.el) this.makeEl(r2);
             }
         }
@@ -1618,7 +1698,8 @@
         // is made shortly before its line, so Chrome starts it warm. An element made at its line's
         // start, or one Chrome suspended after ~15 s idle, took 0.25 to 0.75 s to start in the user's
         // Chrome while the server worked (the simulator's LATENCY=busy). One that is playing or fading
-        // is never touched; one never played that sat longer than prewarmIdle is made again.
+        // is never touched; one never played that sat longer than prewarmIdle is made again while at
+        // least prewarmMinWarm remains.
         prewarm(t, renewIdle = true) {
             const entering = this.lastSpokenStart == null;
             const q = entering ? this.plans.find(p => p.end > t + 0.2) : this.plans[this.planAt(this.lastSpokenStart + 1e-6) + 1];
@@ -1627,7 +1708,10 @@
             const ahead = q.start - t;
             if (ahead >= SYNC.prewarmAhead || (!entering && ahead <= SYNC.prewarmMin)) return;
             const el = r.el;
-            if (renewIdle && el && el.paused && !el.cstFade && !el.currentTime && r.madeAt != null && this.d.now() - r.madeAt > SYNC.prewarmIdle * 1000) this.releaseAudio(r);
+            if (renewIdle && (entering || ahead > SYNC.prewarmMinWarm) && el && el.paused && !el.cstFade && !el.currentTime &&
+                r.madeAt != null && this.d.now() - r.madeAt > SYNC.prewarmIdle * 1000) {
+                this.releaseAudio(r);
+            }
             if (!r.el) this.makeEl(r);
         }
 
@@ -2712,7 +2796,8 @@
             // a sounding one after the fade silence() began (a cut at once was a click on every seek)
             for (const r of this.rendered.values()) if (r.el) this.releaseAudio(r, true);
             this.entryWait = null;              // a line waited on before the seek was the viewer's skip
-            this.lastRate = null;               // vị trí mới: không nối nhịp với câu cũ
+            this.lastRate = null;
+            this.lastRateChange = 0;               // vị trí mới: không nối nhịp với câu cũ
             this.lastSpeechEnd = null;
             this.warmup = true;                 // lượt TTS kế tiếp nhỏ để có tiếng ngay ở vị trí mới
             // A short head cut around the new position gets voice sooner when nothing is ready there.

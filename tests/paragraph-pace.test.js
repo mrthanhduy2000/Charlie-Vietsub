@@ -138,3 +138,65 @@ test('model calibration limits an isolated duration outlier after stable samples
     e.calibrateFromAudio(p, natural * 2);
     assert.ok(m.calibration <= 1.05);
 });
+test('paragraph search accounts for per-take startup onset and penalizes rate reversals', () => {
+    const withoutOnset = planParagraph([item(0, 4.7, { end: 5, onset: 0 }), item(5, 6.2, { end: 10, onset: 0 })], { time: 0 });
+    const withOnset = planParagraph([item(0, 4.7, { end: 5, onset: 0.15 }), item(5, 6.2, { end: 10, onset: 0.15 })], { time: 0 });
+    assert.ok(withOnset.path[1].start >= withOnset.path[0].end + withOnset.path[0].rest + 0.15 - 1e-9);
+    assert.ok(withOnset.rate >= withoutOnset.rate);
+    const items = [
+        item(0, 2.6, { end: 4, minRate: 1.05, maxRate: 1.32, reference: 1.16 }),
+        item(4, 5.2, { end: 8, minRate: 1.05, maxRate: 1.35, reference: 1.3 })
+    ];
+    const steady = planParagraph(items, { time: 0, previousRate: 1.28, previousChange: 0.1, stepDown: 0.12 });
+    const cold = planParagraph(items, { time: 0, previousRate: 1.28, previousChange: 0, stepDown: 0.12 });
+    assert.ok(steady.rate >= cold.rate, JSON.stringify({ steady: steady.rate, cold: cold.rate }));
+});
+test('a loose sentence before a real pause eases past the rolling pace floor while staying smooth', () => {
+    const e = engine({ maxRate: null });
+    const prev = { ...e.plans[0], start: 0, end: 3, targetDuration: 3, continuesNext: false };
+    const loose = { ...e.plans[1], start: 3.2, end: 7.4, targetDuration: 4.2, continuesNext: false };
+    const afterPause = { ...e.plans[2], start: 7.8, end: 11.8, targetDuration: 4.0, continuesNext: false };
+    e.plans = [prev, loose, afterPause];
+    e.paceLimits = () => ({ ceiling: 1.35, lagCeiling: 1.45, floor: 1.24 });
+    e.floorRate = () => 1;
+    e.lastSpokenId = prev.id;
+    e.lastRate = 1.26;
+    e.lastRateEnd = 3.05;
+    e.lastSpeechEnd = 3.05;
+    e.lastRateChange = 0;
+    const eased = e.chooseRate(loose, { duration: 1.8 }, 3.2, 0, 0);
+    assert.ok(eased < 1.24 - 0.01, `eased below rolling pace floor before pause: ${eased}`);
+    assert.ok(eased >= 1.26 - 0.06 - 1e-9, `bounded by gentle sentence step-down: ${eased}`);
+    // When a dense sentence follows immediately, the rolling pace floor holds to avoid a dip-and-climb see-saw
+    const e2 = engine({ maxRate: null });
+    const denseNext = { ...afterPause, start: 5.2, end: 8.2, targetDuration: 3.0 };
+    e2.plans = [prev, { ...loose, end: 5.0, targetDuration: 1.8 }, denseNext];
+    e2.rendered.set(denseNext.id, { duration: 4.1 });
+    e2.paceLimits = () => ({ ceiling: 1.35, lagCeiling: 1.45, floor: 1.24 });
+    e2.floorRate = () => 1;
+    e2.lastSpokenId = prev.id;
+    e2.lastRate = 1.26;
+    e2.lastRateEnd = 3.05;
+    e2.lastSpeechEnd = 3.05;
+    const held = e2.chooseRate(e2.plans[1], { duration: 1.8 }, 3.2, 0, 0);
+    assert.ok(held >= 1.22, `held before dense sentence: ${held}`);
+});
+test('medium rests under rateMemory limit non-lagging jumps while recent and release after a pause', () => {
+    const e = engine({ maxRate: null });
+    const [prev, p] = e.plans;
+    e.floorRate = () => 1;
+    e.paceLimits = () => ({ ceiling: 1.4, lagCeiling: 1.5, floor: 0 });
+    e.lastSpokenId = prev.id;
+    e.lastRate = 1.0;
+    e.lastRateEnd = p.start - 0.6;
+    e.lastSpeechEnd = p.start - 0.6;
+    const capped = e.chooseRate(p, { duration: (p.end - p.start) * 1.4 }, p.start, 0, 0.2);
+    assert.ok(capped <= 1.145 + 1e-9, `medium rest jump capped: ${capped}`);
+    // Once rateMemory has expired, a medium actual rest after startup delay does not drag a calm line back up
+    e.lastSpokenId = prev.id;
+    e.lastRate = 1.36;
+    e.lastRateEnd = p.start - 1.05;
+    e.lastSpeechEnd = p.start - 0.92;
+    const calm = e.chooseRate(p, { duration: (p.end - p.start) * 0.9 }, p.start, 0, 0);
+    assert.ok(calm <= 1.05, `post-pause calm line resets cleanly: ${calm}`);
+});

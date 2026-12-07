@@ -1593,13 +1593,13 @@
 
     // Receding-horizon beam search. Items contain immutable timing, measured/estimated duration,
     // legal rate/rest bounds and the earliest source entry. Only the first decision is committed.
-    function planParagraph(items, { time = 0, previousRate = 1, stepUp = 0.1, stepDown = 0.04, beam = 8 } = {}) {
+    function planParagraph(items, { time = 0, previousRate = 1, previousChange = 0, stepUp = 0.1, stepDown = 0.04, beam = 8 } = {}) {
         if (!items.length) return null;
-        let states = [{ cost: 0, end: time, rate: previousRate, rest: 0, first: null, path: [] }];
+        let states = [{ cost: 0, end: time, rate: previousRate, rest: 0, onset: 0, prevChange: Number(previousChange) || 0, first: null, path: [] }];
         for (let i = 0; i < items.length; i++) {
             const item = items[i], next = items[i + 1], expanded = [];
             for (const state of states) {
-                const start = i === 0 ? time : Math.max(item.earliest, state.end + state.rest);
+                const start = i === 0 ? time : Math.max(item.earliest, state.end + state.rest + state.onset);
                 const lo = Math.max(item.minRate, i ? state.rate - (item.stepDown ?? stepDown) : item.minRate);
                 const hi = Math.min(item.maxRate, i ? state.rate + (item.stepUp ?? stepUp) : item.maxRate);
                 const lower = Math.min(lo, hi);
@@ -1607,17 +1607,19 @@
                 const candidates = [lower, hi, 1, state.rate, fit, item.reference, (lower + hi) / 2];
                 const rates = [...new Set(candidates.filter(Number.isFinite).map(x => Math.max(lower, Math.min(hi, x))))];
                 const rests = item.minRest < item.rest ? [item.rest, item.minRest] : [item.rest];
+                const onset = Number(item.onset) || 0;
                 for (const rate of rates) for (const rest of rests) {
                     const end = start + item.duration / rate;
                     const lag = Math.max(0, start - item.start);
                     const over = Math.max(0, end - item.end);
-                    const idle = next && next.start - item.end < 1 ? Math.max(0, next.earliest - end - rest) : 0;
+                    const idle = next && next.start - item.end < 1 ? Math.max(0, next.earliest - end - rest - onset) : 0;
                     const change = rate - state.rate;
+                    const reversal = state.prevChange * change < 0 ? Math.abs(state.prevChange * change) : 0;
                     const cost = state.cost + 0.7 * Math.min(100, lag * lag) + 0.35 * Math.min(100, over * over)
-                        + 18 * change * change + 0.8 * item.duration * (rate - 1) ** 2
+                        + 18 * change * change + 24 * reversal + 0.8 * item.duration * (rate - 1) ** 2
                         + 0.6 * idle * idle + 0.4 * (item.rest - rest);
                     const choice = { rate, rest, start, end };
-                    expanded.push({ cost, end, rate, rest, first: state.first || choice, path: [...state.path, choice] });
+                    expanded.push({ cost, end, rate, rest, onset, prevChange: change, first: state.first || choice, path: [...state.path, choice] });
                 }
             }
             expanded.sort((a, b) => a.cost - b.cost);

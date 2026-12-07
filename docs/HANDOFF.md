@@ -1,19 +1,21 @@
-# Handoff (2026-12-06, glossary loading and Settings/Popup UI states, lanes A/C/D)
+# Handoff (2026-12-07, dubbing pace smoothness and warm element handoffs, lanes B/D)
 
 ## Current state
-- Charlie Vietsub 3.2.6 in the canonical checkout and GitHub Charlie-Vietsub/main.
+- Charlie Vietsub 3.2.7 in the canonical checkout and GitHub Charlie-Vietsub/main.
 - Chrome Profile 42 loads ID alijbbmpkioojdegjipbbhmlgchpfgof. Reload the existing extension.
-- Oversized 3-char glossary buckets (>64 terms) split onto 4/5-char prefixes in content.js;
-  risky mid-sentence names also use buildMasterRegex instead of one large alternation.
-- Non-video YouTube pages and inactive tabs defer glossary materialization until first demand;
-  glossaryEnabled: false skips building matchers. glossary-extra.js scans lines without split arrays.
-- bench-startup: glossary-data 40 to 29.3 ms, loadGlossary 50 to 37 ms (<0.1 ms deferred/off),
-  protectFirst 52.6 to 7.6 ms, heap 18.7 to 16.6 MB; 45 archived videos / 2,588 windows: 0 diffs.
-- options.html + options.js fix readiness chip tab jumps (selectPanel), reflect off AI/dubbing,
-  and add glossary domain search, visible-only select all/none, live counts and => rule validation.
-- popup.js syncs toggles via settingsPatch with fallback, refreshes VieNeu readiness on toggle,
-  starts live progress polling right after Translate, and clears stale nowCard on Stop.
-- npm test: 1,201 pass, 0 fail, 2 skips. Regression net verified and baseline saved for 3.2.6.
+- dub-planner.js (planParagraph) and dub-engine.js (planNeed, paragraphRate) budget the 150 ms
+  onsetAllowance across complete-speech transitions and penalize consecutive rate reversals
+  (previousChange / lastRateChange) to suppress V-shaped and /\ pace see-saws.
+- dub-engine.js (chooseRate) caps non-lagging 0.4-1.0 s transitions via medTransitionRatio (1.145)
+  only while rateMemory holds, and relaxes paceLimits().floor plus rateStepDownLoose (0.06) when a
+  loose sentence ends before a real pause (>= rateMemory) or a slower upcoming stretch.
+- dub-engine.js (prepareNext) renews idle next/second-ahead elements older than prewarmIdle (12 s)
+  while >= prewarmMinWarm (0.6 s) of current speech remains, preventing Chrome kSuspended starts.
+- 145 saved videos (16,234 segments, LATENCY=busy, 0 lost/repeated words): playback onsets >0.5 s
+  late 1,881 -> 1,677 (-204), lag 3,054 -> 2,818 s (-236 s), P95 1.08 -> 1.00 s, cold starts >240 ms
+  17 -> 14, gaps 27 -> 22, <1 s jumps >15% 23 -> 12 (>12% 269 -> 216), see-saws 358 -> 278 (-22.3%).
+- regress.js (45 archived videos + 24 scenarios): video late 1,283 -> 1,157 (-126), scenario late
+  134 -> 131, maxEls 68 unchanged, 0 drops/overlaps. Baseline saved for 3.2.7; npm test 0 fail.
 
 ## Unfinished
 - Listening quality and attribution outside the benchmark's edited English news remain unverified.
@@ -30,8 +32,9 @@
 - The Codex sidebar label may still show the old project name; rename it manually.
 
 ## Traps
-- CSS display: grid on #groupList .group-row overrides UA [hidden]; keep .group-row[hidden] none.
-- Settings tab activation uses selectPanel(panelId, focusTab); VM tests must unref/clear pollLocal.
-- Lab tags and production prompt version numbers are different. Pair actual line hashes and models.
+- Guard 0.4-1.0 s transition ratio floors with recent (rateMemory); startup delay can leave
+  actualRest < 1 s after rateMemory expired and drag post-pause lines above natural speed.
+- Raising prepTwoUnder above 1.2 s pushes rapidSeek/seekWhileSlow maxEls from 2 to 3; renewing
+  stale idle elements in prepareNext eliminates >15 s kSuspended cold starts without extra elements.
 - Measure playbackLag for first movement; never identify a YouTube reading by its media element.
 - Keep the canonical path stable. Keep recovery data and API keys outside Git.

@@ -81,3 +81,28 @@ test('playback lateness includes browser startup and is counted once across resu
     assert.equal(record.playbackStart, first);
     assert.equal(e.stats.playbackLate, 1);
 });
+
+test('prepareNext renews an idle next element during a long take while enough speech remains to warm it', () => {
+    const { engine: e, video, made, clock } = env();
+    const [A, B, C] = e.plans;
+    const rb = { url: 'blob:next', duration: SYNC.prepTwoUnder - 0.2 };
+    const rc = { url: 'blob:third', duration: 2 };
+    e.rendered.set(B.id, rb);
+    e.rendered.set(C.id, rc);
+    e.speech = { id: A.id, mediaStart: 0, end: 18 };
+    video.currentTime = 0;
+    e.prepareNext(A.id);
+    assert.equal(made.length, 2);
+    const firstB = rb.el, firstC = rc.el;
+    clock.ms += SYNC.prewarmIdle * 1000 + 200;
+    video.currentTime = 13;
+    e.prepareNext(A.id);
+    assert.notEqual(rb.el, firstB, 'stale next element renewed before Chrome suspends it');
+    assert.notEqual(rc.el, firstC, 'stale lookahead element behind a short next take renewed too');
+    assert.equal(made.length, 4);
+    const warmB = rb.el;
+    clock.ms += SYNC.prewarmIdle * 1000 + 200;
+    video.currentTime = 17.7;
+    e.prepareNext(A.id);
+    assert.equal(rb.el, warmB, 'element is not torn down right before its own start');
+});

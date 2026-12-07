@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.2.7", luc: "07/12/2026", ten: "Lồng tiếng bám sát người nói hơn, chuyển nhịp mượt và nối câu không khựng",
+            y: [
+                "Dự tính sẵn thời gian khởi động phần tử âm thanh trong bộ lập lịch đoạn thoại và chống đảo chiều tốc độ liên tiếp, giúp giọng đọc tăng tốc êm từ sớm trước đoạn thoại dày, giảm 204 câu vào trễ quá 0,5 giây và giảm 22,3% hiện tượng nhịp nói lúc nhanh lúc chậm trên 145 video thực tế mà không bỏ sót từ nào.",
+                "Giới hạn bước nhảy tốc độ qua các quãng nghỉ ngắn dưới 1 giây (giảm gần một nửa số lần đổi nhịp trên 15% và gần 20% số lần đổi nhịp trên 12%), đồng thời thả lỏng sàn tốc độ ở câu thưa trước quãng nghỉ thật để giọng đọc hạ nhịp tự nhiên.",
+                "Tự làm mới phần tử âm thanh kế tiếp khi chờ quá 12 giây trong lúc câu dài đang phát để trình duyệt không đưa phần tử vào trạng thái ngủ, giữ chuyển câu ấm và liền mạch."
+            ]
+        },
+        {
             v: "3.2.6", luc: "06/12/2026", ten: "Tăng tốc nạp từ điển và hoàn thiện trạng thái giao diện",
             y: [
                 "Tách nhóm tiền tố 5 ký tự cho các cụm thuật ngữ lớn và gom nhóm tên riêng giữa câu theo tiền tố, giảm thời gian khớp cửa sổ dịch đầu tiên từ 52,6 ms xuống 7,6 ms mà không đổi kết quả trên kho video đã lưu. Các trang YouTube chưa mở video và chế độ tắt bảo vệ thuật ngữ không còn dựng sẵn bộ khớp từ điển khi mở trang.",

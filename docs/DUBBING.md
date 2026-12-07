@@ -1919,3 +1919,33 @@ finish allowance reproduced a 0.12-to-0.13 s gap and a 23-to-25 late-start count
 the fast-to-slow scenario (P95 unchanged at 1.79 s). The short-rest smoothing on its own
 did not cause either change. The suite recorded zero drops and overlaps, with zero missing
 or repeated words in cases where the simulator accounts for words.
+
+### Release 3.2.7
+
+`planNeed` and `planParagraph` now include the 150 ms `onsetAllowance` on inter-take transitions in
+complete-speech mode, and `planParagraph` carries `previousChange` with a direction-reversal cost so
+a sentence does not dip and bounce inside a dense stretch. Across rests between 0.4 s and
+`rateMemory` (1.0 s), `medTransitionRatio` (1.145) bounds non-lagging pace changes while `recent`
+holds, and releases once `rateMemory` expires so post-pause lines still reset cleanly. When a
+sentence finishes before a real pause (`>= rateMemory`) or a slower stretch, `chooseRate` caps
+`paceLimits().floor` and eases `stepDown` up to `rateStepDownLoose` (0.06, when reaching the voice
+floor or filling to within 0.6 s of cue end); `prepareNext` renews unplayed next/second-ahead
+elements idle past `prewarmIdle` (12 s) while `>= prewarmMinWarm` (0.6 s) of current speech remains,
+preventing Chrome `kSuspended` (>15 s) cold starts after long takes while keeping `prepTwoUnder` at
+1.2 s (`maxEls <= 3`).
+
+On 145 saved videos at 1x (`sps: 3.8`, `LATENCY=busy`, 16,234 segments, 0 lost or repeated words,
+0 drops/reseeks/cuts/overlaps): playback onsets >0.5 s late fell `1,881 -> 1,677` (-204), >1.0 s
+fell `913 -> 811` (-102), >2.0 s fell `268 -> 260`, total positive playback lag fell
+`3,054.0 -> 2,817.7 s` (-236.3 s), and P95 fell `1.08 -> 1.00 s`. Cold startups >240 ms fell
+`17 -> 14` (mean `56.2 -> 56.0 ms`), delivery gaps fell `27 -> 22` (`4.19 -> 3.51 s`), rate jumps
+under 1 s rest fell `23 -> 12` above 15% (`<= 0.4 s`: `2 -> 1`, `0.4-1.0 s`: `21 -> 11`) and
+`269 -> 216` above 12% (-19.7%), and rate see-saws >5% fell `358 -> 278` (-22.3%). Earlier
+pre-acceleration ahead of dense bursts raised mid-slot silences >=1.5 s `4,721 -> 4,772`,
+`>= 1.15x` lines with `>= 1.0 s` tail `2,224 -> 2,404`, and chained clauses waiting >0.4 s
+`2,080 -> 2,156` as previously lagging lines finished ahead of `next.start`.
+
+On `tools/regress.js` (45 archived videos + 24 scenarios): scheduled late starts fell
+`1,283 -> 1,157` on videos (-126 across 20 videos) and `134 -> 131` on scenarios, with `maxEls`
+unchanged at 68, `gapN` unchanged (`10` videos, `35` scenarios), and 0 drops, overlaps, or lost/twice
+words.
