@@ -440,7 +440,8 @@
     // 11 (1.8.0): the key also carries the prosody signature of the line (PROSODY.signature): from
     //    now on a change to the text analysis re-renders only the lines it changes. The pronunciation
     //    is keyed by the rendered text itself (speakScript). Neither touches the paid voice's key
-    const LOCAL_STYLE_VERSION = 11;
+    // 12: inserted breath commas cannot receive spare time during pause shaping.
+    const LOCAL_STYLE_VERSION = 12;
     // Free voice segmenting: whole sentences across translation groups, and a segment may run to
     // 11 s (paid: 8) before it is cut at a subtitle line. Every cut restarts the voice's intonation;
     // the free server renders ~4x faster than real time, so a longer segment costs ~3 s ahead.
@@ -606,9 +607,10 @@
         let s = parts.join(" ").replace(/\s+([,.;:!?…])/g, "$1").replace(/\s+/g, " ").trim();
         const cut = s.indexOf("--") >= 0;
         if (cut) s = interruptionCommas(s);
-        if (s && !plan.continuesNext && !/[.!?…]$/.test(s)) s += ".";
-        // ... and a comma left just before that closing full stop ("vì-- Vâng," -> "vì, Vâng.")
-        if (cut) s = s.replace(/,+\.$/, ".");
+        if (s && !plan.continuesNext && !/[.!?…]["”’')\]]*$/.test(s)) {
+            // A forced ending needs one mark. Keep a closing quote after that mark.
+            s = s.replace(/[,;:]*(["”’')\]]*)$/, (end, closing) => "." + closing);
+        }
         return s;
     }
 
@@ -1214,7 +1216,8 @@
                 // (2.4.6) An element Chrome is still starting has not said a word yet: it is not over
                 // at its planned end, only once it has waited SYNC.startWaitMax for nothing
                 const starting = !S.moving && S.cueWall != null && this.d.now() - S.cueWall < SYNC.startWaitMax * 1000;
-                const finished = !r || !r.el || r.el.ended || (t >= S.end + SYNC.endGrace && !starting);
+                const progressing = this.keepsSpeech() && r && r.el && r.el.currentTime > (S.lastAudioTime ?? S.cuePos ?? 0);
+                const finished = !r || !r.el || r.el.ended || (t >= S.end + SYNC.endGrace && !starting && !progressing);
                 if (!finished) {
                     this.driveSpeech(S, r, t, videoRate);
                     this.speakingUntilMedia = S.end + SYNC.duckHold;
@@ -1998,15 +2001,21 @@
         driveSpeech(S, r, t, videoRate, starting) {
             const el = r.el || this.makeEl(r);
             const baseRate = S.rate * videoRate;
+            const complete = this.keepsSpeech();
             try { el.preservesPitch = true; } catch (e) { /* bỏ qua */ }
             el.cstFade = null;                                        // a stop on its way down is called off: the voice goes on
             if (el.paused || starting) {
                 if (el.paused && !starting && S.retryAt && this.d.now() < S.retryAt) return;
                 if (Math.abs(el.playbackRate - baseRate) > 0.001) el.playbackRate = baseRate;
-                const position = Math.max(0, S.offset + (t - S.mediaStart) * S.rate);
+                const expected = S.offset + (t - S.mediaStart) * S.rate;
+                const position = Math.max(0, expected);
                 // A redundant seek to zero can flush a predecoded element before its first play.
-                // Keep exact nonzero seeks/resumes; only an already-zero start needs no seek.
-                if (position !== 0 || el.currentTime !== 0) el.currentTime = position;
+                // An explicit entry keeps its offset. A resumed complete take keeps its cursor.
+                if (complete && !starting) {
+                    const delta = (expected - el.currentTime) / S.rate;
+                    S.mediaStart += delta;
+                    S.end += delta;
+                } else if (position !== 0 || el.currentTime !== 0) el.currentTime = position;
                 this.cueSpeech(S, el);
                 if (el.paused) {
                     const pr = el.play();
@@ -2016,7 +2025,19 @@
             }
             if (!this.settleSpeech(S, el, t)) return;                // still starting: nothing to chase yet
             const expected = S.offset + (t - S.mediaStart) * S.rate;
-            let drift = el.currentTime - expected;                    // dương: audio đi trước
+            const drift = el.currentTime - expected;
+            if (complete) {
+                // On the complete-speech path each take owns its position. Follow a moving
+                // decoder's clock so an audio underrun cannot seek past or replay words.
+                const pos = el.currentTime;
+                if (pos > (S.lastAudioTime ?? S.cuePos ?? 0) && Math.abs(drift) > SYNC.driftCorrect) {
+                    S.mediaStart -= drift / S.rate;
+                    S.end -= drift / S.rate;
+                }
+                S.lastAudioTime = pos;
+                if (Math.abs(el.playbackRate - baseRate) > 0.001) el.playbackRate = baseRate;
+                return;
+            }
             // A seek restarts Chrome's start-up wait, so a playing voice is moved at most once per
             // SYNC.reseekSpacing; a drift in between is left to the rate nudge below
             const spaced = S.reseekWall == null || this.d.now() - S.reseekWall >= SYNC.reseekSpacing * 1000;
@@ -2356,7 +2377,7 @@
             const floor = this.floorRate(p);
             const spare = end - p.start - syl / Math.max(1, sps) / floor;
             if (spare < SYNC.slackFrom) return 0;
-            const room = PROSODY.pauseSlack(plainScript(p), 0).room;
+            const room = PROSODY.pauseSlack(plainScript(p), 0, breathAt(p)).room;
             const want = Math.min(SYNC.slackMax, room, (spare - SYNC.slackKeep) * floor);
             return Math.max(0, Math.floor(want / SYNC.slackStep + 1e-9) * SYNC.slackStep);
         }
@@ -2364,7 +2385,7 @@
         // The take seconds a loose line's pauses were given (looseSlack), as the shaping adds them
         slackTotal(p) {
             if (!p || !(p.slackPauses > 0) || p.tightPauses || !PROSODY || !PROSODY.pauseSlack) return 0;
-            return PROSODY.pauseSlack(plainScript(p), p.slackPauses).total;
+            return PROSODY.pauseSlack(plainScript(p), p.slackPauses, breathAt(p)).total;
         }
 
         // Tỉ lệ (audio ước theo tốc độ ĐO THẬT của giọng) / khung của câu: > 1 là phải đọc nhanh hơn 1x.

@@ -96,6 +96,22 @@ test("a sentence split across two groups is one segment for the free voice, two 
     assert.equal(gap.length, 2);
 });
 
+test("a short finished sentence shares a take with the same speaker across adjacent caption groups", () => {
+    const a = mkGroup(20, [[20, 21.2, "Đúng vậy."]]);
+    const nextAt = start => mkGroup(start, [[start, start + 3, "Bây giờ chúng ta cùng xem chi tiết."]]);
+    const b = nextAt(21.3);
+    const opts = { joinGroups: true };
+    assert.deepEqual(PLAN.buildDubScript([a, b], opts).map(p => p.subtitleText), [
+        "Đúng vậy. Bây giờ chúng ta cùng xem chi tiết."
+    ]);
+    assert.equal(PLAN.buildDubScript([a, nextAt(21.65)], opts).length, 2);
+    assert.equal(PLAN.buildDubScript([a, b], { ...opts, headAt: 20 }).length, 2);
+    assert.equal(PLAN.buildDubScript([a, b], { ...opts, spoken: a }).length, 2);
+    assert.equal(PLAN.buildDubScript([a, b]).length, 2);
+    const turns = { marks: [{ t: 20, idx: 0 }, { t: 21.3, idx: 1 }] };
+    assert.equal(PLAN.buildDubScript([a, b], { ...opts, speakerTurns: turns }).length, 2);
+});
+
 // 2.3.2: YouTube cuts a caption line at a sentence end inside it (content.js splitCuesAtSentenceEnds)
 // and marks the group after the cut `midLine`. The free voice reads across that cut as it did when
 // the line was one group; a finished sentence anywhere else still closes the segment.
@@ -156,7 +172,7 @@ test("wiring: 48 kHz, shaping and cleanup on the VieNeu path, engine joins group
     const eng = read("dub-engine.js");
     assert.match(eng, /speakerTurns, spoken, \.\.\.\(free \? FREE_SEGMENTS : \{\}\) \}/);
     assert.match(eng, /const FREE_SEGMENTS = \{ joinGroups: true, segSoft: 8, segHard: 11 \};/);
-    assert.match(eng, /const LOCAL_STYLE_VERSION = 11;/);
+    assert.match(eng, /const LOCAL_STYLE_VERSION = 12;/);
     assert.match(eng, /const natural = ph\.breakKind === "opener";/);
 });
 
@@ -246,6 +262,28 @@ test("pause slack: shapePauses grows the voice's stop at the comma, the take gro
     const [p0] = pauses(plain.samples), [p1] = pauses(loose.samples);
     assert.ok(Math.abs(p1 - p0 - 0.2) < 0.03, `${p0} -> ${p1}`);
     assert.equal(pauses(loose.samples).length, 1, "no new pause anywhere else");
+});
+
+test("a breathing comma keeps its original pause even when the slot has spare time", () => {
+    const P = require("../dub-prosody.js");
+    const text = "Khi chúng ta tăng kích thước của tập dữ liệu huấn luyện lên gấp mười lần, sai số sẽ giảm đáng kể.";
+    const breath = [text.split(" ").indexOf("lần,")];
+    const x = speech([3.2, 1.4], [0.4]);
+    const opts = { breath };
+    const plain = A.shapePauses(x, SR, text, opts);
+    const loose = A.shapePauses(x, SR, text, { ...opts, slack: 0.25 });
+    assert.equal(P.pauseSlack(text, 0, breath).room, 0);
+    assert.equal(plain.pauses[0].kind, "breath");
+    assert.deepEqual(loose.pauses, plain.pauses);
+    assert.equal(loose.samples.length, plain.samples.length);
+});
+
+test("VieNeu takes end with one punctuation mark, including quoted questions", () => {
+    const E = require("../dub-engine.js");
+    const script = (text, continuesNext) => E.plainScript({ phrases: [{ text }], continuesNext });
+    assert.equal(script("Anh ấy hỏi: “Bạn có chắc không?”", false), "Anh ấy hỏi: “Bạn có chắc không?”");
+    assert.equal(script("Tóm lại, chúng ta thử lại,", false), "Tóm lại, chúng ta thử lại.");
+    assert.equal(script("Tóm lại, chúng ta thử lại,", true), "Tóm lại, chúng ta thử lại,");
 });
 
 test("pause slack: only a line far shorter than its slot asks for it, under its own store key", async () => {

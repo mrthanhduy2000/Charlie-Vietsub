@@ -1949,3 +1949,34 @@ On `tools/regress.js` (45 archived videos + 24 scenarios): scheduled late starts
 `1,283 -> 1,157` on videos (-126 across 20 videos) and `134 -> 131` on scenarios, with `maxEls`
 unchanged at 68, `gapN` unchanged (`10` videos, `35` scenarios), and 0 drops, overlaps, or lost/twice
 words.
+
+### Release 3.2.8
+
+VieNeu can share a take across a caption group boundary after a finished sentence of at most
+seven syllables and 1.8 s. The next caption must be within 180 ms, fit the normal synthesis
+limit and belong to the same speaker. The existing spoken fence also applies, and the entry and
+seek windows retain short takes. The full stop stays inside the text sent to the voice.
+`scriptBase` keeps terminal punctuation before closing quotation marks and replaces a trailing
+comma, semicolon or colon with a full stop when the take ends a sentence.
+
+`pauseSlack` excludes synthetic breathing commas at both allocation and audio shaping. The VieNeu
+audio style key is now 12. On 20 real renders with two voices and paired shaping of identical PCM,
+all 20 inserted breath stops went from 339-470 ms to 182-220 ms with a controlled 250 ms slack
+budget. Four takes containing only written punctuation produced identical before/after durations.
+
+In complete speech, a playing media element owns the take's cursor. Large discrepancies while the
+element advances re-anchor the projected end to that cursor. A pause resumes the element at its
+held position. The engine keeps the chosen rate for each take, with explicit video speed changes
+reflected in the effective audio rate. User seeks still establish a fresh entry point.
+
+A muted Chrome A/B used identical prepared Mỹ Duyên takes and introduced a 340 ms forward source
+clock offset, then paused and resumed. Both builds started nine takes. A seek inside playing
+speech fell from one to zero, with zero in-flight rate writes in both runs.
+
+Across 145 deduplicated archive and Chrome tracks with busy Chrome startup modeled, scheduled
+take boundaries fell by 576 and measured playback onsets more than 500 ms late fell from 1,677 to
+1,468 (19 videos improved, seven worsened). Delivery gaps fell from 22 to 16 (four videos improved,
+one worsened). The separate proxy for rests over 400 ms before a continuation rose from 2,310 to
+2,326, as some short rests moved to the next cut. The maximum lag stayed at 10.11 s, with zero
+lost or repeated words. The archived regression also reported 1,159 -> 1,001 scheduled late starts
+and 10 -> 6 delivery gaps; the 24 scenario runs had 131 -> 126 late starts and no lost words.

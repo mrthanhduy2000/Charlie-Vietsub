@@ -66,6 +66,29 @@ test('ordinary manual pause still silences speech immediately', () => {
     e.rendered.set(p.id,{duration:3,url:'blob:pause'});video.currentTime=p.start;video.play();e.tick();video.pause();
     assert.ok(audios.every(a=>a.paused||a.cstFade)); e.stop();
 });
+test('decoder underruns and resumes keep the unheard samples and the selected rate', () => {
+    const { engine: e } = env();
+    const state = { rate: 1, mediaStart: 1, offset: 0, moving: true, lastAudioTime: 0.5, end: 4 };
+    let position = 0.8;
+    const seeks = [];
+    const el = {
+        paused: false, playbackRate: 1,
+        get currentTime() { return position; },
+        set currentTime(time) { seeks.push(time); position = time; },
+        play() { this.paused = false; }
+    };
+    const r = { el };
+    e.driveSpeech(state, r, 2.2, 1);
+    assert.deepEqual(seeks, []);
+    assert.equal(el.playbackRate, 1);
+    assert.ok(Math.abs(state.end - 4.4) < 1e-9);
+    el.paused = true;
+    e.driveSpeech(state, r, 2.5, 1.5);
+    assert.deepEqual(seeks, []);
+    assert.equal(position, 0.8);
+    assert.equal(el.playbackRate, 1.5);
+    assert.ok(Math.abs(state.end - 4.7) < 1e-9);
+});
 test('live fallback reads every phrase in order even when the source clock is far ahead', () => {
     const {engine:e}=env(); const spoken=[],callbacks=[];
     e.provider={caps:{live:true},voiceModel:PLAN.DEFAULT_VOICE_MODEL,speak(text,opts,cb){spoken.push(text);callbacks.push(cb);return{cancel(){}}}};

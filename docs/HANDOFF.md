@@ -1,21 +1,18 @@
-# Handoff (2026-12-07, dubbing pace smoothness and warm element handoffs, lanes B/D)
+# Handoff (2026-12-10, natural dubbing continuity, lanes B/D)
 
 ## Current state
-- Charlie Vietsub 3.2.7 in the canonical checkout and GitHub Charlie-Vietsub/main.
-- Chrome Profile 42 loads ID alijbbmpkioojdegjipbbhmlgchpfgof. Reload the existing extension.
-- dub-planner.js (planParagraph) and dub-engine.js (planNeed, paragraphRate) budget the 150 ms
-  onsetAllowance across complete-speech transitions and penalize consecutive rate reversals
-  (previousChange / lastRateChange) to suppress V-shaped and /\ pace see-saws.
-- dub-engine.js (chooseRate) caps non-lagging 0.4-1.0 s transitions via medTransitionRatio (1.145)
-  only while rateMemory holds, and relaxes paceLimits().floor plus rateStepDownLoose (0.06) when a
-  loose sentence ends before a real pause (>= rateMemory) or a slower upcoming stretch.
-- dub-engine.js (prepareNext) renews idle next/second-ahead elements older than prewarmIdle (12 s)
-  while >= prewarmMinWarm (0.6 s) of current speech remains, preventing Chrome kSuspended starts.
-- 145 saved videos (16,234 segments, LATENCY=busy, 0 lost/repeated words): playback onsets >0.5 s
-  late 1,881 -> 1,677 (-204), lag 3,054 -> 2,818 s (-236 s), P95 1.08 -> 1.00 s, cold starts >240 ms
-  17 -> 14, gaps 27 -> 22, <1 s jumps >15% 23 -> 12 (>12% 269 -> 216), see-saws 358 -> 278 (-22.3%).
-- regress.js (45 archived videos + 24 scenarios): video late 1,283 -> 1,157 (-126), scenario late
-  134 -> 131, maxEls 68 unchanged, 0 drops/overlaps. Baseline saved for 3.2.7; npm test 0 fail.
+- Charlie Vietsub 3.2.8. Chrome Profile 42 loads ID alijbbmpkioojdegjipbbhmlgchpfgof from this
+  checkout. Reload that extension to apply the release.
+- VieNeu shares a take across adjacent caption groups after a short completed sentence from the
+  same speaker. The spoken fence, the synthesis limit and the entry cut still apply.
+- The synthetic breathing commas are excluded from spare pause time at allocation and shaping.
+  Style key 12 refreshes VieNeu audio. Paired PCM on 20 real takes: 20 inserted breath stops
+  339-470 ms -> 182-220 ms. Four written-punctuation controls held their durations.
+- Buffered complete speech follows the active media element after decoder drift and resumes at its
+  held cursor. Muted Chrome A/B with a 340 ms clock offset: one in-flight seek became zero.
+- 145 saved tracks: 576 fewer takes, measured onsets >0.5 s late 1,677 -> 1,468, delivery gaps
+  22 -> 16, zero words lost/repeated. Continuation rests >0.4 s (proxy) 2,310 -> 2,326.
+  Archive regression baseline saved for 3.2.8. npm test: 0 fail. See DUBBING.md.
 
 ## Unfinished
 - Listening quality and attribution outside the benchmark's edited English news remain unverified.
@@ -32,9 +29,9 @@
 - The Codex sidebar label may still show the old project name; rename it manually.
 
 ## Traps
-- Guard 0.4-1.0 s transition ratio floors with recent (rateMemory); startup delay can leave
-  actualRest < 1 s after rateMemory expired and drag post-pause lines above natural speed.
-- Raising prepTwoUnder above 1.2 s pushes rapidSeek/seekWhileSlow maxEls from 2 to 3; renewing
-  stale idle elements in prepareNext eliminates >15 s kSuspended cold starts without extra elements.
-- Measure playbackLag for first movement; never identify a YouTube reading by its media element.
+- The same words can be delivered in fewer takes. Compare word loss/duplication before treating a
+  lower spoken count as a regression. Inspect higher late/gap counts at the per-video level.
+- Long requests near entry and seek can delay the first word. Keep the short-entry guard.
+- Guard 0.4-1.0 s transition ratio floors with recent (rateMemory) after startup delays.
+- Measure playbackLag for first movement. Never identify a YouTube reading by its media element.
 - Keep the canonical path stable. Keep recovery data and API keys outside Git.

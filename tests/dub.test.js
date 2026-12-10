@@ -1484,7 +1484,7 @@ test("playback delivery: legacy skip policy keeps its slow-server recovery budge
 test("playback delivery: a fast talk keeps every line through two minutes of a slow server", async () => {
     const r = await simRun("fastSlowdown");
     assert.equal(r.dropped, 0, "lines dropped");
-    assert.equal(r.spoken, 66);
+    assert.equal(r.spoken, 63, "three short sentences share a take with their successor");
     assert.ok(r.gapSum < 1, `${r.gapSum} s of gaps`);
     // every take made was heard: the simulator matches a take by the key it was made under (2.3.2;
     // recomputed at the start without the tight-pause flag, it counted 46 played takes as unplayed)

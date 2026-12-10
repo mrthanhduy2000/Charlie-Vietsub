@@ -241,8 +241,8 @@ test("an interruption \"--\" is spoken as a comma, a digit range keeps its dashe
     assert.equal(E.plainScript(plan("Bạn sẽ cắt giảm--", true)), "Bạn sẽ cắt giảm,");
     // a range between two digits is not an interruption
     assert.equal(E.plainScript(plan("Hãy nghỉ 5--10 phút giữa hai hiệp")), "Hãy nghỉ 5--10 phút giữa hai hiệp.");
-    // a line without "--" is left exactly as before, its own ",." included (its cached take keeps its key)
-    assert.equal(E.plainScript(plan("Bạn có gọi thêm gì nữa không,")), "Bạn có gọi thêm gì nữa không,.");
+    // A line closed by the planner ends with one punctuation mark.
+    assert.equal(E.plainScript(plan("Bạn có gọi thêm gì nữa không,")), "Bạn có gọi thêm gì nữa không.");
     assert.equal(E.speakScript(plan("Anh cần-- Ngủ")), "Anh cần, Ngủ.");
 });
 

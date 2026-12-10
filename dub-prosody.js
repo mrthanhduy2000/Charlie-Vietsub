@@ -795,9 +795,9 @@
     // reader's range; the budget is shared out in proportion to those caps.
     // Returns { adds: [{ gap, add }], total, room }: gap = word index the pause follows.
     const SLACK = { sentence: 0.4, clause: 0.3, comma: 0.25, list: 0.08, lead: 0.1 };
-    function pauseSlack(text, budget) {
+    function pauseSlack(text, budget, breath = []) {
         const a = analyze(text);
-        const pts = a.gaps.filter(g => g.punct).map(g => ({ gap: g.i, cap: SLACK[g.role === "list" || g.role === "lead" ? g.role : g.punct] || SLACK.comma }));
+        const pts = a.gaps.filter(g => g.punct && !breath.includes(g.i)).map(g => ({ gap: g.i, cap: SLACK[g.role === "list" || g.role === "lead" ? g.role : g.punct] || SLACK.comma }));
         const room = round3(pts.reduce((s, x) => s + x.cap, 0));
         if (!room || !(budget > 0)) return { adds: [], total: 0, room };
         const k = Math.min(1, budget / room);

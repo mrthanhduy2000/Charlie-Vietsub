@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.2.8", luc: "10/12/2026", ten: "Lồng tiếng liền mạch hơn",
+            y: [
+                "VieNeu đọc chung các câu ngắn liền nhau của cùng một người khi đủ gần. Dấu phẩy thêm để lấy hơi giữ nhịp nghỉ ngắn, còn dấu kết câu trong lời trích dẫn được xử lý đúng.",
+                "Giọng đọc tiếp từ vị trí âm thanh đang phát khi bộ giải mã hụt nhịp hoặc khi tiếp tục video, giúp giảm khựng và lặp tiếng."
+            ]
+        },
+        {
             v: "3.2.7", luc: "07/12/2026", ten: "Lồng tiếng bám sát người nói hơn, chuyển nhịp mượt và nối câu không khựng",
             y: [
                 "Dự tính sẵn thời gian khởi động phần tử âm thanh trong bộ lập lịch đoạn thoại và chống đảo chiều tốc độ liên tiếp, giúp giọng đọc tăng tốc êm từ sớm trước đoạn thoại dày, giảm 204 câu vào trễ quá 0,5 giây và giảm 22,3% hiện tượng nhịp nói lúc nhanh lúc chậm trên 145 video thực tế mà không bỏ sót từ nào.",

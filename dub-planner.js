@@ -1013,6 +1013,7 @@
         // silence up to this long; a longer one is a real break in the video and is followed
         const BRIDGE_MAX = 1.2;
         const SEG_STRETCH = opts.segStretch != null ? opts.segStretch : 2;
+        const SHORT_SENTENCE = { slot: 1.8, gap: 0.18, syllables: 7 };
         const insidePhrase = (seg, next) => {
             const P = prosody();
             return !!(P && SEG) && P.boundaryValue(SEG.cleanText(seg.texts[seg.texts.length - 1]), SEG.cleanText(next.text)) < P.K.minValue;
@@ -1183,8 +1184,14 @@
                 const first = pieces[0];
                 const gap = first ? first.start - cur.end : Infinity;
                 const running = !endsSentence(cur.texts[cur.texts.length - 1]);
+                // Keep a short finished sentence with the next one so one take can render its
+                // cadence and pause. The first request after an entry or seek stays short.
+                const shortSentence = JOIN && first && !running && gap <= SHORT_SENTENCE.gap &&
+                    hardFor(cur.start) === SEG_HARD && first.end - cur.start <= SEG_HARD &&
+                    cur.end - cur.start <= SHORT_SENTENCE.slot &&
+                    countSyllables(cur.texts.join(" ")) <= SHORT_SENTENCE.syllables;
                 const carry = JOIN && first && !turnAfter(cur, first) &&
-                    ((gap < PAUSE_SPLIT && (running || g.midLine)) || (running && gap < BRIDGE_MAX && insidePhrase(cur, first)));
+                    (shortSentence || (gap < PAUSE_SPLIT && (running || g.midLine)) || (running && gap < BRIDGE_MAX && insidePhrase(cur, first)));
                 if (!carry) flush();
             }
             pieces.forEach((c, pi) => {
