@@ -33,6 +33,7 @@
         paragraphGap: 2,
         paragraphBeam: 8,
         onsetAllowance: 0.15,     // media seconds reserved for the following take to start
+        decodeRestCredit: 0.04,  // part of a due take's natural rest is already spent starting its warm decoder
         shortTransition: 0.4,     // carry the previous take's pace over a short audible rest
         transitionRateRatio: 1.14,
         medTransitionRatio: 1.145,
@@ -1211,13 +1212,28 @@
             let S = this.speech;
             if (S) {
                 const r = this.rendered.get(S.id);
-                // Audio tự phát tới HẾT (sự kiện ended); chỉ ép dừng khi đã quá mốc dự kiến rõ rệt
-                // (audio lỗi / bị treo), để không bao giờ mất âm cuối vì lệch vài chục mili giây
-                // (2.4.6) An element Chrome is still starting has not said a word yet: it is not over
-                // at its planned end, only once it has waited SYNC.startWaitMax for nothing
-                const starting = !S.moving && S.cueWall != null && this.d.now() - S.cueWall < SYNC.startWaitMax * 1000;
-                const progressing = this.keepsSpeech() && r && r.el && r.el.currentTime > (S.lastAudioTime ?? S.cuePos ?? 0);
-                const finished = !r || !r.el || r.el.ended || (t >= S.end + SYNC.endGrace && !starting && !progressing);
+                const el = r && r.el;
+                const now = this.d.now();
+                const complete = this.keepsSpeech();
+                if (complete && el && el.currentTime > (S.lastAudioTime ?? S.cuePos ?? 0)) S.progressWall = now;
+                const quietFor = now - Math.max(S.cueWall ?? now, S.progressWall ?? -Infinity);
+                const stalled = complete && el && !el.paused && !el.ended && quietFor >= SYNC.startWaitMax * 1000;
+                if (stalled && !S.decoderRetried) {
+                    // Rebuild the decoder around the same local take and its unheard suffix.
+                    // The queue cursor and the output record both stay on this take.
+                    const cursor = Math.min(r.duration, Math.max(S.offset, el.currentTime));
+                    this.releaseAudio(r);
+                    S.decoderRetried = true;
+                    S.offset = S.lastAudioTime = cursor;
+                    S.mediaStart = t;
+                    S.end = t + (r.duration - cursor) / S.rate;
+                    this.stats.decoderRestarts = (this.stats.decoderRestarts || 0) + 1;
+                    this.driveSpeech(S, r, t, videoRate, true);
+                    this.speakingUntilMedia = S.end + SYNC.duckHold;
+                    return;
+                }
+                const starting = !S.moving && S.cueWall != null && now - S.cueWall < SYNC.startWaitMax * 1000;
+                const finished = !el || el.ended || (complete ? stalled : t >= S.end + SYNC.endGrace && !starting);
                 if (!finished) {
                     this.driveSpeech(S, r, t, videoRate);
                     this.speakingUntilMedia = S.end + SYNC.duckHold;
@@ -1226,7 +1242,12 @@
                 }
                 // The line is over: its element (and Chrome's media player and decoded audio behind it)
                 // is let go; the blob URL stays, so a rewind builds a new element in a few ms
-                if (r && r.el) this.releaseAudio(r);
+                if (complete && !el?.ended) {
+                    this.stats.dropped++;
+                    this.countError("decoder_stalled");
+                    this.note("drop", { id: S.id, why: "decoder_stalled" });
+                }
+                if (el) this.releaseAudio(r);
                 const done = this.planById.get(S.id);
                 this.lastSpeechEnd = t;
                 this.lastSpeechJoined = !!(done && done.continuesNext);
@@ -1420,13 +1441,22 @@
         }
 
         // Rate limits for this moment: the fixed ones, widened for a fast-speaking stretch
-        paceLimits(p, t) {
+        paceLimits(p, t, lag = 0) {
             const pace = this.videoPace(t);
             const sps = this.voiceSps.get(p.voiceTag || p.speaker) || (this.provider.naturalSps ? this.provider.naturalSps(p.speaker) : 4.5);
             const spsCap = SYNC.maxSpokenSps / Math.max(1, sps);
             const vr = Math.max(1, (this.d.video && this.d.video.playbackRate) || 1);
             let ceiling = Math.max(SYNC.maxSpeechRate, Math.min(SYNC.paceCeilingMax, pace.high * SYNC.paceCeilingPad, spsCap));
             let lagCeiling = Math.max(SYNC.lagMaxSpeechRate, Math.min(SYNC.paceCeilingMax + 0.1, ceiling + 0.1, spsCap));
+            if (this.keepsSpeech() && lag > SYNC.lagBoostAt) {
+                const next = this.plans[this.plans.indexOf(p) + 1];
+                // Catching up only helps when the next take is ready to continue the queue.
+                // Leave room for an unfinished render instead of racing into silence.
+                if (next && this.rendered.has(next.id)) {
+                    const catchUp = Math.min(SYNC.catchUpMax * 2, (lag - SYNC.lagBoostAt) * SYNC.catchUpMax);
+                    lagCeiling = Math.max(lagCeiling, Math.min(SYNC.paceCeilingMax + 0.1, lagCeiling + catchUp, spsCap));
+                }
+            }
             // the video itself already plays faster: its rate multiplies ours, so the room shrinks
             if (vr > 1) { ceiling = Math.max(SYNC.maxSpeechRate, ceiling / vr); lagCeiling = Math.max(SYNC.lagMaxSpeechRate, lagCeiling / vr); }
             const cap = this.userMaxRate();
@@ -1491,7 +1521,7 @@
         }
 
         chooseRate(p, r, t, offset, lag) {
-            const lim = this.provider.caps && this.provider.caps.prerender ? this.paceLimits(p, t) : { ceiling: Math.min(SYNC.maxSpeechRate, this.userMaxRate() || 9), lagCeiling: Math.min(SYNC.lagMaxSpeechRate, this.userMaxRate() || 9), floor: 0 };
+            const lim = this.provider.caps && this.provider.caps.prerender ? this.paceLimits(p, t, lag) : { ceiling: Math.min(SYNC.maxSpeechRate, this.userMaxRate() || 9), lagCeiling: Math.min(SYNC.lagMaxSpeechRate, this.userMaxRate() || 9), floor: 0 };
             const complete = this.keepsSpeech() && this.provider.caps?.prerender;
             const i = this.plans.indexOf(p);
             const next = i >= 0 ? this.plans[i + 1] : null;
@@ -1659,6 +1689,16 @@
                         }
                     }
                 }
+                if (joined && lag <= SYNC.startTolerance && next.start - p.end <= SYNC.midSilenceMax) {
+                    // Ease into a close continuation only when the measured/forecast pace ahead
+                    // will still fit. Keep the acceleration already earned for a dense passage.
+                    const fill = next.start - SYNC.chainLead - Math.max(SYNC.midSilenceMax, gapAfter(p, next)) - t;
+                    const smoothFloor = recent ? this.lastRate - SYNC.rateStepDownJoined : SYNC.minSpeechRate;
+                    if (fill > 0.5) {
+                        const safe = Math.max(SYNC.minSpeechRate, smoothFloor, maxAheadNeed, rate - SYNC.rateStepDown);
+                        rate = Math.min(rate, Math.max(safe, (r.duration - offset) / fill));
+                    }
+                }
             }
             const prevRate = this.lastRate;
             this.lastRateChange = (recent || (this.lastSpeechEnd != null && t - this.lastSpeechEnd < SYNC.rateMemory)) && prevRate ? rate - prevRate : 0;
@@ -1796,10 +1836,14 @@
             }
             // Câu trước vừa nói xong (đang trễ, câu sau đã tới giờ): nghỉ một nhịp như người thật
             let restAfter = this.lastSpeechGap != null ? this.lastSpeechGap : (this.lastSpeechJoined ? SYNC.joinGap : SYNC.sentenceGap);
-            // (2.5.1) The next line was already lagBoostAt late when the last one ended: a short breath
-            if (this.lastSpeechEnd != null && restAfter > SYNC.lagRest) {
+            if (this.lastSpeechEnd != null && restAfter > 0) {
                 const q = this.plans[this.planAt(this.lastSpokenStart + 1e-6) + 1];
-                if (q && this.lastSpeechEnd - q.start > SYNC.lagBoostAt) restAfter = SYNC.lagRest;
+                if (q && this.lastSpeechEnd - q.start > SYNC.lagBoostAt) {
+                    restAfter = Math.min(restAfter, SYNC.lagRest);
+                    if (this.keepsSpeech() && this.rendered.get(q.id)?.el) {
+                        restAfter = Math.max(0, restAfter - SYNC.decodeRestCredit);
+                    }
+                }
             }
             if (this.lastSpeechEnd != null && t < this.lastSpeechEnd + restAfter) {
                 // Hẹn đúng lúc hết nhịp nghỉ (không chờ vòng đếm giờ kế, có thể tới 1 giây khi cửa sổ bị che)
@@ -1976,6 +2020,7 @@
                     // voice (each a jump), a rate nudge, the original coming back up between lines
                     playbackLate: this.stats.playbackLate || 0, playbackLagMax: r2(this.stats.playbackLagMax || 0),
                     reseeks: this.stats.corrections || 0, nudges: this.stats.nudges || 0, duckUps: this.stats.duckUps || 0,
+                    decoderRestarts: this.stats.decoderRestarts || 0,
                     // (2.4.6) how long Chrome took to start a voice (play() or a seek until it moved)
                     startUp: this.stats.startUp ? { n: this.stats.startUp.n, slow: this.stats.startUp.slow, maxMs: this.stats.startUp.maxMs, avgMs: Math.round(this.stats.startUp.sumMs / Math.max(1, this.stats.startUp.n)) } : null },
                 // who reads whom (2.5.3): the cast and each line's speaker
@@ -2019,7 +2064,9 @@
                 this.cueSpeech(S, el);
                 if (el.paused) {
                     const pr = el.play();
-                    if (pr && pr.then) pr.then(() => { if ((!S.sessionToken || this.session().current(S.sessionToken)) && this.speech === S) this.onPlayStarted(); }, e => this.onPlayFailed(S, el, e));
+                    if (pr && pr.then) pr.then(() => {
+                        if (r.el === el && (!S.sessionToken || this.session().current(S.sessionToken)) && this.speech === S) this.onPlayStarted();
+                    }, e => { if (r.el === el) this.onPlayFailed(S, el, e); });
                 }
                 return;
             }

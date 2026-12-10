@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.3.0", luc: "10/12/2026", ten: "Giảm khựng và dồn trễ khi lồng tiếng",
+            y: [
+                "Khi bộ phát âm thanh đứng, Charlie Vietsub thử phát lại đúng phần còn dở từ bản âm thanh sẵn có. Nếu bộ phát vẫn lỗi, phần chẩn đoán ghi rõ đoạn chưa đọc xong.",
+                "Các phần liền nhau của một câu có thể đọc chậm nhẹ khi phụ đề còn dư chỗ. Khi lời Việt dồn trễ, hệ thống tận dụng giới hạn tốc độ hiện có và phần thời gian khởi động bộ phát để nối lời sớm hơn."
+            ]
+        },
+        {
             v: "3.2.9", luc: "10/12/2026", ten: "Ngắt nhịp theo cấu trúc câu tiếng Việt",
             y: [
                 "Giọng VieNeu nhận ra chỗ chuyển từ phần dẫn thời gian, hoàn cảnh hoặc điều kiện sang ý chính. Các cặp như “nếu… thì” và “mặc dù… nhưng” giúp đặt nhịp lấy hơi đúng chỗ.",

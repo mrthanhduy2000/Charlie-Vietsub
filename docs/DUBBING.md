@@ -2034,3 +2034,50 @@ On 145 archive and Chrome tracks, simulated playback onsets over 500 ms late wer
 lost and repeated words stayed at zero. Continuation rests over 400 ms, using the simulator's
 projected end, were 2,310 -> 2,326 -> 2,324. Worst onset lag stayed at 10.11 s. A two-run
 cold text check over 4,000 distinct saved takes per build averaged 0.31 -> 0.35 ms per take.
+
+### Release 3.3.0, decoder stalls and close continuations
+
+In complete speech mode, the active decoder owns delivery through its actual end. After 2.5 wall
+seconds without cursor movement, the engine rebuilds the media element once around the existing
+blob and its unheard suffix. It retains the FIFO cursor and onset record. A second failure reports
+an undelivered take instead of advancing the queue as if the take finished. The debug snapshot
+reports `decoderRestarts`. The legacy policy keeps its own timeline and expiry.
+
+A take that would end early before a close continuation may ease down by one normal rate step.
+The controller keeps the rate needed for upcoming speech and the existing inter-take caps.
+An overdue take with a prepared decoder spends 40 ms of its short rest on startup. While lag
+accumulates after a dense run, a ready successor allows spare room under the existing syllable
+and user rate limits. The guard avoids running faster into a wait for synthesis. Rate decisions
+take effect at the next take.
+
+The added source set is 19 TED talks with official timed Vietnamese tracks, about 4 hours 46 minutes.
+It exercises the existing-caption route through `groupsFromViCues`; no captions are bundled here.
+Examples include [How language shapes the way we think](https://www.ted.com/talks/lera_boroditsky_how_language_shapes_the_way_we_think),
+[The best stats you've ever seen](https://www.ted.com/talks/hans_rosling_the_best_stats_you_ve_ever_seen),
+[The next outbreak? We're not ready](https://www.ted.com/talks/bill_gates_the_next_outbreak_we_re_not_ready)
+and [I got 99 problems... palsy is just one](https://www.ted.com/talks/maysoon_zayid_i_got_99_problems_palsy_is_just_one).
+
+The muted Chrome probe reused 11 identical VieNeu takes prepared from four of the TED tracks.
+It froze the first media cursor after roughly 0.56 s while preserving the state seen by the engine.
+3.2.9 finished 10 of 11 takes. 3.3.0 finished 11 of 11, with one decoder rebuild and a resumed
+cursor within 0.1 ms of the frozen cursor. The probe found zero in-flight seeks and rate writes.
+It tests recovery from a known fault with real media elements. Perceptual listening quality remains
+open.
+
+Busy-start A/B on the 145 saved tracks and 19 TED tracks held the spoken workload at 18,720 takes.
+Actual simulated onsets over 0.5 s late fell 1,732 -> 1,697 and over 2 s late fell 256 -> 211. There
+were 109 fewer audible rests longer than 0.4 s between parts of a continuing sentence whose source
+cues were less than 0.25 s apart (2,485 -> 2,376). This measure uses the actual previous take end.
+The gap count was 23 in both builds, with summed duration 5.23 -> 5.15 s. Close transitions above
+a 15% rate change rose from 29 to 33. Word loss, word duplication, drops, overlaps, cuts and
+in-flight seeks were all zero in both runs.
+
+The worst modeled onset lag was 10.11 -> 10.04 s. A leading take in that sequence needs roughly
+27.1 s at its normal speed and has a cue span of 10.8 s. Even at 1.65x the take needs about 16.4 s.
+Those timing constraints require a trade-off between on-time playback, preserving every word and
+a bounded speech rate. In the 45-track regression, scheduled late starts fell 1,000 -> 985. The 24
+scenario runs had 126 -> 125 late starts and unchanged gap totals, including the slow-render and
+slow-after-seek scenarios. Two archive tracks each had one extra scheduled start cross 0.5 s.
+One crossed by a 5 ms shift in the preceding handoff. The other followed a shorter inter-take
+rest, which triggered the close-transition limiter on an overloaded take and passed additional
+delay down the queue. The limiter preserves a gradual pace change at that boundary.

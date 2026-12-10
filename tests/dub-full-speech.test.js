@@ -89,6 +89,57 @@ test('decoder underruns and resumes keep the unheard samples and the selected ra
     assert.equal(el.playbackRate, 1.5);
     assert.ok(Math.abs(state.end - 4.7) < 1e-9);
 });
+test('a stuck decoder is replaced once at its current cursor without advancing the queue', () => {
+    const { engine: e, clock, audios } = env();
+    const p = e.plans[0], r = { url: 'blob:stalled', duration: 1 };
+    e.rendered.set(p.id, r);
+    e.tickBuffer(p.start, 1);
+    const state = e.speech;
+    const first = r.el;
+    first.time = 0.42;
+    e.tickBuffer(p.start + 0.4, 1);
+    clock.ms += (E.SYNC.startWaitMax + 0.1) * 1000;
+    const t = p.start + 0.4 + E.SYNC.startWaitMax + 0.1;
+    e.tickBuffer(t, 1);
+    assert.equal(e.speech, state);
+    assert.equal(audios.length, 2);
+    assert.equal(first.paused, true);
+    assert.equal(r.el.currentTime, 0.42);
+    assert.equal(e.stats.started.length, 1);
+    assert.equal(e.stats.dropped, 0);
+    r.el.step(1000);
+    e.tickBuffer(t + 1, 1);
+    assert.equal(e.speech, null);
+    assert.equal(e.stats.decoderRestarts, 1);
+    assert.equal(e.stats.dropped, 0);
+});
+test('a second decoder stall is counted once as undelivered speech', () => {
+    const { engine: e, clock, audios } = env();
+    const p = e.plans[0], r = { url: 'blob:stalled', duration: 1 };
+    e.rendered.set(p.id, r);
+    e.tickBuffer(p.start, 1);
+    for (let i = 1; i <= 2; i++) {
+        clock.ms += (E.SYNC.startWaitMax + 0.1) * 1000;
+        e.tickBuffer(p.start + clock.ms / 1000, 1);
+    }
+    assert.equal(audios.length, 2);
+    assert.equal(e.speech, null);
+    assert.equal(e.stats.decoderRestarts, 1);
+    assert.equal(e.stats.dropped, 1);
+    assert.ok(e.events.some(event => event.why === 'decoder_stalled'));
+});
+test('backlog catch-up uses rate headroom only when the next take is ready', () => {
+    const { engine: e } = env();
+    const [p, next] = e.plans;
+    e.videoPace = () => ({ mid: 1, high: 1 });
+    e.voiceSps.set(p.voiceTag || p.speaker, 3.5);
+    const regular = e.paceLimits(p, p.start).lagCeiling;
+    assert.equal(e.paceLimits(p, p.start + 3, 3).lagCeiling, regular);
+    e.rendered.set(next.id, { duration: 2 });
+    assert.ok(e.paceLimits(p, p.start + 3, 3).lagCeiling > regular);
+    e.settings.maxRate = 1.2;
+    assert.equal(e.paceLimits(p, p.start + 3, 3).lagCeiling, 1.2);
+});
 test('live fallback reads every phrase in order even when the source clock is far ahead', () => {
     const {engine:e}=env(); const spoken=[],callbacks=[];
     e.provider={caps:{live:true},voiceModel:PLAN.DEFAULT_VOICE_MODEL,speak(text,opts,cb){spoken.push(text);callbacks.push(cb);return{cancel(){}}}};
