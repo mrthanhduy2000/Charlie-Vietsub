@@ -131,6 +131,27 @@ function marked(m) {
 }
 const CORPUS = Object.values(require("./prosody-corpus.js")).flat();
 
+test("fronted frames and paired linkers place the breath before the main clause", () => {
+    const cases = require("./native-phrasing-corpus.js").prosody;
+    for (const [id, , source] of cases) {
+        const { text, gold } = marked(source);
+        const breaths = P.breathAdded(text);
+        const preferred = gold.flatMap((kind, gap) => kind === 2 ? [gap] : []);
+        for (const gap of preferred) assert.ok(breaths.includes(gap), `${id}: missed clause boundary at ${gap}`);
+        assert.equal(P.breathText(text).replace(/,/g, ""), text.replace(/,/g, ""), id);
+    }
+});
+
+test("a short result clause, time unit and sentence particle stay attached where they belong", () => {
+    const result = P.analyze("Vì trời mưa rất to nên chiều nay chúng tôi phải hủy buổi dã ngoại.");
+    const after = (analysis, word) => analysis.gaps[analysis.words.findIndex(w => w.bare === word)];
+    assert.ok(after(result, "chiều").unit);
+    assert.ok(after(result, "nay").value < P.K.minValue);
+    const speech = P.analyze("Chuyện này hồi đó cả nhà mình cũng đã từng nói với nhau rồi mà.");
+    assert.ok(after(speech, "đã").unit);
+    assert.ok(after(speech, "rồi").value < P.K.minValue);
+});
+
 test("corpus: a breathing comma only ever lands where the marks allow a pause", () => {
     let changed = 0;
     for (const [id, , m] of CORPUS) {

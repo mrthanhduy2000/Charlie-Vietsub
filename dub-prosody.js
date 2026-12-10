@@ -140,6 +140,7 @@
         markConnectives(words, gaps);
         assignRoles(words, gaps);
         adjustJoins(words, gaps);
+        markSpokenFrames(words, gaps);
         const clauses = constituents(words, gaps);
         for (const g of gaps) if (!g.punct) labelPhrase(g);
         for (const g of gaps) g.tier = g.punct ? "punct" : g.unit || g.value < K.minValue ? "hard" : g.value < 0.5 ? "soft" : "open";
@@ -436,6 +437,106 @@
     // subject. Where no marker is found ("Độ chính xác trên tập kiểm tra đạt ...") nothing changes.
     const PREPOSITIONS = new Set(["trong", "ở", "tại", "trên", "dưới", "của", "từ", "với", "về", "cho", "theo", "giữa",
         "ngoài", "sau", "trước", "qua", "bằng", "nhờ", "đến", "tới", "vào", "cùng"]);
+    // In unpunctuated speech an initial circumstance and its main clause can resemble one
+    // long subject. Require a credible new subject and a nearby predicate to separate them.
+    const FRAME_START = /^(?:(?:trong|theo|tại|vào|trước|sau|từ|đến|kể từ|tính đến|thay vì|khi|mỗi khi|một khi|ngay khi|nếu|dù|tuy|mặc dù|chừng nào) )/;
+    const LEAD_IN = /^(?:thưa quý vị|thật ra|thế là|bây giờ) /;
+    const SUBJECT_HEAD = /^(?:người phát ngôn|người dân|bệnh nhân|bác sĩ|nhà trường|giáo viên|học sinh|sinh viên|cơ quan|chính quyền|mức|lượng|tỷ lệ|tỉ lệ|giá|số|tuyến|đội|nhóm|hệ thống|công ty|doanh nghiệp|các|những|chúng|tôi|mình|họ|anh|chị|em|cô|bạn)(?: |$)/;
+    const FRAME_VERB = /^(?:cho|thông báo|công bố|giải thích|xác nhận|phủ nhận|trao đổi|trình bày|khuyến nghị|chỉ đạo|tổ chức|cung cấp|triển khai|bắt đầu|kết thúc|đến từ|có muốn)(?: |$)/;
+    const TIME_WORD = /^(?:sáng|trưa|chiều|tối|đêm|hôm|ngày|tuần|tháng|quý|năm)$/;
+    const TIME_QUALIFIER = /^(?:qua|nay|mai|kia|trước|tới|sau|này|đầu|cuối)$/;
+    const FINAL_PARTICLE = /^(?:à|ạ|hả|nhé|nha|nhỉ|nghen|ha|đấy|đó|thôi|chứ|cơ|mà)$/;
+    const PAIR = [
+        [/^(?:nếu|giả sử|hễ|chừng nào|khi|mỗi khi|một khi) /, /^(?:thì) /],
+        [/^(?:tuy|dù|mặc dù|cho dù) /, /^(?:nhưng|song) /],
+        [/^(?:vì|do|bởi vì) /, /^nên /],
+        [/^(?:không chỉ|không những|chẳng những) /, /^mà /]
+    ];
+    const FRAME = { minLeft: 6, maxLeft: 24, minRight: 6, maxSubject: 7, shortSubject: 5, cost: -14 };
+    function markSpokenFrames(words, gaps) {
+        const syllables = [0];
+        for (const w of words) syllables.push(syllables[syllables.length - 1] + w.syl);
+        const syl = (a, b) => syllables[b] - syllables[a];
+        const at = (i, n) => words.slice(i, i + n).map(w => w.bare).join(" ");
+        const bind = (g, unit = false) => {
+            if (g.punct) return;
+            g.cost = Math.max(g.cost, unit ? 60 : 22);
+            g.value = valueOf(g.cost);
+            if (unit) g.unit = true;
+        };
+        for (const g of gaps) {
+            if (g.punct) continue;
+            const { i } = g, left = words[i].bare, right = words[i + 1].bare;
+            if (TIME_WORD.test(left) && TIME_QUALIFIER.test(right) && !/^(?:trước khi|sau khi|đầu tư)$/.test(at(i + 1, 2)) ||
+                /^(?:lên|xuống|giảm)$/.test(left) && right === "còn" ||
+                /^(?:đã|đang|sẽ|vẫn|cũng|chỉ|từng)$/.test(left) && /^(?:chưa|không|còn|phải|được|bị|từng)$/.test(right)) bind(g, true);
+            else if ((i + 2 === words.length || words[i + 1].punct === "sentence") && FINAL_PARTICLE.test(right)) bind(g);
+            else if (THINKING.has(left) && /^(?:vì sao|tại sao|làm sao)$/.test(at(i + 1, 2))) bind(g);
+            else if (PREVERBAL.has(right) && /^(?:đến|tới) (?:giờ|nay)$/.test(at(i - 1, 2))) bind(g);
+            else if (right === "mà" && REL_SUBJECT.has(words[i + 2]?.bare)) {
+                // A short noun modifier can end just before the containing clause's modal:
+                // "dấu hiệu mà người bệnh mô tả | có thể ...". The breath belongs at its end.
+                for (let j = i + 5; j < words.length && syl(i + 1, j) <= 7; j++) {
+                    if (gaps.slice(i + 1, j).some(h => h.punct)) break;
+                    if (/^(?:có thể|cần được|sẽ được|vẫn còn)$/.test(at(j, 2))) { bind(g); break; }
+                }
+            }
+        }
+        for (let start = 0; start < words.length; ) {
+            let end = start + 1;
+            while (end < words.length && !words[end - 1].punct) end++;
+            let frame = start;
+            const lead = at(start, 5).match(LEAD_IN);
+            if (lead) frame += lead[0].trim().split(" ").length;
+            const prefix = at(frame, 5);
+            const paired = PAIR.find(([open]) => open.test(prefix));
+            if (paired || FRAME_START.test(prefix)) {
+                const candidates = [];
+                let linker = -1;
+                for (let i = frame + 1; i < end && syl(frame, i) <= FRAME.maxLeft; i++) {
+                    if (syl(i, end) < FRAME.minRight) break;
+                    const g = gaps[i - 1];
+                    if (paired && paired[1].test(at(i, Math.min(2, end - i)) + " ") &&
+                        !g.span && (!g.unit || at(i - 2, 3) === "cuối cùng thì")) {
+                        linker = i;
+                        break;
+                    }
+                    if (syl(frame, i) >= FRAME.minLeft) candidates.push(i);
+                }
+                let main = -1, pred = -1;
+                if (linker > 0 && syl(frame, linker) >= FRAME.minLeft) {
+                    // The conditional frame resolves the segmenter's overlapping "cùng thì" unit.
+                    gaps[linker - 1].unit = false;
+                    main = linker;
+                }
+                for (const i of linker < 0 ? candidates : []) {
+                    const g = gaps[i - 1];
+                    const head = at(i, Math.min(4, end - i)) + " ";
+                    if (g.unit || PREPOSITIONS.has(words[i - 1].bare) || NOUN_BEFORE.has(words[i - 1].bare) ||
+                        !SUBJECT_HEAD.test(head)) continue;
+                    for (let j = i + 1; j < end && syl(i, j) <= FRAME.maxSubject; j++) {
+                        if (gaps[j - 1].inWord) continue;
+                        const w = words[j].bare;
+                        if (/^(?:thường gặp|cần thiết|vừa qua|đang xét)$/.test(at(j, 2))) continue;
+                        if (PREVERBAL.has(w) || predVerbAt(words, gaps, j) || FRAME_VERB.test(at(j, 3))) {
+                            main = i;
+                            pred = j;
+                            break;
+                        }
+                    }
+                    if (main >= 0) break;
+                }
+                if (main >= 0) {
+                    const g = gaps[main - 1];
+                    g.cost = Math.min(g.cost, FRAME.cost);
+                    g.value = valueOf(g.cost);
+                    g.frontedEnd = true;
+                    if (pred > main && syl(main, pred) <= FRAME.shortSubject) bind(gaps[pred - 1]);
+                }
+            }
+            start = end;
+        }
+    }
     const CLAUSE_ROLE = [
         [/^(để|để mà|nhằm|nhằm mục đích)$/, "purpose"], [/^(vì|bởi vì|tại vì|bởi lẽ|do)$/, "cause"],
         [/^(nếu|nếu như|giả sử|giả như|trừ khi|miễn là)$/, "condition"],
@@ -453,7 +554,7 @@
         let start = 0;
         const close = end => { if (end >= start) clauses.push({ start, end }); start = end + 1; };
         for (let i = 0; i < n - 1; i++) {
-            if (gaps[i].punct) { close(i); continue; }
+            if (gaps[i].punct || gaps[i].frontedEnd) { close(i); continue; }
             const op = openerAt(words, i + 1);
             if (op && (op.weight >= 20 || op.phrase === "rằng") && !JOINERS.has(op.phrase) && op.phrase !== "là" && !gaps[i].unit && gaps[i].value >= K.minValue) close(i);
         }

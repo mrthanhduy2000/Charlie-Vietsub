@@ -32,8 +32,8 @@ function load(dir) {
 
 function parse(PLAN, marked) {
     const words = [], gold = [];
-    for (const t of PLAN.adaptForSpeech(marked).split(/\s+/).filter(Boolean)) {
-        if (t === "|" || t === "/") { if (words.length) gold[words.length - 1] = t === "|" ? 2 : 1; continue; }
+    for (const t of PLAN.adaptForSpeech(marked.replace(/ \/ /g, " ⫽ ")).split(/\s+/).filter(Boolean)) {
+        if (t === "|" || t === "⫽") { if (words.length) gold[words.length - 1] = t === "|" ? 2 : 1; continue; }
         words.push(t); gold.push(0);
     }
     return { words, gold, text: words.join(" ") };

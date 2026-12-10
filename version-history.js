@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.2.9", luc: "10/12/2026", ten: "Ngắt nhịp theo cấu trúc câu tiếng Việt",
+            y: [
+                "Giọng VieNeu nhận ra chỗ chuyển từ phần dẫn thời gian, hoàn cảnh hoặc điều kiện sang ý chính. Các cặp như “nếu… thì” và “mặc dù… nhưng” giúp đặt nhịp lấy hơi đúng chỗ.",
+                "Cụm thời gian, cụm động từ đi liền nhau và các tiếng cuối câu như “nhé”, “ạ”, “mà” được giữ liền để câu đọc bớt bị khựng."
+            ]
+        },
+        {
             v: "3.2.8", luc: "10/12/2026", ten: "Lồng tiếng liền mạch hơn",
             y: [
                 "VieNeu đọc chung các câu ngắn liền nhau của cùng một người khi đủ gần. Dấu phẩy thêm để lấy hơi giữ nhịp nghỉ ngắn, còn dấu kết câu trong lời trích dẫn được xử lý đúng.",

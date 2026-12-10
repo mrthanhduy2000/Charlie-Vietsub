@@ -1980,3 +1980,57 @@ one worsened). The separate proxy for rests over 400 ms before a continuation ro
 2,326, as some short rests moved to the next cut. The maximum lag stayed at 10.11 s, with zero
 lost or repeated words. The archived regression also reported 1,159 -> 1,001 scheduled late starts
 and 10 -> 6 delivery gaps; the 24 scenario runs had 131 -> 126 late starts and no lost words.
+
+### Release 3.2.9: Vietnamese clause phrasing
+
+Vietnamese broadcast research found stronger boundaries between clauses and distinct effects from
+phrase-final lengthening. Southern Vietnamese work also found lengthening at phrase ends. Speech
+can convey a boundary with timing even when there is little measurable silence.
+[Nguyen et al., INTERSPEECH 2014](https://www.isca-archive.org/interspeech_2014/nguyen14_interspeech.html)
+[Brunelle, Journal of the International Phonetic Association](https://www.cambridge.org/core/journals/journal-of-the-international-phonetic-association/article/div-classtitlestress-and-phrasal-prominence-in-tone-languages-the-case-of-southern-vietnamesediv/13F3BF93FCA2C9BD365B2AC012C35B7D)
+[Trang et al., INTERSPEECH 2021](https://www.isca-archive.org/interspeech_2021/trang21_interspeech.pdf)
+
+The development set uses original examples in six registers: news, finance, health, technology,
+education and interviews. The register references were VOV1 news/economics, VOV2 health and
+culture/education podcasts, a published VOV2 technical interview, and Vietcetera podcast material.
+[VOV1 economics](https://vov1.vov.vn/goc-nhin-vov1/cau-chuyen-thoi-su/tang-truong-cao-ap-luc-lon-dieu-hanh-the-nao-de-dat-muc-tieu-ca-nam-136260.vov)
+[VOV2 podcasts](https://vov2.vov.vn/podcasts)
+[VOV2 technical interview](https://vov2.vov.vn/de-viet-nam-cat-canh/chuyen-doi-so-thuc-su-da-mo-ra-mot-chan-troi-moi-cho-phat-thanh-53663.vov2)
+[Vietcetera podcasts](https://vietcetera.com/vn/6-podcast-vietcetera-hay-nhat)
+
+`markSpokenFrames` conditions implicit boundaries on a fronted frame, evidence of a new subject,
+and a nearby predicate. Paired linkers take priority, including a short paired clause that should
+stay together. The pass binds temporal units, tightly linked aspect/modal words, end particles and
+short relative clauses. Written punctuation stays available to the voice. The existing audio key
+uses the revised text and its prosody signature to refresh affected takes selectively.
+
+On the 36 development sentences, text-only wrong pause choices fell from 27 to 10. Inserted commas
+at preferred boundaries rose from 11/22 to 22/22, with misplaced inserted commas down from 16 to 4.
+The four remaining points include a long subject and attached adverbial clauses, where delivery can
+vary. The 184 historical sentences and 82 earlier blind sentences had no new misplaced inserted
+commas. The text evaluation script preserves optional slash markers through speech normalization.
+
+An external 512-row sample of the FPT Open Speech Dataset mirror included 172 transcripts of at
+least 14 syllables. Three had changed assessments and two changed inserted commas, both at
+plausible clause boundaries. The corresponding raw clips did not confirm long silences at those
+boundaries with the automatic silence detector. The FPT results check transfer to real text, and
+the audio check is limited by the absence of human word-level boundary labels.
+[FPT Open Speech Dataset](https://data.mendeley.com/datasets/k9sxg2twv4/4)
+
+The 36 sentences were rendered using Mỹ Duyên and Thái Sơn. The A/B used 72 sentence-voice pairs
+and 104 VieNeu renders, reusing the same PCM when synthesis input matched. Automatic alignment
+of shaped pauses of at least 120 ms to the editorial marks found 24 -> 44 preferred breaks and
+43 -> 16 misplaced breaks. Misplaced breaks fell in 22 pairs and rose in zero. Total shaped audio
+was 433.99 -> 434.78 s. This is an acoustic proxy on development examples. Perceptual review and
+regional speech outside these two voices are still open.
+
+The archived regression on 45 videos and 24 scenarios found 1,001 -> 1,000 scheduled starts over
+500 ms late. One video had one more late start and another had two fewer. Revised breath/pause
+predictions can move the chosen rate across a timing threshold. The delivery gaps, missing and
+repeated word counts, and scenario results held steady.
+
+On 145 archive and Chrome tracks, simulated playback onsets over 500 ms late were
+1,677 -> 1,468 -> 1,463 across 3.2.7, 3.2.8 and 3.2.9. Delivery gaps were 22 -> 16 -> 16;
+lost and repeated words stayed at zero. Continuation rests over 400 ms, using the simulator's
+projected end, were 2,310 -> 2,326 -> 2,324. Worst onset lag stayed at 10.11 s. A two-run
+cold text check over 4,000 distinct saved takes per build averaged 0.31 -> 0.35 ms per take.
