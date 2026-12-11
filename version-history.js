@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.3.1", luc: "11/12/2026", ten: "Ngắt nhịp theo lời nói tiếng Việt thực tế",
+            y: [
+                "VieNeu tìm chỗ lấy hơi sau lời chào hoặc cụm dẫn có giới hạn rõ, và tại ranh giới mệnh đề thời gian dài.",
+                "Giữ liền số đọc thành chữ, câu hỏi cách thức, chủ đề ngắn đi với “thì” và các vế ngắn trong “không chỉ… mà còn”. Dấu câu người viết vẫn được tôn trọng."
+            ]
+        },
+        {
             v: "3.3.0", luc: "10/12/2026", ten: "Giảm khựng và dồn trễ khi lồng tiếng",
             y: [
                 "Khi bộ phát âm thanh đứng, Charlie Vietsub thử phát lại đúng phần còn dở từ bản âm thanh sẵn có. Nếu bộ phát vẫn lỗi, phần chẩn đoán ghi rõ đoạn chưa đọc xong.",

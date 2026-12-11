@@ -277,7 +277,8 @@
         };
         const startClause = i => {
             const first = words.slice(i, i + 2).map(w => w.bare);
-            fronted = SUBORDINATE.test(first[0] || "") || SUBORDINATE.test(first.join(" "));
+            const opening = first.join(" ");
+            fronted = !RESULT_TRANSITION.test(opening) && (SUBORDINATE.test(first[0] || "") || SUBORDINATE.test(opening));
         };
         startClause(0);
         for (const g of gaps) {
@@ -355,7 +356,8 @@
                 // "dữ liệu | mà nó được huấn luyện". A long relative clause after a long noun phrase
                 // keeps its light boundary ("toàn bộ ngữ cảnh / mà nó đã nhìn thấy trước đó")
                 g.cost = Math.max(g.cost, 20);
-            } else if (next.bare === "thì" && !fronted && sylSince(zone, g.i) - (/^(còn|nhưng|mà|và)$/.test(words[zone].bare) ? 1 : 0) <= 6) {
+            } else if (next.bare === "thì" && !fronted &&
+                sylSince(zone, g.i) - (RESULT_TRANSITION.test(at(zone, 2)) ? 2 : /^(còn|nhưng|mà|và)$/.test(words[zone].bare) ? 1 : 0) <= 6) {
                 // topic "thì" after a short topic: "còn dữ liệu kiểm tra | thì"; after a fronted
                 // condition ("Nếu ... | thì") it stays the clause boundary
                 g.cost = Math.max(g.cost, 20);
@@ -439,7 +441,9 @@
         "ngoài", "sau", "trước", "qua", "bằng", "nhờ", "đến", "tới", "vào", "cùng"]);
     // In unpunctuated speech an initial circumstance and its main clause can resemble one
     // long subject. Require a credible new subject and a nearby predicate to separate them.
-    const FRAME_START = /^(?:(?:trong|theo|tại|vào|trước|sau|từ|đến|kể từ|tính đến|thay vì|khi|mỗi khi|một khi|ngay khi|nếu|dù|tuy|mặc dù|chừng nào) )/;
+    const FRAME_START = /^(?:(?:trong|giữa|theo|tại|vào|trước|sau|từ|đến|kể từ|tính đến|thay vì|khi|mỗi khi|một khi|ngay khi|nếu|dù|tuy|mặc dù|chừng nào) )/;
+    const RESULT_TRANSITION = /^(?:vì vậy|vì thế|do đó|do vậy)$/;
+    const BRIEF_FRAME = /^(?:thưa quý vị(?: và các bạn)?|(?:ngày|sáng|chiều|tối) hôm (?:nay|qua)|với (?:[\p{L}\p{M}]+ ){2,4}?(?:này|đó|ấy))(?= )/u;
     const LEAD_IN = /^(?:thưa quý vị|thật ra|thế là|bây giờ) /;
     const SUBJECT_HEAD = /^(?:người phát ngôn|người dân|bệnh nhân|bác sĩ|nhà trường|giáo viên|học sinh|sinh viên|cơ quan|chính quyền|mức|lượng|tỷ lệ|tỉ lệ|giá|số|tuyến|đội|nhóm|hệ thống|công ty|doanh nghiệp|các|những|chúng|tôi|mình|họ|anh|chị|em|cô|bạn)(?: |$)/;
     const FRAME_VERB = /^(?:cho|thông báo|công bố|giải thích|xác nhận|phủ nhận|trao đổi|trình bày|khuyến nghị|chỉ đạo|tổ chức|cung cấp|triển khai|bắt đầu|kết thúc|đến từ|có muốn)(?: |$)/;
@@ -447,7 +451,8 @@
     const TIME_QUALIFIER = /^(?:qua|nay|mai|kia|trước|tới|sau|này|đầu|cuối)$/;
     const FINAL_PARTICLE = /^(?:à|ạ|hả|nhé|nha|nhỉ|nghen|ha|đấy|đó|thôi|chứ|cơ|mà)$/;
     const PAIR = [
-        [/^(?:nếu|giả sử|hễ|chừng nào|khi|mỗi khi|một khi) /, /^(?:thì) /],
+        [/^(?:nếu|giả sử|hễ|chừng nào|khi|mỗi khi|một khi) /, /^thì /],
+        [/^(?:tới|đến) (?:một )?lúc nào đó /, /^thì khi /],
         [/^(?:tuy|dù|mặc dù|cho dù) /, /^(?:nhưng|song) /],
         [/^(?:vì|do|bởi vì) /, /^nên /],
         [/^(?:không chỉ|không những|chẳng những) /, /^mà /]
@@ -464,9 +469,29 @@
             g.value = valueOf(g.cost);
             if (unit) g.unit = true;
         };
+        let contrastStart = -1;
         for (const g of gaps) {
-            if (g.punct) continue;
+            if (g.punct) { contrastStart = -1; continue; }
             const { i } = g, left = words[i].bare, right = words[i + 1].bare;
+            if (/^(?:không chỉ|không những|chẳng những)$/.test(at(i, 2)) && !words[i + 1].punct) contrastStart = i + 2;
+            if (contrastStart >= 0 && right === "mà" && words[i + 2]?.bare === "còn" && !words[i + 1].punct) {
+                const arm = syl(contrastStart, i + 1);
+                // A short "là ... mà còn là ..." shares one breath group. Other
+                // compact arms can keep a light pause supplied by the voice.
+                if (arm > 0 && arm <= 4) {
+                    if (words[contrastStart].bare === "là" && words[i + 3]?.bare === "là") bind(g);
+                    else {
+                        g.cost = Math.max(g.cost, 4);
+                        g.value = valueOf(g.cost);
+                    }
+                    g.compactContrast = true;
+                }
+                contrastStart = -1;
+            }
+            if (/^(?:nghìn|ngàn|triệu|tỷ|tỉ)$/.test(left) && right === "không" &&
+                /^(?:trăm|chục)$/.test(words[i + 2]?.bare) && !words[i + 1].punct) bind(g, true);
+            if (at(i + 1, 3) === "như thế nào" && !words[i + 1].punct && !words[i + 2].punct &&
+                (i + 4 === words.length || words[i + 3].punct === "sentence" || FINAL_PARTICLE.test(words[i + 4]?.bare))) bind(g);
             if (TIME_WORD.test(left) && TIME_QUALIFIER.test(right) && !/^(?:trước khi|sau khi|đầu tư)$/.test(at(i + 1, 2)) ||
                 /^(?:lên|xuống|giảm)$/.test(left) && right === "còn" ||
                 /^(?:đã|đang|sẽ|vẫn|cũng|chỉ|từng)$/.test(left) && /^(?:chưa|không|còn|phải|được|bị|từng)$/.test(right)) bind(g, true);
@@ -488,7 +513,21 @@
             let frame = start;
             const lead = at(start, 5).match(LEAD_IN);
             if (lead) frame += lead[0].trim().split(" ").length;
-            const prefix = at(frame, 5);
+            const sentenceHead = at(start, Math.min(9, end - start));
+            const brief = sentenceHead.match(BRIEF_FRAME);
+            if (brief) {
+                const after = start + brief[0].split(" ").length;
+                const g = gaps[after - 1];
+                const subject = at(after, Math.min(4, end - after));
+                if (after < end && !g.punct && !g.unit && words[after].bare !== "thì" &&
+                    (brief[0].startsWith("thưa ") || SUBJECT_HEAD.test(subject) ||
+                        /^(?:nhà vườn|thị trường|ngành|diễn đàn) /.test(subject + " "))) {
+                    g.cost = Math.min(g.cost, FRAME.cost);
+                    g.value = valueOf(g.cost);
+                    g.frontedEnd = g.briefLead = true;
+                }
+            }
+            const prefix = at(frame, 8);
             const paired = PAIR.find(([open]) => open.test(prefix));
             if (paired || FRAME_START.test(prefix)) {
                 const candidates = [];
@@ -504,7 +543,7 @@
                     if (syl(frame, i) >= FRAME.minLeft) candidates.push(i);
                 }
                 let main = -1, pred = -1;
-                if (linker > 0 && syl(frame, linker) >= FRAME.minLeft) {
+                if (linker > 0 && !gaps[linker - 1].compactContrast && syl(frame, linker) >= FRAME.minLeft) {
                     // The conditional frame resolves the segmenter's overlapping "cùng thì" unit.
                     gaps[linker - 1].unit = false;
                     main = linker;
@@ -512,6 +551,10 @@
                 for (const i of linker < 0 ? candidates : []) {
                     const g = gaps[i - 1];
                     const head = at(i, Math.min(4, end - i)) + " ";
+                    if (!g.unit && words[frame].bare === "giữa" && /^(?:có|còn có) (?:các|những|một|vài|nhiều) /.test(head)) {
+                        main = i;
+                        break;
+                    }
                     if (g.unit || PREPOSITIONS.has(words[i - 1].bare) || NOUN_BEFORE.has(words[i - 1].bare) ||
                         !SUBJECT_HEAD.test(head)) continue;
                     for (let j = i + 1; j < end && syl(i, j) <= FRAME.maxSubject; j++) {
@@ -864,7 +907,8 @@
             let from = b.gap; while (from > 0 && !a.words[from - 1].punct) from--;
             let to = b.gap + 1; while (to < a.words.length - 1 && !a.words[to].punct) to++;
             if (g.value < (sum(from, to) >= BREATH.longRun ? BREATH.longValue : BREATH.minValue)) continue;
-            if (sum(from, to) < BREATH.minRun || sum(from, b.gap) < BREATH.minSide || sum(b.gap + 1, to) < BREATH.minSide) continue;
+            if (sum(from, to) < BREATH.minRun || (!g.briefLead && sum(from, b.gap) < BREATH.minSide) ||
+                sum(b.gap + 1, to) < BREATH.minSide) continue;
             add.add(b.gap);
         }
         // A run the text-only choice left whole: its best boundary, if strong enough (2.1.7)
@@ -874,7 +918,8 @@
             if (sum(from, to) >= BREATH.fallbackRun && ![...add].some(g => g >= from && g < to)) {
                 for (let k = from; k < to; k++) {
                     const g = a.gaps[k];
-                    if (g.punct || g.unit || g.value < BREATH.minValue || sum(from, k) < BREATH.minSide || sum(k + 1, to) < BREATH.minSide) continue;
+                    if (g.punct || g.unit || g.value < BREATH.minValue || (!g.briefLead && sum(from, k) < BREATH.minSide) ||
+                        sum(k + 1, to) < BREATH.minSide) continue;
                     if (best < 0 || g.value > a.gaps[best].value) best = k;
                 }
             }

@@ -2081,3 +2081,54 @@ slow-after-seek scenarios. Two archive tracks each had one extra scheduled start
 One crossed by a 5 ms shift in the preceding handoff. The other followed a shorter inter-take
 rest, which triggered the close-transition limiter on an overloaded take and passed additional
 delay down the queue. The limiter preserves a gradual pace change at that boundary.
+
+### Release 3.3.1, phrasing in native Vietnamese recordings
+
+The reference set contains 427 seconds from nine original episodes or clips, plus 189 seconds from
+14 short [VietSuperSpeech](https://huggingface.co/datasets/thanhnew2001/VietSuperSpeech) clips. It
+covers narrated news, radio, finance and interview podcasts, a personal update, and two everyday
+creator videos. Video frames were inspected where available. Local Vietnamese ASR aligned words,
+and low-energy spans in the decoded source audio cross-checked those times. Music, overlap and
+word alignment can obscure boundaries, so a gap on its own does not establish phrasing.
+
+- VOV news puts space after short introductory frames. The price frame ended around 36.02 s with a
+  260 ms low-energy interval. A Hanoi location frame had a 710 ms interval. In the health-radio
+  introduction the salutation boundary had about 250 ms of quiet, while the nearby place names
+  stayed connected. [Agriculture](https://vov.vn/kinh-te/gia-sau-rieng-tang-manh-nha-vuon-lai-lon-post1356628.vov),
+  [culture](https://vov.vn/van-hoa/chuyen-dinh-trong-pho-danh-thuc-ky-uc-pho-nghe-bang-nghe-thuat-post1356593.vov),
+  [health](https://vov1.vov.vn/thoi-su-chuyen-muc/viet-nam-apec-2027/an-giang-tang-cuong-nang-luc-y-te-san-sang-phuc-vu-apec-2027-141108.vov).
+- The financial podcast paused 329 ms before the result of a developed time clause around 101.17 s.
+  Compact conversation topics in the interview and personal update continued into “thì” without a
+  detected quiet interval of 120 ms or more. [HIEU.TV](https://podcasts.apple.com/vn/podcast/171-chuy%E1%BB%87n-ti%E1%BB%81n-b%E1%BA%A1c-trong-t%C3%ACnh-y%C3%AAu/id1554576578?i=1000659957265&l=vi),
+  [Have A Sip](https://vietcetera.com/vn/video/have-a-sip/luc-cam-thay-da-hieu-minh-lai-la-luc-khong-hieu-gi-the-tri-way-haveasip-256),
+  [The Present Writer](https://www.youtube.com/watch?v=nt0pnd5p6TY).
+- The home cooking clip around 33.7 s had a 60 ms energy dip between short paired predicates.
+  Outdoors, “nha” could attach directly or follow a roughly 210 ms quiet interval as a separate
+  utterance. [Trọng Định](https://vnexpress.net/chang-trai-khong-tay-va-nhung-mon-an-trieu-view-5050209.html),
+  [Thanh Sơn](https://vnexpress.net/video-nguoi-dan-moi-khach-tay-ve-an-com-nha-gay-sot-5048826.html).
+
+The VieNeu planner now gives a short opening frame a breath candidate when it has a clear edge,
+uses the result boundary of a developed time frame, and excludes an opening result transition
+from the length of a topic before “thì”. Spoken numbers with embedded zero, compact paired clauses
+and integrated manner questions receive protection from misplaced stops. Short paired copulas
+trim a detected stop to a joint. Written punctuation outranks these hints. Cache keys follow the
+resulting speech text and gap signature, so affected takes are regenerated on demand.
+
+On nine paraphrased probes rendered with Mỹ Duyên and Thái Sơn, the five marked breath locations
+per voice went from 0/10 to 10/10 stops of at least 120 ms. Six unwanted stops at the named number,
+topic and compact-copula positions went to zero above that threshold. The manner question's last
+gap had no such stop in either build. These checks use the audio aligner and waveform duration.
+Subjective naturalness, pitch, and accent coverage still need blind listening.
+
+Across the 145 saved video tracks, 15,361 prepared scripts retained every word. A manual review
+of changed scripts found eight unnecessary synthetic commas removed before compact “mà còn”
+arms, including one moved to the edge of a complete subject. The historical syntax corpus kept
+its previous error counts. The 36-sentence blind text set still has four previously misplaced
+synthetic commas, none introduced by these rules.
+
+On the refreshed archive and browser-store snapshot (145 saved tracks) plus 19 TED controls,
+the 3.3.0 and 3.3.1 busy-start simulations each played 18,607 takes. Onsets over 0.5 s late held at
+1,692 and those over 2 s at 211. Close continuation rests over 0.4 s fell 2,375 -> 2,374. The p95
+onset lag stayed at 0.908 s and the maximum at 10.04 s. Lost words, repeated words, dropped takes,
+cuts, overlaps and in-flight seeks were zero. The separate 45-video and 24-scenario regression
+reported zero changed metrics and the new baseline was saved.

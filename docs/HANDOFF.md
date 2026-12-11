@@ -1,23 +1,23 @@
-# Handoff (2026-12-10, decoder recovery and pacing, lanes B/D)
+# Handoff (2026-12-11, native Vietnamese phrasing, lanes B/D)
 
 ## Current state
-- Charlie Vietsub 3.3.0. Chrome Profile 42 loads ID alijbbmpkioojdegjipbbhmlgchpfgof from this
+- Charlie Vietsub 3.3.1. Chrome Profile 42 loads ID alijbbmpkioojdegjipbbhmlgchpfgof from this
   checkout. Reload that extension to apply the release.
-- Complete speech rebuilds a stuck media decoder once at the held audio cursor. It keeps the active
-  take and FIFO cursor. A second failure is counted as undelivered. See `decoderRestarts`.
-- A close continuation may ease down by one rate step if surrounding timing allows. Catch-up uses
-  spare rate headroom when the next take is ready and credits 40 ms of a warm decoder's short rest.
-- 145 saved tracks plus 19 official TED Vietnamese caption tracks. Simulated starts >0.5 s late
-  1,732 -> 1,697; >2 s late 256 -> 211. Close continuation rests >0.4 s 2,485 -> 2,376.
-  Zero lost/repeated words, drops or overlaps. Worst lateness remains 10.04 s. See DUBBING.md.
-- Muted Chrome forced-stall A/B with four TED excerpts: completed takes 10/11 -> 11/11, one decoder
-  rebuild, cursor preserved within 0.1 ms, zero in-flight seeks or rate changes.
-- npm test 1,214 pass, 0 fail, 2 environment-specific skips. 45-video/24-scenario regression
-  late starts 1,000 -> 985 and 126 -> 125, respectively. Scenario gaps held steady. Saved regression baseline for 3.3.0.
-- 3.2.9's Vietnamese syntax rules remain in `dub-prosody.js`, with six-register A/B in DUBBING.md.
+- dub-prosody.js places a breath at clear opening frames and a full time-result clause edge.
+  It protects spoken zero hundreds, compact topic and paired constructions, and manner questions.
+- DUBBING.md records VOV news and radio, independent podcasts, VnExpress creator clips and 14
+  VietSuperSpeech clips. Evidence combines video frames, local ASR and waveform timings.
+- VieNeu A/B on two voices: five target breaths per voice, 0/10 -> 10/10; unwanted target stops
+  of 120 ms or more, 6 -> 0. Source and synthesized clips were measured without human listening.
+- 145 saved video tracks and 19 TED control tracks: 18,607 simulated takes,
+  zero lost/repeated words, drops or overlaps. Late starts 1,692 -> 1,692. One fewer long rest.
+- npm test 1,216 pass, 0 fail, 2 environment-specific skips. 45-video and 24-scenario regression
+  had zero changed or worse metrics. Baseline saved for 3.3.1.
+- Earlier 3.3.0 pause/seek decoder recovery and gradual rate changes remain in the engine.
 
 ## Unfinished
-- Listening quality and attribution outside the benchmark's edited English news remain unverified.
+- Blind listening, pitch, accent coverage and attribution outside the benchmark's edited
+  English news remain unverified. The blind text set retains four previous wrong added commas.
 - Dense speech can accumulate delay, especially with slow synthesis or a low voice rate cap.
 - Fresh ASR accuracy, user-specific CPU/latency/cost and full-video semantic truth remain unmeasured.
 - Complex clause completeness, causality, conditions, arbitrary names and pronouns remain unverified.
@@ -31,10 +31,9 @@
 - The Codex sidebar label may still show the old project name; rename it manually.
 
 ## Traps
-- Scheduled starts are not completed takes. Use actual first movement and cursor/decoder completion.
-- A freeze in complete speech must not be treated as an ordinary end. Pause/seek events still own
-  discontinuity handling; keep stalled retries bounded and the second failure visible.
-- A take running ahead with a missing successor gains no continuity by speaking faster. Keep the
-  configured rate ceiling and normal breath budget even during catch-up.
-- Preserve marker slashes during text evaluation, and short synthesis requests at entry/seek.
-- Keep the canonical path stable. Keep recovery data and API keys outside Git.
+- A raw energy dip alone does not establish an audible pause. Match the nearby words and check
+  background music, timing drift and the possibility of phrase-final lengthening.
+- Keep audible stops and synthetic commas distinct. Words and written punctuation must survive.
+- Keep the first takes around entry or seek short. Scheduled starts are not completed takes.
+- Keep the canonical path stable. Waveforms, cache snapshots, recovery data and API keys stay
+  outside Git.

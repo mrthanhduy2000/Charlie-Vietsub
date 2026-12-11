@@ -152,6 +152,44 @@ test("a short result clause, time unit and sentence particle stay attached where
     assert.ok(after(speech, "rồi").value < P.K.minValue);
 });
 
+test("short scene setters and full time-result clauses can take a breath at their own edge", () => {
+    const cases = [
+        ["Với mức giá này nhà vườn có thể thu hồi chi phí và dành thêm tiền để chăm lại vườn cây.", "này"],
+        ["Với khoản hỗ trợ này các hộ dân có thể khôi phục việc sản xuất và sửa chữa nhà cửa sau trận lũ.", "này"],
+        ["Chiều hôm qua các em học sinh đã giới thiệu những sản phẩm thủ công do chính mình làm.", "qua"],
+        ["Ngày hôm nay những nghệ nhân trong phố sẽ giới thiệu các mẫu đồ chơi truyền thống cho học sinh.", "nay"],
+        ["Thưa quý vị và các bạn diễn đàn hợp tác quốc tế sẽ diễn ra vào cuối tháng này để bàn về phát triển bền vững.", "bạn"],
+        ["Giữa những con phố đông đúc của Hà Nội có những ngôi đình ghi dấu ký ức của nhiều thế hệ.", "nội"],
+        ["Tới một lúc nào đó những áp lực chất chứa bộc phát ra ngoài thì khi đó mình sẽ hiểu mình đang gặp vấn đề gì.", "ngoài"]
+    ];
+    for (const [line, word] of cases) {
+        const a = P.analyze(line);
+        const i = a.words.findIndex(w => w.bare === word);
+        assert.ok(P.breathAdded(line).includes(i), line);
+        assert.equal(P.breathText(line).replace(/,/g, ""), line);
+    }
+});
+
+test("spoken numbers and compact spoken constructions stay connected", () => {
+    const cases = [
+        ["Diễn đàn sẽ được tổ chức vào năm hai nghìn không trăm hai mươi bảy tại trung tâm hội nghị thành phố.", "nghìn"],
+        ["Do vậy podcast ngày hôm nay thì mình muốn nói thêm về những thay đổi trong cuộc sống của mình.", "nay"],
+        ["Món khoai này không chỉ là một món ăn mà còn là một phần ký ức của nhiều người trong làng.", "ăn"]
+    ];
+    for (const [line, word] of cases) {
+        const a = P.analyze(line);
+        const i = a.words.findIndex(w => w.bare === word);
+        assert.ok(!P.breathAdded(line).includes(i), line);
+    }
+    assert.ok(gapAfter("Họ có hai nghìn không trăm mười lượt xem.", "nghìn").unit);
+    assert.ok(!gapAfter("Hàng nghìn không đủ cho các hộ dân.", "nghìn").unit);
+    assert.ok(gapAfter("Với những khoản hỗ trợ này thì họ có thể tiếp tục sản xuất.", "này").value < P.K.minValue);
+    assert.ok(gapAfter(cases[2][0], "ăn").value < P.K.minValue);
+    assert.ok(gapAfter("Cái việc đấy nó đến với em như thế nào?", "em").value < P.K.minValue);
+    assert.equal(gapAfter("Đó không chỉ là bữa cơm, mà còn là kỷ niệm.", "cơm,").punct, "comma");
+    assert.equal(gapAfter("Đi. Nha.", "Đi.").punct, "sentence");
+});
+
 test("corpus: a breathing comma only ever lands where the marks allow a pause", () => {
     let changed = 0;
     for (const [id, , m] of CORPUS) {
