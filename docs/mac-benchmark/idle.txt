@@ -1,0 +1,5 @@
+observed exit 59.5 [40.41, 29.55]
+idle [40.41, 29.56] cpu% 0.251
+reload ttfa_ms 1557 audio_s 3.28 rtf 0.652 cpu% 156 mem [1323.63, 1360.62] peak [1323.63, 1360.62]
+observed exit 61.4 [40.41, 32.27]
+idle [40.41, 32.28] cpu% 0.235

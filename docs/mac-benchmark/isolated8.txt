@@ -1,0 +1,11 @@
+idle [647.13, 688.62] cpu% 0.17
+first ttfa_ms 133 audio_s 3.52 rtf 0.172 cpu% 219 mem [737.03, 782.27] peak [737.03, 782.27]
+warm ttfa_ms 90 audio_s 3.6 rtf 0.159 cpu% 224 mem [820.06, 865.23] peak [820.06, 865.23]
+warm ttfa_ms 84 audio_s 3.36 rtf 0.157 cpu% 229 mem [822.58, 867.77] peak [822.58, 867.77]
+warm ttfa_ms 88 audio_s 3.52 rtf 0.159 cpu% 224 mem [822.6, 867.77] peak [822.63, 867.8]
+warm ttfa_ms 95 audio_s 3.36 rtf 0.163 cpu% 220 mem [822.61, 867.8] peak [822.66, 867.83]
+warm ttfa_ms 92 audio_s 3.36 rtf 0.168 cpu% 214 mem [822.67, 867.84] peak [822.67, 867.84]
+long ttfa_ms 176 audio_s 34.31 rtf 0.158 cpu% 227 mem [885.24, 930.39] peak [885.24, 930.39]
+abort ttfa_ms 138 audio_s 0.0 rtf - cpu% 287 mem [885.28, 930.44] peak [885.28, 930.44]
+recover ttfa_ms 5000 audio_s 3.28 rtf 1.66 cpu% 26 mem [887.24, 932.39] peak [887.24, 932.39]
+idle [887.2, 932.36] cpu% 0.174

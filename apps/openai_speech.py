@@ -39,6 +39,7 @@ Extra requests wait up to ``VIENEU_QUEUE_TIMEOUT`` s in a queue of at most
 ``VIENEU_QUEUE`` entries, then get 429 with Retry-After.
 
 Environment:
+    VIENEU_LAZY=1 (single ONNX stream)  VIENEU_IDLE_SECONDS=120  VIENEU_ADAPTIVE=1
     VIENEU_BACKEND=auto|onnx|pytorch   VIENEU_DEVICE=auto|cuda|cpu
     VIENEU_PRECISION=fp32|int8 (CPU)   VIENEU_ONNX_DIR=... (local ONNX export)
     VIENEU_MAX_STREAMS=16 (GPU)        VIENEU_QUEUE=16   VIENEU_QUEUE_TIMEOUT=10
@@ -58,15 +59,15 @@ import threading
 import time
 import uuid
 import wave
-from typing import Any, Iterator, Optional
+from typing import Iterator, Optional
 
-import numpy as np
+import anyio
 import uvicorn
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from vieneu import Vieneu
+
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("vieneu.api")
@@ -88,7 +89,10 @@ def _env_int(name: str, default: int) -> int:
 class Engine:
     """The model plus the admission gate (how many streams run at once)."""
 
-    def __init__(self):
+    def __init__(self, *, warmup=True):
+        global np
+        import numpy as np
+        from vieneu import Vieneu
         backend = os.environ.get("VIENEU_BACKEND", "auto")
         device = os.environ.get("VIENEU_DEVICE", "auto")
         kw: dict = dict(backend=backend, device=device,
@@ -118,8 +122,9 @@ class Engine:
         self.waiting = 0
         # Warm-up: capture the CUDA graphs / load the ONNX graphs before the
         # first client pays for it.
-        for _ in self.tts.infer_stream("Xin chào.", apply_watermark=False):
-            pass
+        if warmup:
+            for _ in self.tts.infer_stream("Xin chào.", apply_watermark=False):
+                pass
         log.info("✅ ready in %.1fs: backend=%s max_streams=%d queue=%d", time.perf_counter() - t,
                  self.backend, self.max_streams, self.max_queue)
 
@@ -143,6 +148,12 @@ class Engine:
             self.active -= 1
         self._gate.release()
 
+    def known(self, name):
+        return self.tts.resolve_voice_name(name) is not None
+
+    def enroll(self, name, path, denoise, description):
+        self.tts.add_voice(name, path, denoise=denoise, description=description)
+
     def voices(self) -> list:
         out = []
         for name, v in self.tts._preset_voices.items():
@@ -158,7 +169,13 @@ ENGINE: Optional[Engine] = None
 def engine() -> Engine:
     global ENGINE
     if ENGINE is None:
-        ENGINE = Engine()
+        if os.getenv("VIENEU_LAZY") == "1":
+            from apps.idle_worker import Worker
+            if os.getenv("VIENEU_BACKEND") != "onnx" or _env_int("VIENEU_MAX_STREAMS", 1) != 1:
+                raise ValueError("lazy mode requires single-stream ONNX")
+            ENGINE = Worker()
+        else:
+            ENGINE = Engine()
     return ENGINE
 
 
@@ -189,6 +206,12 @@ def _startup() -> None:
 
 
 # ── audio helpers ────────────────────────────────────────────────────────────
+
+@app.on_event("shutdown")
+def _shutdown():
+    if hasattr(ENGINE, "shutdown"):
+        ENGINE.shutdown()
+
 
 def _pcm16(x: np.ndarray) -> bytes:
     return (np.asarray(x, dtype=np.float32) * 32767).clip(-32768, 32767).astype("<i2").tobytes()
@@ -242,54 +265,22 @@ class SpeechRequest(BaseModel):
     max_chars: int = 256
 
 
-class _Lease:
-    """[CST patch] One stream slot, released exactly once.
+class SpeechResponse(StreamingResponse):
+    """CST disconnect fix: wait for in-flight next() and cleanup before releasing.
 
-    ``speech()`` takes the slot before the response starts and the generator's
-    ``finally`` gives it back. When the client disconnects (a seek, a client-side
-    timeout) Starlette simply stops iterating the sync generator: it stays
-    suspended at a ``yield``, ``finally`` never runs, the slot stays taken and
-    every later request gets 429 until the server restarts (seen in practice).
-    A watchdog frees the slot when the stream has not advanced for ``idle``
-    seconds; a suspended generator uses no CPU, so this is safe.
+    Starlette iterates sync generators in AnyIO's non-abandoning thread pool.
+    A timer cannot distinguish a disconnected client from slow inference.
     """
 
-    def __init__(self, eng: "Engine", idle: float = 4.0):
-        self.eng = eng
-        self.idle = idle
-        self.last = time.monotonic()
-        self._done = False
-        self._lock = threading.Lock()
-        self._schedule()
-
-    def _schedule(self) -> None:
-        t = threading.Timer(1.0, self._check)
-        t.daemon = True
-        t.start()
-
-    def touch(self) -> None:
-        self.last = time.monotonic()
-
-    def _check(self) -> None:
-        if self._done:
-            return
-        if time.monotonic() - self.last > self.idle:
-            if self.release():
-                log.warning("released a stream slot idle for %.0fs (client left)", self.idle)
-            return
-        self._schedule()
-
-    def release(self) -> bool:
-        with self._lock:
-            if self._done:
-                return False
-            self._done = True
-        self.eng.release()
-        return True
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(self.cleanup)
 
 
-def _speech_chunks(eng: Engine, req: SpeechRequest, rid: str, lease: "_Lease | None" = None) -> Iterator[np.ndarray]:
-    """float32 chunks at ``req.sample_rate``; logs TTFA / RTF; holds one stream slot."""
+def _speech_chunks(eng: Engine, req: SpeechRequest, rid: str) -> Iterator[np.ndarray]:
     t0 = time.perf_counter()
     first = None
     emitted = 0
@@ -306,20 +297,12 @@ def _speech_chunks(eng: Engine, req: SpeechRequest, rid: str, lease: "_Lease | N
                 first = time.perf_counter() - t0
             emitted += len(chunk)
             out = rs(chunk)
-            if lease is not None:
-                lease.touch()
             if len(out):
                 yield out
-                if lease is not None:
-                    lease.touch()
         tail = rs(np.zeros(0, np.float32), last=True)
         if len(tail):
             yield tail
     finally:
-        if lease is not None:
-            lease.release()
-        else:
-            eng.release()
         total = time.perf_counter() - t0
         audio_s = emitted / SAMPLE_RATE
         log.info("%s done: ttfa=%s total=%.2fs audio=%.2fs rtf=%s active=%d", rid,
@@ -347,6 +330,15 @@ def _sse_body(chunks: Iterator[np.ndarray], fmt: str, rate: int) -> Iterator[byt
               "usage": {"output_samples": n, "sample_rate": rate, "seconds": round(n / rate, 3)}})
 
 
+def render(eng, req, rid):
+    chunks = _speech_chunks(eng, req, rid)
+    body = _sse_body if req.stream_format == "sse" else _audio_body
+    try:
+        yield from body(chunks, req.response_format.lower(), req.sample_rate)
+    finally:
+        chunks.close()
+
+
 @app.post("/v1/audio/speech", dependencies=[Depends(_auth)])
 def speech(req: SpeechRequest):
     eng = engine()
@@ -357,20 +349,37 @@ def speech(req: SpeechRequest):
         raise HTTPException(400, "stream_format must be 'audio' or 'sse'")
     if req.sample_rate not in RATES:
         raise HTTPException(400, f"sample_rate must be one of {RATES}")
-    if req.voice and eng.tts.resolve_voice_name(req.voice) is None:
+    if req.voice and not eng.known(req.voice):
         raise HTTPException(400, f"unknown voice '{req.voice}'; see GET /v1/voices")
     rid = f"spk-{uuid.uuid4().hex[:8]}"
-    eng.acquire()   # 429 if the server is full; released when the stream ends
-    chunks = _speech_chunks(eng, req, rid, _Lease(eng))
     headers = {"X-Request-Id": rid, "X-Sample-Rate": str(req.sample_rate), "Cache-Control": "no-store"}
     ignored = [k for k in ("speed", "instructions") if getattr(req, k) is not None]
     if ignored:
         headers["X-VieNeu-Ignored"] = ",".join(ignored)
-    if req.stream_format == "sse":
-        return StreamingResponse(_sse_body(chunks, fmt, req.sample_rate),
-                                 media_type="text/event-stream", headers=headers)
     media = "audio/wav" if fmt == "wav" else "audio/pcm"
-    return StreamingResponse(_audio_body(chunks, fmt, req.sample_rate), media_type=media, headers=headers)
+    if req.stream_format == "sse":
+        media = "text/event-stream"
+    eng.acquire()
+    try:
+        if isinstance(eng, Engine):
+            chunks = render(eng, req, rid)
+            finish = chunks.close
+        else:
+            chunks = eng.stream(req, rid)
+            finish = eng.finish
+
+        def cleanup():
+            try:
+                finish()
+            finally:
+                eng.release()
+
+        response = SpeechResponse(chunks, media_type=media, headers=headers)
+        response.cleanup = cleanup
+        return response
+    except BaseException:
+        eng.release()
+        raise
 
 
 # ── discovery ────────────────────────────────────────────────────────────────
@@ -422,7 +431,11 @@ def add_voice(name: str = Form(...), file: UploadFile = File(...), denoise: bool
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        eng.tts.add_voice(name, path, denoise=denoise, description=description)
+        eng.acquire()
+        try:
+            eng.enroll(name, path, denoise, description)
+        finally:
+            eng.release()
     except HTTPException:
         raise
     except Exception as e:   # noqa: BLE001
