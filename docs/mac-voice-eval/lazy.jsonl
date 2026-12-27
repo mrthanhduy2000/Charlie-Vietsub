@@ -1,0 +1,14 @@
+{"mode": "lazy", "init_s": 0.882, "loaded": [1039.94, 1070.08]}
+{"case": 0, "ttfa_ms": 195, "rtf": 0.2417, "samples": 153600, "mem": [1175.33, 1220.02], "peak": [1175.33, 1220.02]}
+{"case": 0, "max_pcm_delta": 1, "correlation": 0.9999999999749208}
+{"case": 1, "ttfa_ms": 165, "rtf": 0.2333, "samples": 145920, "mem": [1200.05, 1244.75], "peak": [1200.05, 1244.75]}
+{"case": 1, "max_pcm_delta": 0, "correlation": 1.0}
+{"case": 2, "ttfa_ms": 162, "rtf": 0.2285, "samples": 161280, "mem": [1202.16, 1246.86], "peak": [1202.16, 1246.86]}
+{"case": 2, "max_pcm_delta": 0, "correlation": 1.0}
+{"case": 3, "ttfa_ms": 167, "rtf": 0.2317, "samples": 161280, "mem": [1286.2, 1330.86], "peak": [1286.2, 1330.86]}
+{"case": 3, "max_pcm_delta": 0, "correlation": 1.0}
+{"case": 4, "ttfa_ms": 164, "rtf": 0.2266, "samples": 165120, "mem": [1286.69, 1331.34], "peak": [1286.69, 1331.34]}
+{"case": 4, "max_pcm_delta": 1, "correlation": 0.9999999999612189}
+{"case": 5, "ttfa_ms": 291, "rtf": 0.2281, "samples": 1653120, "mem": [1388.5, 1433.11], "peak": [1388.5, 1433.11]}
+{"case": 5, "max_pcm_delta": 1, "correlation": 0.9999999999789588}
+{"fallback": true, "denoiser": true}

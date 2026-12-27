@@ -52,6 +52,8 @@ class Worker:
         self.queue_timeout = float(os.getenv("VIENEU_QUEUE_TIMEOUT", "10"))
         self.idle = max(0, float(os.getenv("VIENEU_IDLE_SECONDS", "120")))
         self.adaptive = os.getenv("VIENEU_ADAPTIVE", "1") == "1"
+        self.single_idle = max(0, float(os.getenv("VIENEU_SINGLE_IDLE_SECONDS", "15")))
+        self.requests = 0
         self.last = time.monotonic()
         self.proc = None
         self.custom = {}
@@ -106,13 +108,19 @@ class Worker:
             self.active = 0
             self._lock.notify_all()
 
+    def idle_limit(self):
+        # A single preview rarely benefits from keeping the whole worker hot.
+        # Preserve fixed timing when adaptive management is disabled.
+        limit = self.idle
+        if self.adaptive and self.requests == 1:
+            limit = min(limit, self.single_idle)
+        return timeout(limit, self.adaptive)
+
     def _watch(self):
         while not self.stopped.wait(1):
             with self._lock:
                 if self.proc and not (self.active or self.waiting):
-                    if time.monotonic() - self.last >= timeout(
-                        self.idle, self.adaptive
-                    ):
+                    if time.monotonic() - self.last >= self.idle_limit():
                         self._stop()
 
     def shutdown(self):
@@ -151,6 +159,7 @@ class Worker:
                     [sys.executable, "-m", "apps.idle_worker", str(fd)], pass_fds=(fd,)
                 )
                 self.pipe = Connection(parent.detach())
+            self.requests = 0
             log.info("started worker %d", self.proc.pid)
             self.call("restore", self.custom)
         try:
@@ -159,6 +168,8 @@ class Worker:
         except (OSError, EOFError) as exc:
             self._stop()
             raise HTTPException(503, "speech worker unavailable") from exc
+        if op in ("start", "clone"):
+            self.requests += 1
         if not ok:
             raise HTTPException(400 if op == "clone" else 500, result)
         return result

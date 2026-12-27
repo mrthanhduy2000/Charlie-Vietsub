@@ -1,0 +1,4 @@
+startup [40.52, 52.66]
+single ttfa_ms 1601 audio_s 3.36 rtf 0.747 cpu% 183 mem [1239.92, 1296.95] peak [1239.92, 1296.95]
+worker exited 15.88 s [40.61, 51.19]
+idle [40.61, 51.19] cpu% 0.145

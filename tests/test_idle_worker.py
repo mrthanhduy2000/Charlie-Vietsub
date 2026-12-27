@@ -18,6 +18,28 @@ class WorkerTests(unittest.TestCase):
                 self.assertEqual(timeout(3, True), 3)
                 self.assertEqual(timeout(60, False), 60)
 
+    def test_single_preview_expires_earlier_but_never_extends_timeout(self):
+        with (
+            patch.dict(
+                os.environ,
+                VIENEU_IDLE_SECONDS="60",
+                VIENEU_ADAPTIVE="1",
+                VIENEU_SINGLE_IDLE_SECONDS="15",
+            ),
+            patch("apps.idle_worker.pressure", return_value=1),
+        ):
+            worker = Worker()
+            self.addCleanup(worker.shutdown)
+            worker.requests = 1
+            self.assertEqual(worker.idle_limit(), 15)
+            with patch("apps.idle_worker.pressure", return_value=4):
+                self.assertEqual(worker.idle_limit(), 8)
+            worker.requests = 2
+            self.assertEqual(worker.idle_limit(), 60)
+            worker.requests = 1
+            worker.adaptive = False
+            self.assertEqual(worker.idle_limit(), 60)
+
     def test_idle_reaper_excludes_active_and_waiting(self):
         with (
             patch.dict(os.environ, VIENEU_IDLE_SECONDS="0"),

@@ -158,8 +158,10 @@ class OnnxV3LiteEngine:
         self.sess_pre = ort.InferenceSession(str(vd / "vieneu_prefill.onnx"), so, providers=prov)
         self.sess_dec = ort.InferenceSession(str(vd / "vieneu_decode_step.onnx"), so, providers=prov)
         self.sess_ac = ort.InferenceSession(str(vd / "vieneu_acoustic_cached.onnx"), so, providers=prov)
-        self.sess_codec_dec = ort.InferenceSession(
-            str(cd / "moss_audio_tokenizer_decode_full.onnx"), so, providers=prov)
+        # Normal streaming uses only decode_step. Keep the full decoder available
+        # for batch calls and for models without a working streaming graph.
+        self._codec_dec_path = str(cd / "moss_audio_tokenizer_decode_full.onnx")
+        self._sess_codec_dec = None
         self._codec_enc_path = str(cd / "moss_audio_tokenizer_encode.onnx")
         self._sess_codec_enc = None  # lazy (only for cloning)
         # Streaming codec decoder (decode_step) for infer_stream. Bit-exact to the full
@@ -178,7 +180,25 @@ class OnnxV3LiteEngine:
         # ── Speaker encoder + denoiser (voice cloning), from repo root ──────────
         # Both torch-free; the speaker encoder is loaded lazily on first clone.
         self.speaker_encoder = None
-        self.denoiser = self._load_denoiser()
+        self._denoiser = None
+        self._denoiser_checked = False
+
+    @property
+    def sess_codec_dec(self):
+        with self._lock:
+            if self._sess_codec_dec is None:
+                import onnxruntime as ort
+                self._sess_codec_dec = ort.InferenceSession(
+                    self._codec_dec_path, self._so, providers=["CPUExecutionProvider"])
+            return self._sess_codec_dec
+
+    @property
+    def denoiser(self):
+        with self._lock:
+            if not self._denoiser_checked:
+                self._denoiser = self._load_denoiser()
+                self._denoiser_checked = True
+            return self._denoiser
 
     # ── artifact helpers ──────────────────────────────────────────────────────
     @staticmethod
