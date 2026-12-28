@@ -122,9 +122,14 @@ class OnnxV3LiteEngine:
         self.speaker_encoder_filename = c.get("speaker_encoder_filename", "speaker_encoder.onnx")
 
         # ── Tied embeddings/heads + xvec_proj (numpy) ──────────────────────────
+        experiment = onnx_subfolder == "onnx_update" and os.getenv("VIENEU_SHARED_PREPACK") == "1"
+        if experiment:
+            from .shared_prepack import mapped_embedding, try_shared
         z = np.load(vd / "vieneu_v3_heads.npz")
         self.text_emb = z["text_emb"].astype(np.float32)            # (Vt, H)
-        self.audio_emb = z["audio_emb"].astype(np.float32)          # (n_vq, Va, H)
+        self.audio_emb = mapped_embedding(vd / "vieneu_v3_heads.npz") if experiment else None
+        if self.audio_emb is None:
+            self.audio_emb = z["audio_emb"].astype(np.float32)      # (n_vq, Va, H)
         if self.use_speaker_embedding and "xvec_w" in z:
             self.xvec_w = z["xvec_w"].astype(np.float32)            # (H, spk_dim)
             self.xvec_b = z["xvec_b"].astype(np.float32)            # (H,)
@@ -155,8 +160,13 @@ class OnnxV3LiteEngine:
         # logical), cloning ran at 5-10 cores avg vs ~1.2-2.8 for synthesis.
         self._so = so
         prov = ["CPUExecutionProvider"]
-        self.sess_pre = ort.InferenceSession(str(vd / "vieneu_prefill.onnx"), so, providers=prov)
-        self.sess_dec = ort.InferenceSession(str(vd / "vieneu_decode_step.onnx"), so, providers=prov)
+        shared = try_shared(vd, intra) if experiment else None
+        self.using_shared_prepack = shared is not None
+        if shared is not None:
+            self.sess_pre, self.sess_dec = shared
+        else:
+            self.sess_pre = ort.InferenceSession(str(vd / "vieneu_prefill.onnx"), so, providers=prov)
+            self.sess_dec = ort.InferenceSession(str(vd / "vieneu_decode_step.onnx"), so, providers=prov)
         self.sess_ac = ort.InferenceSession(str(vd / "vieneu_acoustic_cached.onnx"), so, providers=prov)
         # Normal streaming uses only decode_step. Keep the full decoder available
         # for batch calls and for models without a working streaming graph.

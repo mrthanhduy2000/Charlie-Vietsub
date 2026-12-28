@@ -78,15 +78,10 @@ files with one stream. No perceptual validation, so keep FP32.
 The original offline cache lacked speaker_encoder.onnx. Added the same revision's
 file after checking SHA256 a6ac6a63997761ae2997373e2ee1c47040854b4b759ea41ec48e4e42df0f4d73.
 
-## Local rollback
+## Later revisions
 
-The private backup .git/mac-baseline holds the original plist, CST source, manual
-launcher and a guarded rollback.command. Run it only when idle and with no newly
-enrolled voices. It checks the release, clean tracked files, plist and API snapshots,
-unloads launchd, switches to detached 96ddc68, restores the original plist, reloads
-launchd and checks the API. It leaves the added offline speaker encoder in place.
-The optimized branch remains perf/mac-idle-worker. Allow shutdown to finish before
-bootstrap, as immediate re-registration can fail with launchctl error 5.
+The original worker implementation is in Git at ed97bcd. The local backup files
+were removed. The [shared FP32 experiment](../mac-prepack/README.md) is opt-in.
 
 ## References
 

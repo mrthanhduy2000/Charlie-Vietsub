@@ -97,7 +97,6 @@ and generated durations vary. The 5 second sample is still warm after a burst.
 The listener's steady footprint remained around 40 MiB. Do not expect savings
 once both auxiliaries are in use. No model, precision or launchd plist changes.
 
-Local rollback to ed97bcd is .git/eval/rollback.command. It requires an idle
-service, original voice list and clean tracked checkout at this release, then
-switches to perf/mac-idle-worker and restarts the agent. Script syntax checked,
-not executed. Original CST rollback from that branch remains in .git/mac-baseline.
+Git retains the original worker at ed97bcd and the FP32 memory changes at aa185b5.
+The local backup scripts and temporary evaluation WAVs were retired. See the
+[shared FP32 experiment](../mac-prepack/README.md) for separate opt-in measurements.

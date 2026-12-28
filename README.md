@@ -1,5 +1,7 @@
 # 🦜 VieNeu-TTS
 
+[Apple Silicon FP32 shared weights experiment](docs/mac-prepack/README.md)
+
 [![Awesome](https://img.shields.io/badge/Awesome-NLP-green?logo=github)](https://github.com/keon/awesome-nlp)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Us-5865F2?logo=discord&logoColor=white)](https://discord.gg/yJt8kzjzWZ)
 

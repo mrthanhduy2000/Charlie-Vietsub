@@ -19,3 +19,12 @@ finetune/output/
 
 # Merged Models
 merged_models_cache/
+
+# Local macOS worker, build products, model store and logs
+.DS_Store
+*.orig
+*.cst-before-*
+/models/
+/server.log*
+/src/vieneu/_v3_turbo_engine/_vieneu_shared.so
+/src/vieneu/_v3_turbo_engine/_fp32_audio.npy
