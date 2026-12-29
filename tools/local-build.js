@@ -3,15 +3,27 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { writeStamp, stampSource } = require("./git-autoupdate.js");
+const { stampSource } = require("./git-autoupdate.js");
 const ROOT = path.resolve(__dirname, "..");
 const MARKER = "# cst-local-build-hook-v1";
 const HOOKS = ["post-commit", "post-merge", "post-checkout", "post-rewrite", "pre-push"];
 const git = (root, ...args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const quote = value => "'" + value.replace(/'/g, "'\\''") + "'";
 
+// A newer unpacked release can coexist with an older, read-only Git checkout.
+// Keep HEAD for diagnostics, but never label another release with its hash or date.
+function stampInfo(root) {
+    const read = (...args) => git(root, ...args);
+    const head = { commit: read("rev-parse", "--short", "HEAD"), committedAt: read("log", "-1", "--format=%cI", "HEAD") };
+    const manifest = path.join(root, "manifest.json");
+    if (!fs.existsSync(manifest)) return head;
+    const { version } = JSON.parse(fs.readFileSync(manifest, "utf8"));
+    const committed = JSON.parse(read("show", "HEAD:manifest.json"));
+    return version && committed.version === version ? head : { version, checkout: head };
+}
+
 function check(root = ROOT) {
-    const expected = { commit: git(root, "rev-parse", "--short", "HEAD"), committedAt: git(root, "log", "-1", "--format=%cI", "HEAD") };
+    const expected = stampInfo(root);
     const file = path.join(root, "build-stamp.js");
     if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== stampSource(expected)) {
         throw new Error("Local build stamp is stale or missing. Run node tools/local-build.js sync before handing over.");
@@ -20,8 +32,9 @@ function check(root = ROOT) {
 }
 
 function sync(root = ROOT) {
-    const stamp = writeStamp({ root, file: path.join(root, "build-stamp.js") });
-    if (!stamp) throw new Error("Cannot generate the local build stamp.");
+    const file = path.join(root, "build-stamp.js");
+    const text = stampSource(stampInfo(root));
+    if (!fs.existsSync(file) || fs.readFileSync(file, "utf8") !== text) fs.writeFileSync(file, text);
     return check(root);
 }
 
@@ -73,7 +86,8 @@ if (require.main === module) {
         const action = process.argv[2] || "check";
         if (!["check", "sync", "install", "verify"].includes(action)) throw new Error("Use check, sync, install or verify.");
         const result = ({ check, sync, install, verify })[action]();
-        console.log(`Local build ${result.commit}: ${action} OK`);
+        const label = result.commit || `v${result.version} (different checkout ${result.checkout.commit})`;
+        console.log(`Local build ${label}: ${action} OK`);
     } catch (error) {
         console.error(error.message);
         process.exitCode = 1;

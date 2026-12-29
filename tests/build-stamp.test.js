@@ -31,6 +31,31 @@ test("writeStamp records the short commit and its commit time, and rewrites only
     fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+test("a different unpacked release cannot inherit the checkout commit or date", async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "stamp-version-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    sh(root, "init", "-q", "-b", "main");
+    const manifest = path.join(root, "manifest.json");
+    const write = version => fs.writeFileSync(manifest, JSON.stringify({ version }));
+    write("3.1.0");
+    sh(root, "add", "manifest.json");
+    sh(root, "commit", "-qm", "initial");
+    const { verify, check } = require("../tools/local-build.js");
+    const head = verify(root);
+    write("3.1.1");
+    assert.throws(() => check(root), /stale/);
+    const stamp = verify(root);
+    assert.deepEqual(stamp, { version: "3.1.1", checkout: head });
+    const doc = fakeDoc("Phiên bản v3.1.1");
+    const badge = doc.querySelector(".header-badge");
+    const checkVersion = installed => VC.checkBuild(doc, chromeWith(head, installed), ".header-badge", ".content-area", stamp);
+    assert.equal((await checkVersion("3.1.0")).stale, true);
+    assert.equal((await checkVersion("3.1.1")).stale, false);
+    assert.equal(badge.textContent, "Phiên bản v3.1.1");
+    write("3.1.0");
+    assert.deepEqual(verify(root), head);
+});
+
 // Minimal page: one badge, one mount point, and a list of prepended warning boxes
 function fakeDoc(badgeText) {
     const badge = { textContent: badgeText, title: "" };

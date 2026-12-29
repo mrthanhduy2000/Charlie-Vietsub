@@ -35,4 +35,7 @@
   comparisons before approving local baselines. Never publish inputs or measurements.
 - Verify remote main, manifest and working file hashes. The local Git metadata may lag
   when this checkout is read-only under .git. Never force-push, reset or discard files.
+- If the unpacked version differs from HEAD, the generated stamp nests the old commit
+  under checkout for diagnostics. Settings display only the unpacked version until
+  the manifests match again. Do not hand-edit the stamp.
 - Reload the existing unpacked extension in place. Do not uninstall or duplicate it.
