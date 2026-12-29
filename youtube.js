@@ -219,9 +219,11 @@ async function ytGhiCache(videoId) {
         const r = x => Math.round(x * 1000) / 1000;
         const key = YT_CACHE_PREFIX + videoId;
         const restartedAt = yt.session?.restartedAt || 0;
-        await chrome.storage.local.set({
+        // Freeze the whole result before waiting for another tab to finish saving.
+        const snapshot = {
             [key]: {
                 luc: Date.now(),
+                startedAt: yt.session?.startedAt || Date.now(),
                 restartedAt,
                 aligned: true,
                 glossaryFp: state.glossaryFp,
@@ -246,7 +248,20 @@ async function ytGhiCache(videoId) {
                     g.midLine ? 1 : 0
                 ])
             }
-        });
+        };
+        const save = async () => {
+            const previous = (await chrome.storage.local.get(key))[key];
+            const next = snapshot[key];
+            if (previous && supersededVideoSave(previous, next) && previous.src === next.src &&
+                previous.sourceTrack?.languageCode === next.sourceTrack?.languageCode &&
+                previous.sourceTrack?.kind === next.sourceTrack?.kind &&
+                JSON.stringify(previous.cues) === JSON.stringify(next.cues)) return false;
+            await chrome.storage.local.set(snapshot);
+            return true;
+        };
+        const saved = await (typeof navigator !== "undefined" && navigator.locks?.request
+            ? navigator.locks.request("cst-ytcache:" + key, save) : save());
+        if (!saved) return;
         removeVideoProgress(VIDEO_PROGRESS_PREFIX + "yt_" + videoId, restartedAt);
         // only a save that adds a video sweeps (see ytStoredVideos)
         if (!ytStoredVideos.has(videoId)) {
@@ -1604,6 +1619,7 @@ async function ytTuBatLongTieng() {
 
 // opts.auto: gọi tự động khi mở video -> lỗi chỉ ghi ra console, không bật hộp thoại chặn trang
 async function ytBatDauDich(opts = {}) {
+    const startedAt = Date.now();
     const baoLoi = msg => { if (opts.auto) console.warn("[AI Subtitle] " + msg); else ytBao(msg, { warn: true }); };
     if (yt.busy || yt.dead) return false;
     yt.busy = true;
@@ -1831,12 +1847,15 @@ async function ytBatDauDich(opts = {}) {
             session.sourceQuality = yt.trackInfo?.reliability || null;
             session.isCurrent = () => yt.groups === groups && !stale();
             session.noCache = !!opts.retranslate;
-            if (opts.retranslate) session.restartedAt = Date.now();
+            session.startedAt = startedAt;
+            if (opts.retranslate) session.restartedAt = startedAt;
             session.stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode };
         }
 
         const checkpoint = opts.retranslate ? null : await readVideoProgress(ytProgressKey(), groups, ytProgressScope(), session, record);
-        const progress = repair ? repair.vi.map((v, i) => checkpoint?.[i] || v) : checkpoint;
+        // Restart rows have already passed checkedLegacyRows in readVideoProgress.
+        // Merging raw restart.vi here would put rejected source mismatches back.
+        const progress = repair && !restarted ? repair.vi.map((v, i) => checkpoint?.[i] || v) : checkpoint;
         if (yt.groups !== groups || stale()) return false;
         if (progress?.some(Boolean)) {
             const idxs = progress.map((v, i) => v ? i : -1).filter(i => i >= 0);

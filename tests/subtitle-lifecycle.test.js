@@ -46,6 +46,7 @@ test("a refined mixed window caches just speech and keeps the original timing po
     const store = r.sent.find(m => m.action === "translateUnitStore");
     assert.deepEqual(copy(store.translations), [good]);
     assert.equal(store.expectedCount, 1);
+    assert.ok(store.revision);
     assert.deepEqual(copy(r.sent.find(m => m.action === "translateUnit").context.segmentDomains.map(d => d.item)), [1]);
 });
 
@@ -150,6 +151,22 @@ async function lecture(options = {}) {
     });
     return { E, track, sent, notices, message, original };
 }
+
+test("a late popup stop cannot start translation on an inactive page", async () => {
+    const { E, sent, message } = await lecture();
+    const stop = { method: "phimTat", command: "bat-tat-phu-de", onlyOff: true };
+    assert.deepEqual(copy(await message(stop)), { ok: true, on: false });
+    assert.equal(sent.length, 0);
+    await message({ method: "phimTat", command: stop.command });
+    assert.equal(E.run("state.active"), true);
+    assert.deepEqual(copy(await message(stop)), { ok: true, on: false });
+    assert.equal(E.run("state.active"), false);
+    const Y = await youtube();
+    Y.run("yt.active = false; ytBatDauDich = async () => { globalThis.started = true; };");
+    const reply = await new Promise(resolve => Y.msgListeners.forEach(listener => listener(stop, {}, resolve)));
+    assert.deepEqual(copy(reply), { ok: true, on: false });
+    assert.equal(Y.sandbox.started, undefined);
+});
 
 test("when every translation fails the popup sees failure, with original text and one actionable notice", async () => {
     const { E, track, sent, notices, message, original } = await lecture({ reply: (_, cb) => cb({ ok: false, error: "offline" }) });
@@ -320,6 +337,26 @@ test("a legacy Coursera copy keeps valid groups and requests only speech formerl
     assert.equal(E.store[key].aligned, true);
 });
 
+test("repairing a truncated legacy lecture retries only the fragment and then replays the complete copy for free", async () => {
+    const full = "Khi mở ứng dụng lần đầu, bạn nên đăng nhập và kiểm tra danh sách khóa học.";
+    const { E, track, sent } = await lecture({ reply: (_, cb) => cb({ ok: true, engine: "gemini", translations: [full] }) });
+    const source = "When you first open the application, you should sign in and check the list of courses.";
+    track.cues[0].text = source;
+    track.cues.push({ startTime: 6, endTime: 9, text: "Check your homework." });
+    E.sandbox.source = track.cues;
+    const key = E.run("csSaveKey()");
+    const fp = E.run("csFingerprint(groupCuesIntoSentences(source, false))");
+    E.store[key] = { fp, vi: ["Trước khi bạn mở ứng dụng", "Kiểm tra bài tập."] };
+    assert.equal(await E.run("enableTranslation()"), true);
+    await tick();
+    assert.deepEqual(copy(E.store[key].vi), [full, "Kiểm tra bài tập."]);
+    assert.equal(E.store[key].aligned, true);
+    E.run("disableTranslation()");
+    assert.equal(await E.run("enableTranslation()"), true);
+    await tick();
+    assert.deepEqual(copy(sent.map(m => m.source)), [[source]]);
+});
+
 test("recovering a YouTube legacy copy preserves sentence boundaries, voice timing and unaffected translations", async () => {
     const E = await youtube();
     const cues = [[0, 3, "We earned 20%."], [3, 5, ">> Save"], [5, 7, "your work."]];
@@ -346,6 +383,44 @@ test("recovering a YouTube legacy copy preserves sentence boundaries, voice timi
     assert.equal(E.run("yt.groups[1].midLine"), true);
     assert.equal(E.run("yt.groups[1].srcCues[0].words[0].t"), 3.1);
     assert.equal(E.store.ytcache4_abc.aligned, true);
+});
+
+test("a late whole-lecture result cannot overwrite a restarted copy for the same source and settings", async () => {
+    const { E } = await lecture();
+    E.run('globalThis.units = [{start:0,end:2,text:"Welcome."}]');
+    const save = (text, restart, start) => E.run(`csWriteSaved(csSaveKey(),units,["${text}"],${restart},${start})`);
+    assert.equal(await save("Mới", 200, 200), true);
+    assert.equal(await save("Cũ", 0, 100), false);
+    assert.equal(await save("Cũ", 150, 300), false, "a resumed old generation is still old");
+    assert.deepEqual(copy(E.store[E.run("csSaveKey()")].vi), ["Mới"]);
+    E.run('units[0].text = "A different source."');
+    assert.equal(await save("Khác", 100, 100), true);
+    E.run('state.perCueMode = !state.perCueMode');
+    assert.equal(await save("Mỗi dòng", 50, 50), true);
+    assert.equal(E.run("newerRestart({restartedAt:200},{startedAt:100,luc:300})"), true);
+    assert.equal(E.run("newerRestart({restartedAt:200},{luc:300})"), false);
+});
+
+test("a stale YouTube refinement preserves the new complete copy and a later checkpoint", async () => {
+    const E = await youtube();
+    E.run(`ytStoredVideos.add("abc"); yt.groups = [];
+        yt.cues = [{start:0,end:2,text:"Welcome."}];
+        yt.viCues = [{start:0,end:2,lines:["Mới"]}];
+        yt.session = {startedAt:200,restartedAt:200};`);
+    await E.run("ytGhiCache('abc')");
+    await E.run("videoProgressQueue");
+    E.store.cstprogress1_yt_abc = { restartedAt: 300 };
+    E.run('yt.session = {startedAt:100}; yt.viCues[0].lines = ["Cũ"]');
+    await E.run("ytGhiCache('abc')");
+    await E.run("videoProgressQueue");
+    assert.equal(E.store.ytcache4_abc.vi[0][2], "Mới");
+    assert.equal(E.store.cstprogress1_yt_abc.restartedAt, 300);
+    E.run('yt.cues[0].text = "Changed."; yt.session.restartedAt = 100');
+    await E.run("ytGhiCache('abc')");
+    assert.equal(E.store.ytcache4_abc.cues[0][2], "Changed.");
+    E.run('state.glossaryFp = "custom"; yt.session.restartedAt = 50');
+    await E.run("ytGhiCache('abc')");
+    assert.equal(E.store.ytcache4_abc.glossaryFp, "custom");
 });
 
 test("a partial Coursera restart supersedes the old copy without reusing its cache for missing groups", async () => {
@@ -376,7 +451,9 @@ test("a failed forced translation leaves the last complete copy usable", async (
     assert.equal(E.run("state.dubGroups[0].viText"), "Đã lưu.");
 });
 
-test("a fresh YouTube restart keeps good new rows, drops older progress, and resumes without paying for completed groups", async () => {
+for (const legacy of [false, true]) test(legacy
+    ? "resuming YouTube cannot put an invalid legacy checkpoint row back after validation"
+    : "a fresh YouTube restart keeps good new rows, drops older progress, and resumes without paying for completed groups", async () => {
     const E = await youtube();
     const cues = [[0, 3, "Welcome to the class."], [6, 9, "Check your homework."]];
     const vi = [[0, 3, "Cũ một."], [6, 9, "Cũ hai."]];
@@ -404,6 +481,10 @@ test("a fresh YouTube restart keeps good new rows, drops older progress, and res
     E.run('yt.groups[1].translated=true; yt.groups[1].viText="Mới hai.";');
     await E.run("ytSaveProgress()");
     assert.deepEqual(copy(E.store.cstprogress1_yt_abc.vi), ["", "Mới hai."]);
+    if (legacy) {
+        delete E.store.cstprogress1_yt_abc.aligned;
+        E.store.cstprogress1_yt_abc.vi[0] = "[Âm nhạc]";
+    }
     assert.equal(await E.run("ytBatDauDich()"), true);
     await tick();
     await E.run("videoProgressQueue");

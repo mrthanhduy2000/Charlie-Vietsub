@@ -557,10 +557,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     async function showCacheStats(res) {
         const r = res || await bgSend({ action: "cacheStats" });
         const trEl = document.getElementById("cacheTr"), auEl = document.getElementById("cacheAudio");
-        if (!r || !r.ok || !r.tr || !r.audio) { if (trEl) trEl.textContent = "Chưa đọc được (mở trang này từ trong tiện ích)."; if (auEl) auEl.textContent = ""; return; }
-        if (trEl) trEl.textContent = `${fmtMB(r.tr.bytes + (r.local ? r.local.bytes : 0))} · ${r.tr.count} đoạn (tối đa ${fmtMB(r.tr.maxBytes)})`;
+        if (!r?.ok) {
+            if (trEl) trEl.textContent = "Chưa đọc được dữ liệu. Hãy mở cài đặt từ tiện ích và thử lại.";
+            if (auEl) auEl.textContent = "";
+            return;
+        }
+        if (trEl) trEl.textContent = !r.tr ? "Chưa đọc được kho bản dịch." : `${fmtMB(r.tr.bytes + (r.local ? r.local.bytes : 0))} · ${r.tr.count} đoạn (tối đa ${fmtMB(r.tr.maxBytes)})`;
         // ~61 MB of voice for a 13-minute video (background.js AUDIO_CACHE_MAX_BYTES)
-        if (auEl) auEl.textContent = `${fmtMB(r.audio.bytes)} · ${r.audio.count} đoạn audio, khoảng ${Math.round(r.audio.bytes / 64e6)} video (tối đa ${fmtMB(r.audio.maxBytes)})`;
+        if (auEl) auEl.textContent = !r.audio ? "Chưa đọc được kho âm thanh." : `${fmtMB(r.audio.bytes)} · ${r.audio.count} đoạn audio, khoảng ${Math.round(r.audio.bytes / 64e6)} video (tối đa ${fmtMB(r.audio.maxBytes)})`;
         // Saved videos and how many are new since the last quality review (background.js REVIEW_MARK)
         const v = r.videos, vidEl = document.getElementById("cacheVideos"), revEl = document.getElementById("cacheReview");
         if (!v) return;
@@ -569,13 +573,14 @@ document.addEventListener("DOMContentLoaded", async () => {
             const day = new Date(v.until).toLocaleDateString("vi-VN");
             const range = v.fresh > 1 ? ` (số ${v.reviewed + 1} đến ${v.reviewed + v.fresh})` : v.fresh === 1 ? ` (số ${v.reviewed + 1})` : "";
             revEl.textContent = `Đã rà soát video số 1 đến ${v.reviewed}, tới ngày ${day} (còn lưu ${v.count - v.fresh}). Video mới chưa rà soát: ${v.fresh} / ${v.max}${range}.` +
-                (v.fresh >= v.max ? " Đã đủ, hãy nhắn Claude rà soát." : "");
+                (v.fresh >= v.max ? " Kho đã đầy, hãy rà soát trước khi lưu thêm." : "");
         }
     }
     const clearCache = which => async () => {
         const label = { tr: "bản dịch", audio: "audio", all: "toàn bộ bộ nhớ đệm" }[which];
         if (!confirm(`Xóa ${label} đã lưu? Lần xem sau sẽ phải gọi Gemini lại cho những nội dung này.`)) return;
         const r = await bgSend({ action: "cacheClear", which });
+        if (!r?.ok) return flashStatus(`⚠ Chưa xóa được ${label}. Hãy thử lại.`);
         showCacheStats(r);
         flashStatus(`✓ Đã xóa ${label}.`);
     };
@@ -586,6 +591,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("clearReviewedVideos")?.addEventListener("click", async () => {
         if (!confirm("Xóa bản dịch của những video đã được rà soát? Video mới chưa rà soát được giữ nguyên. Xem lại một video đã xóa sẽ phải dịch lại (tốn phí Gemini).")) return;
         const r = await bgSend({ action: "cacheClear", which: "reviewed" });
+        if (!r?.ok) return flashStatus("⚠ Chưa xóa được video đã rà soát. Hãy thử lại.");
         showCacheStats(r);
         flashStatus(`✓ Đã xóa ${(r && r.removed) || 0} video đã rà soát.`);
     });
@@ -878,8 +884,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     }));
     document.getElementById("costRefresh")?.addEventListener("click", () => showCostStats());
     document.getElementById("costReset")?.addEventListener("click", async () => {
-        if (!confirm("Xóa thống kê chi phí ước tính của hôm nay và phiên này? Bảng 7 ngày và chi phí theo video được giữ lại để đối chiếu.")) return;
-        showCostStats(await bgSend({ action: "costReset" }));
+        if (!confirm("Đặt lại bộ đếm hôm nay và phiên này về 0? Phần ngân sách ngày đã dùng, lịch sử chi phí và tổng chi phí của từng video vẫn được giữ nguyên.")) return;
+        const result = await bgSend({ action: "costReset" });
+        if (!result?.ok) return flashStatus("⚠ Chưa đặt lại được bộ đếm chi phí. Hãy thử lại.");
+        showCostStats(result);
     });
     showCostStats();
 
@@ -905,6 +913,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         enabledGroups: allKeys, knownGroups: null
     });
     // A group added in a later version starts ticked even when an older enabledGroups list is stored
+    if (!Array.isArray(savedGlossary.enabledGroups)) savedGlossary.enabledGroups = allKeys;
     const enabledGroupKeys = window.CST_resolveEnabledGroups
         ? window.CST_resolveEnabledGroups(savedGlossary) : savedGlossary.enabledGroups;
 
@@ -1117,18 +1126,27 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     fillLocalVoices(localVoiceSel, dubSaved.dubLocalVoice, LOCAL.defaultVoice);
     fillLocalVoices(localVoice2Sel, dubSaved.dubLocalVoice2, LOCAL.defaultVoice2);
+    let voiceCheck = 0;
     async function refreshLocalStatus() {
         if (!localStatusEl) return false;
+        const currentCheck = ++voiceCheck;
         const r = await bgSend({ action: "localTtsStatus" });
+        if (currentCheck !== voiceCheck) return !!vieneuRunning;
         const running = !!(r && r.running);
         vieneuRunning = running;
         renderReadiness();
         localStatusEl.className = "cst-note " + (running ? "ok" : "err");
+        if (!r) {
+            localStatusEl.textContent = "Chưa liên lạc được với tiện ích. Trang sẽ tự kiểm tra lại.";
+            return false;
+        }
         // Tốc độ tạo giọng thật: dưới 0,4 là thoải mái; gần 1 thì giọng sẽ trễ dần
         const rtf = Number(r && r.rtf) || 0;
         // The machine and, when the voice cannot keep up, the video speed it can (dub-hardware.js)
         const HW = window.CST_HW;
-        const may = HW ? await HW.readMachine() : null;
+        let may = null;
+        try { if (HW && running) may = await HW.readMachine(); } catch { /* Optional device details. */ }
+        if (currentCheck !== voiceCheck) return !!vieneuRunning;
         const mayTa = may && HW.describeMachine(may) ? ` Máy: ${HW.describeMachine(may)}.` : "";
         const tocChamLai = HW && HW.sustainableRate(rtf) ? ` Phát video ở tốc độ ${String(HW.sustainableRate(rtf)).replace(".", ",")}× thì giọng theo kịp.` : "";
         const speedReliable = r.samples == null || r.samples >= 4;
@@ -1563,17 +1581,29 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (SC && scList) {
         const mac = SC.isMac();
         let scMap = {};
-        let recording = null;                // { action, chip, btn }
+        let recording = null, saving = false;
         const lowerFirst = t => t.charAt(0).toLowerCase() + t.slice(1);
         const say = (msg, warn) => { if (scStatus) { scStatus.textContent = msg; scStatus.style.color = warn ? "var(--primary)" : ""; } };
         const desc = document.getElementById("shortcutDesc");
         if (desc) desc.textContent = mac
             ? "Chưa có phím nào được đặt sẵn. Bấm \"Tùy chỉnh\" rồi nhấn tổ hợp phím bạn muốn, có giữ ⌘ Command, ⌥ Option hoặc ⌃ Control. Dùng được khi đang xem YouTube hoặc Coursera."
             : "Chưa có phím nào được đặt sẵn. Bấm \"Tùy chỉnh\" rồi nhấn tổ hợp phím bạn muốn, có giữ Ctrl hoặc Alt. Dùng được khi đang xem YouTube hoặc Coursera.";
-        const save = async map => {
-            scMap = SC.clean(map);
-            try { await chrome.storage.sync.set({ [SC.KEY]: scMap }); } catch (e) { say(`⚠ Chưa lưu được: ${e.message}`, true); }
+        const save = async (map, message) => {
+            if (saving) return;
+            saving = true;
+            say("Đang lưu phím tắt…");
             renderShortcuts();
+            try {
+                const next = SC.clean(map);
+                await chrome.storage.sync.set({ [SC.KEY]: next });
+                scMap = next;
+                say(message);
+            } catch {
+                say("⚠ Chưa lưu được phím tắt. Hãy thử lại.", true);
+            } finally {
+                saving = false;
+                renderShortcuts();
+            }
         };
         function stopRecording() {
             if (!recording) return;
@@ -1598,8 +1628,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const action = recording.action;
             window.removeEventListener("keydown", onRecordKey, true);
             recording = null;
-            say(`✓ Đã đặt ${SC.format(combo, mac)} cho "${lowerFirst(SC.ACTIONS.find(a => a.id === action).label)}".`);
-            save({ ...scMap, [action]: combo });
+            save({ ...scMap, [action]: combo }, `✓ Đã đặt ${SC.format(combo, mac)} cho "${lowerFirst(SC.ACTIONS.find(a => a.id === action).label)}".`);
         }
         function renderShortcuts() {
             scList.textContent = "";
@@ -1611,16 +1640,19 @@ document.addEventListener("DOMContentLoaded", async () => {
                 label.textContent = a.label;
                 const chip = document.createElement("span");
                 const isRec = recording && recording.action === a.id;
+                if (isRec) recording.chip = chip;
                 chip.className = "sc-keys" + (isRec ? " recording" : scMap[a.id] ? "" : " empty");
                 chip.textContent = isRec ? "Nhấn tổ hợp phím…" : scMap[a.id] ? SC.format(scMap[a.id], mac) : "Chưa đặt";
                 const btn = document.createElement("button");
                 btn.type = "button";
                 btn.className = "btn btn-secondary";
                 btn.textContent = isRec ? "Hủy" : "Tùy chỉnh";
+                btn.disabled = saving;
+                btn.setAttribute("aria-label", `${btn.textContent} phím tắt ${lowerFirst(a.label)}`);
                 btn.addEventListener("click", () => {
                     if (isRec) { say("Đã hủy, giữ phím cũ."); stopRecording(); return; }
                     if (recording) stopRecording();
-                    recording = { action: a.id, chip, btn };
+                    recording = { action: a.id, chip };
                     say(mac ? "Nhấn tổ hợp phím, ví dụ ⌥S hoặc ⌃⇧D. Esc để hủy." : "Nhấn tổ hợp phím, ví dụ Alt+S hoặc Ctrl+Shift+D. Esc để hủy.");
                     window.addEventListener("keydown", onRecordKey, true);
                     renderShortcuts();
@@ -1636,20 +1668,29 @@ document.addEventListener("DOMContentLoaded", async () => {
                     del.className = "btn btn-secondary";
                     del.textContent = "Xóa";
                     del.title = "Bỏ phím tắt này";
+                    del.disabled = saving || !!recording;
+                    del.setAttribute("aria-label", `Xóa phím tắt ${lowerFirst(a.label)}`);
                     del.addEventListener("click", () => {
                         const next = { ...scMap };
                         delete next[a.id];
-                        say(`Đã bỏ phím tắt "${lowerFirst(a.label)}".`);
-                        save(next);
+                        save(next, `Đã bỏ phím tắt "${lowerFirst(a.label)}".`);
                     });
                     row.appendChild(del);
                 }
                 scList.appendChild(row);
             }
         }
-        renderShortcuts();
+        const cancel = () => { if (recording) { say("Đã hủy, giữ phím cũ."); stopRecording(); } };
+        window.addEventListener("blur", cancel);
+        document.addEventListener("click", e => { if (recording && !scList.contains(e.target)) cancel(); }, true);
+        chrome.storage.onChanged.addListener((changes, area) => {
+            if (area !== "sync" || !changes[SC.KEY]) return;
+            scMap = SC.clean(changes[SC.KEY].newValue);
+            renderShortcuts();
+        });
         Promise.resolve().then(() => chrome.storage.sync.get({ [SC.KEY]: {} }))
-            .then(r => { scMap = SC.clean(r && r[SC.KEY]); renderShortcuts(); }, () => {});
+            .then(r => { scMap = SC.clean(r && r[SC.KEY]); renderShortcuts(); },
+                () => say("⚠ Chưa đọc được phím tắt. Hãy mở lại trang cài đặt.", true));
     }
 
     // ---- Giao diện Sáng / Tối / Theo máy ----
@@ -1747,7 +1788,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 moneyO[key === "costUsdVnd" ? "rate" : "extraPct"] = value;
                 const input = key === "costUsdVnd" ? rateInput : extraInput;
                 if (input) input.value = value;
-            } else if (key === "enabledGroups" && listEl) {
+            } else if (key === "enabledGroups" && listEl && Array.isArray(value)) {
                 listEl.querySelectorAll("input").forEach(input => { input.checked = value.includes(input.dataset.group); });
             } else if (key === "geminiModel" && geminiModelSelect) {
                 const custom = value !== COST.AUTO && !COST.findModel(value);

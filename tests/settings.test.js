@@ -9,9 +9,9 @@ const PLAN = require("../dub-planner.js");
 const { Clock, FakeVideo, lectureGroups } = require("./dub-sim.js");
 
 test("backup keeps every setting, nothing of storage.local, and the key only on request", () => {
-    const sync = { dualMode: true, geminiApiKey: "AIza-secret", dubLocalVoice: "Kim Thanh", userKeep: "PyTorch\nNumPy", subStyle: { fontSize: 110 } };
+    const sync = { dualMode: true, geminiApiKey: "fixture", dubLocalVoice: "Kim Thanh", userKeep: "PyTorch\nNumPy", subStyle: { fontSize: 110 } };
     const withKey = BK.buildBackup(sync, { includeKey: true, appVersion: "1.6.6", now: "2026-09-26T12:00:00Z" });
-    assert.equal(withKey.sync.geminiApiKey, "AIza-secret");
+    assert.equal(withKey.sync.geminiApiKey, "fixture");
     assert.equal(withKey.hasKey, true);
     assert.equal(withKey.local, undefined, "caches and local data are not backed up");
     const noKey = BK.buildBackup(sync, { includeKey: false });
@@ -55,6 +55,17 @@ test("restore rejects invalid budget controls while preserving explicit zero", (
         assert.equal(parse(values).ok, false);
     }
     assert.deepEqual(parse({ budgetVideoUsd: 0, budgetStrict: true }).sync, { budgetVideoUsd: 0, budgetStrict: true });
+});
+
+test("restore rejects malformed setting types before writing any preferences", () => {
+    const parse = (sync, version = 1) => BK.parseBackup(JSON.stringify({ format: BK.FORMAT, version, sync }));
+    for (const sync of [{ enabledGroups: {} }, { knownGroups: ["ai", false] }, { shortcuts: [] }, { subStyle: "dual" },
+        { useAi: "false" }, { dubSpeakerAi: 0 }, { geminiModel: {} }, { userKeep: [] }, { dubMaxRate: "fast" }]) {
+        assert.equal(parse(sync).ok, false, JSON.stringify(sync));
+    }
+    for (const version of ["invalid", 0, {}, -2]) assert.equal(parse({}, version).ok, false);
+    const valid = { enabledGroups: [], knownGroups: ["ai"], shortcuts: {}, useAi: false, dubMaxRate: 0, userKeep: "" };
+    assert.deepEqual(parse(valid).sync, valid);
 });
 
 test("Settings page wires backup, max rate and skipSameLang", () => {

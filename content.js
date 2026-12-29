@@ -516,6 +516,12 @@ function rebuildGlossaryRegex() {
 // The rendering declared for a matched term. The match patterns accept plurals, the map holds the
 // singular: "interest rates" and "case studies" must find "interest rate" and "case study".
 function translateAsFor(match) {
+    // Resolve personal rules before built-in entries in either inflection.
+    // A kept plural must not inherit a translated singular (or vice versa).
+    if (state.glossaryUserTerms.size) {
+        const rule = inflectedLookup(state.glossaryUserTerms, match);
+        if (rule) return rule === true ? undefined : rule;
+    }
     return inflectedLookup(state.glossaryTranslateAs, match);
 }
 
@@ -984,7 +990,7 @@ async function refineUnit(req, first, quality, plan) {
         if (first.cacheKey) {
             const translations = first.cacheIndexes ? first.cacheIndexes.map(k => pick[k]) : pick;
             sendMessageAsync({ action: "translateUnitStore", cacheKey: first.cacheKey, translations,
-                expectedCount: translations.length, terms: first.terms || [], model: again.model, tier: plan.tier }).catch(() => {});
+                expectedCount: translations.length, revision: first.revision, terms: first.terms || [], model: again.model, tier: plan.tier }).catch(() => {});
         }
         return { ...first, translations: pick, quality: assessAll(req, pick), refined: true, tier: plan.tier };
     } catch (e) {
@@ -1760,9 +1766,12 @@ function queueVideoProgress(request) {
 function checkedLegacyRows(vi, sourceAt) {
     const conflict = window.CST_QUALITY?.legacyConflict;
     if (!conflict) return vi;
+    const source = vi.map((_, i) => sourceAt(i));
+    const plain = vi.map(v => stripHints(v));
+    const shifted = new Set(window.CST_QUALITY.legacyShiftedRows?.(source, plain));
     let checked = vi;
     for (let i = 0; i < vi.length; i++) {
-        if (!vi[i] || !conflict(sourceAt(i), stripHints(vi[i]))) continue;
+        if (!vi[i] || (!shifted.has(i) && !conflict(source[i], plain[i]))) continue;
         if (checked === vi) checked = vi.slice();
         checked[i] = "";
     }
@@ -1779,8 +1788,15 @@ async function readProgressRecord(key, scope) {
     } catch (_) { return null; }
 }
 function newerRestart(record, saved) {
+    // A slow worker may finish after another tab has already restarted. Compare
+    // the generation that produced the result, not its eventual write time.
     return Number.isFinite(record?.restartedAt) && record.restartedAt > 0 &&
-        record.restartedAt >= (saved?.luc || 0) && record.restartedAt > (saved?.restartedAt || 0);
+        record.restartedAt >= (saved?.restartedAt || saved?.startedAt || saved?.luc || 0) &&
+        record.restartedAt > (saved?.restartedAt || 0);
+}
+function supersededVideoSave(previous, next) {
+    return newerRestart(previous, next) && previous.glossaryFp === next.glossaryFp &&
+        !!previous.perCueMode === next.perCueMode;
 }
 async function readVideoProgress(key, groups, scope, session, record) {
     try {
@@ -1852,8 +1868,8 @@ async function csReadSaved(key, groups) {
 // tabs) each read the old index and the later write dropped the other's entry. One at a time per tab,
 // and across tabs of the same site under a Web Lock when the page has one.
 let csSaveQueue = Promise.resolve();
-function csWriteSaved(key, groups, translations, restartedAt = 0) {
-    const stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode, restartedAt };
+function csWriteSaved(key, groups, translations, restartedAt = 0, startedAt = Date.now()) {
+    const stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode, restartedAt, startedAt };
     const run = () => csWriteSavedNow(key, groups, translations, stamp);
     const locked = () => (typeof navigator !== "undefined" && navigator.locks && navigator.locks.request
         ? navigator.locks.request("cst-cscache-index", run) : run());
@@ -1866,11 +1882,13 @@ async function csWriteSavedNow(key, groups, translations, stamp) {
     if (groups.some((g, gi) => String(g.text || "").trim() && !String(translations[gi] || "").trim())) return false;
     try {
         const luc = Date.now();
-        const got = await chrome.storage.local.get(CS_SAVE_INDEX);
+        const got = await chrome.storage.local.get([CS_SAVE_INDEX, key]);
+        const fp = csFingerprint(groups);
+        if (supersededVideoSave(got[key], stamp) && got[key].fp === fp) return false;
         const index = (Array.isArray(got && got[CS_SAVE_INDEX]) ? got[CS_SAVE_INDEX] : []).filter(e => e && e[0] !== key);
         index.push([key, luc]);
         const drop = index.splice(0, Math.max(0, index.length - CS_SAVE_MAX)).map(e => e[0]);
-        await chrome.storage.local.set({ [key]: { luc, ...stamp, aligned: true, fp: csFingerprint(groups), vi: translations.slice() }, [CS_SAVE_INDEX]: index });
+        await chrome.storage.local.set({ [key]: { luc, ...stamp, aligned: true, fp, vi: translations.slice() }, [CS_SAVE_INDEX]: index });
         if (drop.length) await chrome.storage.local.remove(drop);
         return true;
     } catch (e) {
@@ -1918,6 +1936,7 @@ async function csHealFallbacks(session, groups, results, wins, alive, onHealed) 
 // Coursera and generic pages: translate the video's own text track.
 // opts.onShown(): once, when the first translated lines are on screen (the voice can start then)
 async function translateTrackSite(opts = {}) {
+    const startedAt = Date.now();
     const gen = state.navGen;
     const page = trackPageKey(location.href);
     const alive = () => !state.dead && state.navGen === gen && trackPageKey(location.href) === page;
@@ -1987,7 +2006,7 @@ async function translateTrackSite(opts = {}) {
     session.sourceLang = trackEl.srclang || "";
     session.isCurrent = alive;
     session.noCache = !!opts.retranslate;
-    if (opts.retranslate) session.restartedAt = Date.now();
+    if (opts.retranslate) session.restartedAt = startedAt;
     const stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode };
     state.contextSession = session;
     state.groupTotal = groups.length;
@@ -2064,7 +2083,7 @@ async function translateTrackSite(opts = {}) {
     }
     applyTranslation(trackEl.track, groups, translations);
     if (!savedTranslationMatches(stamp)) return true;
-    const saveComplete = () => csWriteSaved(saveKey, groups, translations, session.restartedAt)
+    const saveComplete = () => csWriteSaved(saveKey, groups, translations, session.restartedAt, startedAt)
         .then(ok => { if (ok) removeVideoProgress(progressKey, session.restartedAt); });
     if (!fallbacks.length) {
         saveComplete();
@@ -3028,7 +3047,7 @@ function materializeGlossary({ saved, enabledGroups, groups, defaultNorm }) {
 
     const userMap = new Map();
     for (const t of userKeep) userMap.set(t.toLowerCase(), true);
-    for (const [from] of userRules) userMap.set(from.toLowerCase(), true);
+    for (const [from, to] of userRules) userMap.set(from.toLowerCase(), to);
     state.glossaryUserTerms = userMap;
     state.glossaryKeep = [...keepSet];
     glossaryMultiCache = [];
@@ -3453,6 +3472,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
     }
     if (request.method === "phimTat") {
+        // The popup's stop button can outlive the active session it observed.
+        if (request.onlyOff === true && request.command === "bat-tat-phu-de" &&
+            (site === "youtube" ? typeof yt === "undefined" || !yt.active : !state.active)) {
+            sendResponse({ ok: true, on: false });
+            return true;
+        }
         xuLyPhimTat(request.command, site).then(sendResponse, () => sendResponse({ ok: false }));
         return true;
     }

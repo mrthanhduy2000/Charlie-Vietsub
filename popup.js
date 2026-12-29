@@ -21,14 +21,46 @@ document.addEventListener("DOMContentLoaded", async () => {
     let noun = "video";
     let pageStatus = null, readySeq = 0;
 
+    // Controls can report failed writes before the active tab has replied.
+    const STATUS_ICONS = {
+        success: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
+        error: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>`,
+        info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`
+    };
+
+    let statusTimer = null;
+    function showStatus(message, type = "info") {
+        if (!statusContainer || !statusEl) return;
+        clearTimeout(statusTimer);
+
+        statusContainer.className = `status-container visible is-${type}`;
+        statusIconWrap.innerHTML = STATUS_ICONS[type] || STATUS_ICONS.info;
+        statusEl.textContent = message;
+
+        // Auto hide after 5 seconds if not an error
+        if (type !== "error") {
+            statusTimer = setTimeout(() => {
+                statusContainer.classList.remove("visible");
+            }, 5000);
+        }
+    }
+
     // 1. Load saved settings from Chrome storage
-    const saved = await chrome.storage.sync.get({
+    const saved = {
         dualMode: false,
         perCueMode: false,
         useAi: true,
         originalFirst: false,
         dubEnabled: true
-    });
+    };
+    let settingsReady = false;
+    try {
+        Object.assign(saved, await chrome.storage.sync.get(saved));
+        settingsReady = true;
+    } catch {
+        showStatus("Chưa đọc được cài đặt. Hãy đóng rồi mở lại tiện ích.", "error");
+    }
+    dualModeBox.disabled = dubbingBox.disabled = !settingsReady;
 
     dualModeBox.checked = Boolean(saved.dualMode);
     origFirstBox.checked = Boolean(saved.originalFirst);
@@ -42,39 +74,59 @@ document.addEventListener("DOMContentLoaded", async () => {
         } else {
             subOptionsWrapper.classList.remove("expanded");
         }
-        origFirstBox.disabled = !isDual;
+        origFirstBox.disabled = !settingsReady || !isDual;
     }
     updateSubOptions(false);
 
-    // 3. Settings Event Listeners with Serialized Patch Sync (falls back to storage.sync outside worker)
-    function saveSyncPatch(values, fallback = values) {
+    // Let the worker serialize writes. A rejected patch must never be retried as a partial write.
+    const patchSeq = {};
+    const saveError = "Chưa lưu được cài đặt. Hãy thử lại.";
+    async function saveSyncPatch(key, values, box) {
+        const seq = patchSeq[key] = (patchSeq[key] || 0) + 1;
         try {
-            chrome.runtime.sendMessage({ action: "settingsPatch", values }, r => {
-                if (chrome.runtime.lastError || !r || !r.ok) chrome.storage.sync.set(fallback);
+            const ok = await new Promise(resolve => {
+                chrome.runtime.sendMessage({ action: "settingsPatch", values }, r => {
+                    resolve(!chrome.runtime.lastError && r?.ok);
+                });
             });
-        } catch (e) {
-            chrome.storage.sync.set(fallback);
-        }
+            if (ok) {
+                if (patchSeq[key] !== seq) return;
+                saved[key] = values[key];
+                if (statusEl?.textContent === saveError) showStatus("Đã lưu cài đặt.", "success");
+                return;
+            }
+        } catch { /* The worker may have been reloaded. */ }
+        if (patchSeq[key] !== seq) return;
+        let actual = saved[key];
+        try { actual = (await chrome.storage.sync.get({ [key]: actual }))[key]; } catch { /* Keep the last confirmed value. */ }
+        if (patchSeq[key] !== seq) return;
+        box.checked = !!actual;
+        if (key === "dualMode") updateSubOptions();
+        if (key === "dubEnabled") veSanSang();
+        showStatus(saveError, "error");
     }
 
     dualModeBox.addEventListener("change", () => {
         const dual = dualModeBox.checked;
-        saveSyncPatch({ dualMode: dual, subStyle: { mode: dual ? "dual" : "single" } }, { dualMode: dual });
+        saveSyncPatch("dualMode", { dualMode: dual, subStyle: { mode: dual ? "dual" : "single" } }, dualModeBox);
         updateSubOptions(true);
     });
 
     origFirstBox.addEventListener("change", () => {
-        saveSyncPatch({ originalFirst: origFirstBox.checked });
+        saveSyncPatch("originalFirst", { originalFirst: origFirstBox.checked }, origFirstBox);
     });
 
     dubbingBox.addEventListener("change", () => {
-        saveSyncPatch({ dubEnabled: dubbingBox.checked });
+        saveSyncPatch("dubEnabled", { dubEnabled: dubbingBox.checked }, dubbingBox);
         veSanSang();
     });
 
     try {
         chrome.storage.onChanged.addListener((changes, area) => {
             if (area !== "sync") return;
+            for (const key of ["dualMode", "originalFirst", "dubEnabled"]) {
+                if (changes[key]) saved[key] = changes[key].newValue ?? (key === "dubEnabled");
+            }
             if (changes.dualMode) {
                 dualModeBox.checked = !!changes.dualMode.newValue;
                 updateSubOptions(true);
@@ -194,40 +246,16 @@ document.addEventListener("DOMContentLoaded", async () => {
         liveStatusText.textContent = "Coursera & YouTube";
     }
 
-    // 6. SVG Status Icons (NO EMOJIS)
-    const STATUS_ICONS = {
-        success: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`,
-        error: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>`,
-        info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`
-    };
-
-    let statusTimer = null;
-    function showStatus(message, type = "info") {
-        if (!statusContainer || !statusEl) return;
-        clearTimeout(statusTimer);
-
-        statusContainer.className = `status-container visible is-${type}`;
-        statusIconWrap.innerHTML = STATUS_ICONS[type] || STATUS_ICONS.info;
-        statusEl.textContent = message;
-
-        // Auto hide after 5 seconds if not an error
-        if (type !== "error") {
-            statusTimer = setTimeout(() => {
-                statusContainer.classList.remove("visible");
-            }, 5000);
-        }
-    }
-
-
     // 6b. Chi phí ước tính hôm nay (từ service worker, chỉ lưu trên máy)
     const costEl = document.getElementById("costToday");
     function renderCostToday(r) {
         if (!costEl || !r || !r.ok || !r.day || !r.budget) return;
         const d = r.day, b = r.budget;
         const usd = (d.trUsd || 0) + (d.ttsUsd || 0);
-        const pct = b.dailyBudget ? Math.min(100, Math.round(usd / b.dailyBudget * 100)) : 0;
+        const spent = Number.isFinite(b.spentDay) ? b.spentDay : usd;
+        const pct = b.dailyBudget ? Math.min(100, Math.round(spent / b.dailyBudget * 100)) : 0;
         costEl.innerHTML = `<span>Hôm nay: <strong>~${esc(money(usd))}</strong> · ${d.trCalls || 0} lượt dịch Gemini${d.audioSec ? ` · ${(d.audioSec / 60).toFixed(1).replace(".", ",")} phút giọng AI` : ""}${d.localSec ? ` · ${(d.localSec / 60).toFixed(1).replace(".", ",")} phút VieNeu (miễn phí)` : ""} · tránh được ${d.avoided || 0} lượt gọi</span>` +
-            (b.dailyBudget ? `<span class="cost-bar" title="${pct}% ngân sách ngày"><i style="width:${pct}%"></i></span>` : "");
+            (b.dailyBudget ? `<span class="cost-bar" title="${pct}% ngân sách ngày (${esc(money(spent))})"><i style="width:${pct}%"></i></span>` : "");
         costEl.classList.toggle("warn", b.level === "warn");
         costEl.classList.toggle("over", b.level === "over");
         costEl.hidden = false;
@@ -295,12 +323,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
-    // Turn the Vietnamese subtitles off: the same command the keyboard shortcut sends
+    // A stale popup or double click must not turn translation back on.
     const stopBtn = document.getElementById("stopBtn");
     if (stopBtn) stopBtn.addEventListener("click", async () => {
+        if (stopBtn.disabled) return;
+        stopBtn.disabled = true;
         try {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-            const r = tab && tab.id ? await chrome.tabs.sendMessage(tab.id, { method: "phimTat", command: "bat-tat-phu-de" }) : null;
+            const r = tab && tab.id ? await chrome.tabs.sendMessage(tab.id, { method: "phimTat", command: "bat-tat-phu-de", onlyOff: true }) : null;
             if (r && r.ok && r.on === false) {
                 progressSeq++;
                 stopBtn.hidden = true;
@@ -310,6 +340,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 showStatus("Đã tắt phụ đề tiếng Việt.", "success");
             } else showStatus("Chưa tắt được: dùng menu trên video.", "error");
         } catch (e) { showStatus("Chưa tắt được: dùng menu trên video.", "error"); }
+        finally { stopBtn.disabled = false; }
     });
 
     // What is ready before the first click, as one chip per requirement, plus one line for the first fix

@@ -15,7 +15,7 @@ test("legacy contradiction or misalignment misses, malformed refinement writes n
         await store.set(first.cacheKey, { translations, engine: "gemini" });
         assert.deepEqual((await E.send(req)).translations, first.translations);
     }
-    const bad = await E.send({ action: "translateUnitStore", cacheKey: first.cacheKey, translations: ["a", "b"] });
+    const bad = await E.send({ action: "translateUnitStore", cacheKey: first.cacheKey, revision: first.revision, translations: ["a", "b"] });
     assert.equal(bad.ok, false);
     assert.deepEqual((await E.send(req)).translations, first.translations);
 });
@@ -72,4 +72,133 @@ test("when strong translation would exhaust a soft limit, the first request uses
     assert.equal(result.tier, "cheap");
     assert.equal(calls.length, 1);
     assert.match(calls[0], /2\.5-flash-lite/);
+});
+
+test("only one refinement of the latest draft can commit, even across a worker restart", async () => {
+    const cfg = { geminiApiKey: "fixture" };
+    const E = bgEnv(async () => reply({ t: ["Bản dịch."] }), cfg);
+    const old = await E.send(REQ);
+    const current = await E.send({ ...REQ, noCache: true });
+    assert.ok(current.revision && old.revision !== current.revision);
+    await vm.runInContext("caches.tr.mutationChain", E.sandbox);
+    const next = bgEnv(async () => { throw Error("offline"); }, cfg, { backend: E.backend });
+    const refine = (revision, text) => next.send({ action: "translateUnitStore", cacheKey: current.cacheKey,
+        revision, expectedCount: 1, translations: [text] });
+    assert.equal((await refine(old.revision, "Đã cũ.")).ok, false);
+    assert.equal((await refine(undefined, "Thiếu mã.")).ok, false);
+    const writes = await Promise.all([refine(current.revision, "Bản mới."), refine(current.revision, "Trùng.")]);
+    assert.deepEqual(writes.map(w => w.ok), [true, false]);
+    assert.equal((await next.send(REQ)).translations[0], "Bản mới.");
+});
+
+test("a slow primary cannot replace a later forced answer or undo a cache clear", async () => {
+    for (const clear of [true, false]) {
+        let start, resolveOld;
+        const started = new Promise(resolve => { start = resolve; });
+        const old = new Promise(resolve => { resolveOld = resolve; });
+        let calls = 0;
+        const E = bgEnv(async () => {
+            if (calls++) return reply({ t: ["Bản mới."] });
+            start();
+            return old;
+        }, { geminiApiKey: "fixture" });
+        const pending = E.send(REQ);
+        await started;
+        if (clear) assert.equal((await E.send({ action: "cacheClear", which: "tr" })).ok, true);
+        else await E.send({ ...REQ, noCache: true });
+        resolveOld(reply({ t: ["Bản cũ."] }));
+        assert.equal((await pending).ok, true);
+        const latest = await E.send(REQ);
+        assert.equal(latest.translations[0], "Bản mới.");
+        assert.equal(!!latest.fromCache, !clear);
+        assert.equal(calls, 2);
+    }
+});
+
+test("a daily limit survives counter reset and worker restart, then rolls over at local midnight", async () => {
+    const cfg = { budgetStrict: true, budgetDailyUsd: 1 };
+    const E = bgEnv(async () => {}, cfg);
+    await E.send({ action: "costStats" });
+    E.sandbox.track({}, { trUsd: 0.7, ttsUsd: 0.3 });
+    const result = await E.send({ action: "costReset" });
+    assert.equal(result.day.trUsd, 0);
+    assert.equal(result.budget.spentDay, 1);
+    assert.equal(result.budget.allowed, false);
+    const next = bgEnv(async () => {}, cfg, { local: { costLedger: result.day,
+        costHistory: result.history, costHistoryTz: "local" } });
+    assert.equal((await next.send({ action: "costStats" })).budget.allowed, false);
+    vm.runInContext('localDay = () => "2099-01-02"', next.sandbox);
+    assert.equal((await next.send({ action: "costStats" })).budget.allowed, true);
+});
+
+test("cache commands surface IndexedDB and local storage failures", async () => {
+    for (const which of ["tr", "audio", "reviewed"]) {
+        const E = bgEnv(async () => {}, {}, { local: { ytcache4_test: { luc: 1 } } });
+        E.backend.clear = async () => { throw Error("offline"); };
+        const { chrome } = E.sandbox;
+        chrome.storage.local.remove = (keys, done) => {
+            chrome.runtime.lastError = { message: "offline" };
+            done();
+            chrome.runtime.lastError = null;
+        };
+        assert.equal((await E.send({ action: "cacheClear", which })).ok, false);
+        E.backend.listMeta = async () => { throw Error("offline"); };
+        const stats = await E.send({ action: "cacheStats" });
+        assert.equal(stats.partial, true);
+        assert.equal(stats.tr, null);
+        assert.equal(stats.audio, null);
+        assert.equal(stats.videos.count, 1);
+    }
+});
+
+test("a completed translation remains free while a previous cache mutation delays its write", async () => {
+    let calls = 0, unblock;
+    const E = bgEnv(async () => { calls++; return reply({ t: ["Đọc lại."] }); }, { geminiApiKey: "fixture" });
+    const store = vm.runInContext("caches.tr", E.sandbox);
+    const gate = new Promise(resolve => { unblock = resolve; });
+    store.mutate(() => gate);
+    try {
+        const first = await E.send(REQ);
+        const second = await E.send(REQ);
+        assert.equal(second.fromCache, true);
+        assert.equal(second.revision, first.revision);
+        assert.equal(calls, 1);
+    } finally { unblock(); }
+    await store.mutationChain;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(vm.runInContext("pendingDrafts.size", E.sandbox), 0);
+});
+
+test("a failed conditional disk read retains the paid translation in RAM only", async () => {
+    let requests = 0, writes = 0;
+    const E = bgEnv(async () => { requests++; return reply({ t: ["Còn trong bộ nhớ."] }); }, { geminiApiKey: "fixture" });
+    E.backend.get = async () => { throw Error("offline"); };
+    E.backend.put = async () => { writes++; };
+    await E.send(REQ);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal((await E.send(REQ)).fromCache, true);
+    assert.equal(requests, 1);
+    assert.equal(writes, 0);
+});
+
+test("a cheaper late reply corrects the original charge across reset and midnight", async () => {
+    for (const reset of [false, true]) {
+        const E = bgEnv(async () => {});
+        const before = await E.send({ action: "costStats" });
+        const usage = { in: 500, out: 100, thoughts: 0, cached: 0, estimated: true };
+        const model = "gemini-2.5-flash-lite", meta = { videoKey: "lecture" };
+        E.sandbox.trackText(meta, model, usage);
+        if (reset) await E.send({ action: "costReset" });
+        else vm.runInContext('localDay = () => "2099-01-02"', E.sandbox);
+        E.sandbox.trackText(meta, model, { ...usage, in: 200, estimated: false }, usage);
+        const stats = await E.send({ action: "costStats" });
+        const paid = stats.history[before.today].trUsd;
+        assert.ok(paid > 0);
+        assert.equal(stats.videos.lecture.days[before.today], paid);
+        assert.equal(stats.history[before.today].estCalls, 0);
+        assert.equal(stats.day.estCalls, 0);
+        assert.equal(stats.day.trUsd, 0);
+        assert.equal(stats.session.trUsd, reset ? 0 : paid);
+        assert.equal(stats.budget.spentDay, reset ? paid : 0);
+    }
 });

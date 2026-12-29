@@ -455,6 +455,14 @@ a tiny take pages a cold VieNeu model in, only when cold and the queue is empty)
 or no key: the chosen engine) or `google_fallback` / `mymemory_fallback` (Gemini failed or the budget ran out: shown, but
 YouTube does not save such a video, so the next visit asks Gemini again).
 
+A fresh Gemini draft returns an opaque `revision`. `translateUnitStore` must return that same revision,
+cache key and translation count. Comparison and replacement run in one cache mutation. A late
+refinement, a second writer or a page loaded before revision support cannot replace a newer answer.
+Clearing a store retires pending reads and prevents earlier translation, speaker or voice jobs from
+repopulating the worker cache. Explicit clears and cache inspections propagate storage errors.
+`costReset` resets the displayed counters. The budget reads the larger of today's ledger and local
+daily history, so a reset does not restore today's spending allowance.
+
 `analyzeSpeakers` (2.5.2, `dubbing.js` `readSpeakers`): `{ lines: [string], roster: [{ id, label,
 gender }], last?: { id }, videoKey, videoSec, videoTitle, lab? }` -> `{ ok: true, speakers: [{ id,
 label, gender }], turns: [{ line, speaker, at }], confidence, model, v, upTo?, fromCache? }` or `{ ok:
@@ -471,7 +479,8 @@ To add one: write `handleX`, add `X: handleX` to `ROUTES`. Nothing else.
 
 ### Service worker or popup -> content script: `chrome.tabs.sendMessage({ method })`
 
-`translate` · `phimTat` (keyboard shortcut relay) · `forgetVideoAudio` · `getStatus`
+`translate` · `phimTat` (keyboard shortcut relay, `onlyOff: true` makes the popup subtitle stop
+command idempotent even if the page has already stopped) · `forgetVideoAudio` · `getStatus`
 
 Handled by the listener near the end of `content.js`. (`popup.js` used to send a `setOptions` that
 nothing handled; removed in 1.4.4, `ui.test.js` guards it.) `translate` answers `{ status }`, and
@@ -627,12 +636,35 @@ An explicit retranslation carries a `restartedAt` generation through checkpoints
 Keep the previous complete translation if a restart yields nothing. Once a matching restart
 has usable translations, resume its missing units without filling them from the old run.
 Older generations cannot merge into that checkpoint or remove it on late completion.
+Whole-video saves record `startedAt` before fetching the source. Compare the original
+`restartedAt` on a resumed run, then the run start, falling back to the write time for old copies.
+Each writer checks the prior generation under its same-origin Web Lock. Matching source,
+glossary and cue grouping are required before rejecting a late save. YouTube also compares the
+selected and actual track. It snapshots before waiting for the lock so navigation cannot replace
+the captions. Refinements send the revision of the original speech request with
+`translateUnitStore`, including when local sound captions were removed from its payload.
 Bounds: 20 records, 16 MiB estimated total, 2 MiB per record, 30 days. Translation-cache clear
 includes checkpoints. Completion removes the checkpoint after the complete cache succeeds.
 Aligned Gemini answers with empty items retain their valid translations. After the existing model
 chain is exhausted, only missing positions use Google; `fallbackIndexes` marks those positions.
 Wrong-length/malformed answers never use positional salvage. Cross-item text repairs conservatively
 keep mixed windows pending. This is translation progress, not a saved playback timestamp.
+
+### One-time repair of legacy translations
+
+Only unstamped legacy results pass through `checkedLegacyRows`. A short answer alone does
+not invalidate a translation. Look for an unfinished lead-in or missing clause in a complete
+multi-clause source. For a sequence that fits neighbouring rows better, require independent
+evidence of a shifted number before retrying its split and merge. Keep the original group
+boundaries and all unaffected rows. A resumed restart must use the validated checkpoint,
+never merge the original rejected rows back into it. Successfully saved aligned copies bypass
+these checks on subsequent visits. Missing translations can still incur normal provider usage.
+
+Offline checks across 145 saved inputs (15,212 groups) identified nine truncated answers
+and a six-row alignment error in six videos. Ten of these rows had individual length warnings,
+five more belonged to the same shifted sequence. Inspection found no false positives among
+the fifteen. The other 139 copies stayed intact. Rechecking all 145 with the aligned flag
+invalidated zero rows. This test uses in-memory copies and does not change the review archive.
 
 ## Translation conservation checks
 

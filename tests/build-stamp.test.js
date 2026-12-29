@@ -184,6 +184,39 @@ test("an open page discovers disk updates, shows one Reload button and stops on 
     assert.equal(events.focus, undefined);
 });
 
+test("a missing optional stamp preserves manifest updates and a failed reload offers recovery", async () => {
+    const doc = fakeDoc("v3.1.0"), original = doc.querySelector;
+    doc.querySelector = sel => sel === ".cst-stale-warning" ? doc.prepended[0] : original(sel);
+    doc.createElement = () => ({
+        style: {}, setAttribute() {}, remove() { doc.prepended.shift(); },
+        append(...nodes) { this.children = nodes; this.firstElementChild = nodes[0]; },
+        addEventListener(name, fn) { this[name] = fn; }
+    });
+    const chrome = chromeWith(null, "3.1.0");
+    Object.assign(chrome.runtime, { id: "test", getURL: name => name, reload() { throw new Error("failed"); } });
+    let refresh, version = "3.1.1";
+    const sandbox = {
+        fetch: async url => {
+            if (url !== "manifest.json" || !version) throw new Error("file missing");
+            return { ok: true, json: async () => ({ version }) };
+        },
+        setInterval(fn) { refresh = fn; }, addEventListener() {}
+    };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "version-check.js"), "utf8"), sandbox);
+    sandbox.CST_VERSION_CHECK.watch(doc, chrome, ".header-badge", ".content-area");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(doc.badge.textContent, "v3.1.1");
+    const [, button, hint] = doc.prepended[0].children;
+    await button.click();
+    assert.ok(hint.textContent.includes("chrome://extensions"));
+    version = "";
+    await refresh();
+    assert.equal(doc.prepended.length, 1);
+    version = "3.1.0";
+    await refresh();
+    assert.equal(doc.prepended.length, 0);
+});
+
 test("matching commits cannot hide a newer disk version after a worker restart", async () => {
     const doc = fakeDoc("Phiên bản v3.1.1");
     const result = await VC.checkBuild(doc, chromeWith({ commit: disk.commit }, "3.1.0"), ".header-badge", ".content-area", { ...disk, version: "3.1.1" });

@@ -1,10 +1,10 @@
 {
   "name": "charlie-vietsub",
-  "version": "3.3.3",
+  "version": "3.3.4",
   "private": true,
   "description": "Tiện ích Chrome dịch phụ đề YouTube/Coursera sang tiếng Việt (không cần cài gói nào để chạy test)",
   "scripts": {
-    "test": "node --test tests/*.test.js",
+    "test": "node --test --test-concurrency=2 tests/*.test.js",
     "coverage": "node --require ./tests/vm-coverage-preload.js --test --experimental-test-coverage --test-coverage-exclude=tests/** --test-coverage-exclude=glossary-data.js tests/*.test.js",
     "compare": "node tests/compare.js --verbose",
     "review": "node tools/review.js",

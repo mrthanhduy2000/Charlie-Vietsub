@@ -936,13 +936,64 @@
         });
     }
 
+    // Some earlier translations ended exactly at the first clause. A short line
+    // alone is normal. Require an unfinished answer to a complete multi-clause
+    // sentence plus positive evidence of a missing quote, lead-in or final clause.
+    function truncatedClause(src, vi) {
+        const s = dropLabels(String(src || "")).trim();
+        const v = dropLabels(String(vi || "")).replace(/¦/g, " ").trim();
+        if (s.length < 60 || v.length >= s.length * 0.55 || !/[\p{L}\p{N}]$/u.test(v) ||
+            !/[.!?]["”']?$/.test(s) || !/,\s+/.test(s) || /[[♪♫]/.test(s) ||
+            (s.match(/[A-Za-z]+/g) || []).length < 12) return false;
+        if (/,\s+["“].+[.!?]["”]$/.test(s) && !/["“].+["”]/.test(v)) return true;
+        if (/(?:^|\s)(?:rằng|chẳng hạn như|ví dụ như|kiểu như)$/iu.test(v)) return true;
+        if (/^(?:trước khi|sau khi|trong trường hợp|để|cụ thể là để)\s/iu.test(v) &&
+            !/[.!?;:]/.test(v) && /,\s+.*\b(?:I|you|we|they|your|it|he|she)\b/i.test(s)) return true;
+        return /,\s+and then\s+.{24,}[.!?]$/i.test(s) && !/(?:^|\s)(?:rồi|sau đó|tiếp theo|và)\s/iu.test(v);
+    }
+
+    // A length run on its own only merits a live quality warning. Before retrying
+    // a saved run, require a number that moved in the same direction between rows.
+    function legacyShiftedRows(src, vi) {
+        const hits = misalignedItems(src, vi);
+        const retry = new Set();
+        const numbers = t => String(t || "").match(/\d+/g) || [];
+        for (let k = 0; k < hits.length;) {
+            const first = hits[k++];
+            while (k < hits.length && hits[k] === hits[k - 1] + 1) k++;
+            const last = hits[k - 1];
+            for (const d of [-1, 1]) {
+                let moved = false;
+                for (let i = first; i <= last; i++) {
+                    const j = i - d;
+                    if (j < 0 || j >= src.length || !vi[j]) continue;
+                    if (lenMiss(plainLen(vi[i]), plainLen(src[i])) - lenMiss(plainLen(vi[i]), plainLen(src[j])) <= SLIDE_MARGIN) continue;
+                    if (numbers(src[j]).some(n => n !== "00" && !numbers(src[i]).includes(n) &&
+                        !numbers(vi[j]).includes(n) && numbers(vi[i]).includes(n))) { moved = true; break; }
+                }
+                if (!moved) continue;
+                // The split starts one item before the shifted answers. Include
+                // the merge and its continuation if the next sources share a phrase.
+                const edge = d > 0 ? last : first;
+                const start = d > 0 ? first - 1 : last + 1;
+                for (let i = start; i !== edge + 2 * d; i += d) if (vi[i]) retry.add(i);
+                const next = edge + d, tail = edge + 2 * d;
+                if (vi[next] && vi[tail]) {
+                    const words = wordSpans(src[next]), [a, b] = wordSpans(src[tail]);
+                    if (a && b && words.some((w, i) => w.w === a.w && words[i + 1]?.w === b.w)) retry.add(tail);
+                }
+            }
+        }
+        return [...retry].sort((a, b) => a - b);
+    }
+
     // Older records may contain a rejected draft or a local sound caption in a speech slot.
     // Do not re-bill ambiguous short ASR fragments or a source that already contains a note.
     function legacyConflict(src, vi) {
         if (soundNoteLine(vi)?.vi && !String(src).match(NOTE_RE) && /\p{L}+\s+\p{L}+/u.test(src)) return true;
-        return assessPreservation(src, vi).issues.some(issue => issue.critical);
+        return truncatedClause(src, vi) || assessPreservation(src, vi).issues.some(issue => issue.critical);
     }
-    const api = { assess, assessWindow, assessPreservation, legacyConflict, factualAnchors, CALQUES, englishLeftovers, vre, trimContextLeak, fixRepeatedHeads, soundNoteLine, fixSoundNotes, misalignedItems, pickRefined, realignSentences };
+    const api = { assess, assessWindow, assessPreservation, legacyConflict, legacyShiftedRows, factualAnchors, CALQUES, englishLeftovers, vre, trimContextLeak, fixRepeatedHeads, soundNoteLine, fixSoundNotes, misalignedItems, pickRefined, realignSentences };
     if (typeof module === "object" && module.exports) module.exports = api;
     if (root) root.CST_QUALITY = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

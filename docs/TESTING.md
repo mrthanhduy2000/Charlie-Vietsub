@@ -2,11 +2,15 @@
 
 No test framework, no dependencies: plain `node --test`. Everything in `npm test` is **fully
 offline** - Gemini and Google are faked, timers are virtualised, no TTS server needed.
+The default suite limits parallel test files to two to reduce timing noise on busy hosts.
+The speed assertions and their original budgets still apply.
 
 ```bash
 npm test          # The acceptance criterion is zero failures.
 node tools/regress.js                  # ignored review archive and synthetic playback scenarios
 node tools/regress.js --with-chrome    # also read enabled Chrome profile video records in memory
+node tools/regress.js --both --progress  # both baselines, reusing archive-only simulations in this run
+# Add --save --review to inspect changes, then type save to accept both local baselines.
 ```
 
 `.github/workflows/test.yml` checks Node 22 on every push to main and every pull request.
@@ -37,9 +41,9 @@ cannot replace a full baseline. Never commit either baseline or any Chrome recor
 
 | File | ~Tests | Covers |
 |---|---|---|
-| `worker-limits.test.js` | 5 | Budget reservations, legacy data validation and large audio deletions. |
+| `worker-limits.test.js` | 12 | Budget reservations, legacy data validation and large audio deletions. |
 | `bridge-audio.test.js` | 7 | Original and auto-dubbed audio metadata in the YouTube bridge. |
-| `cache-idb.test.js` | 4 | IndexedDB transactions, LRU metadata and reopen after version change. |
+| `cache-idb.test.js` | 5 | IndexedDB transactions, LRU metadata and reopen after version change. |
 | `changes.test.js` | 5 | Pending change notes and release entry generation. |
 | `coursera-overlay.test.js` | 8 | Overlay rendering, native captions and shortcut handling. |
 | `cue-fade.test.js` | 6 | Caption persistence and timed transitions. |
@@ -48,18 +52,18 @@ cannot replace a full baseline. Never commit either baseline or any Chrome recor
 | `git-autoupdate.test.js` | 7 | Local update lifecycle and Git metadata. |
 | `glossary-cache.test.js` | 11 | User choices, legacy keys, warm-up and placeholder restoration. |
 | `mymemory-quota.test.js` | 4 | Quota notices, provider labeling, language selection and echoes. |
-| `onboarding.test.js` | 12 | Welcome flow and failed settings writes. |
-| `options-readiness.test.js` | 10 | Model and voice status, backup failures, budgets and keyboard access. |
+| `onboarding.test.js` | 13 | Welcome flow and failed settings writes. |
+| `options-readiness.test.js` | 14 | Model and voice status, backup failures, budgets and keyboard access. |
 | `options-redesign.test.js` | 4 | Settings navigation and visual structure. |
 | `platform-paths.test.js` | 4 | Chrome storage and runtime paths across operating systems. |
-| `popup-actions.test.js` | 11 | Start, retry and error handling in the popup. |
+| `popup-actions.test.js` | 15 | Start, retry and error handling in the popup. |
 | `popup-readiness.test.js` | 4 | Popup service and configuration status. |
 | `screen-reader.test.js` | 4 | Screen caption reader behavior and pending requests. |
 | `security.test.js` | 5 | Service worker routing, CSP and extension trust boundaries. |
 | `site-adapters.test.js` | 23 | HLS timeline resets, independent language fetches and stale track handling. |
 | `source-track-not-vietnamese.test.js` | 7 | Foreign source selection and native Vietnamese alternatives. |
 | `store-package.test.js` | 2 | Extension packaging and store distribution checks. |
-| `subtitle-lifecycle.test.js` | 23 | Replay safety, cancellation, selective repair, explicit retranslation, glossary pairs and speech cursor recovery. |
+| `subtitle-lifecycle.test.js` | 26 | Replay safety, cancellation, selective repair, explicit retranslation, glossary pairs and speech cursor recovery. |
 | `sw-lifecycle.test.js` | 4 | Service worker lifecycle and recovery. |
 | `theme-colors.test.js` | 4 | Theme consistency and colors. |
 | `ui-tokens.test.js` | 4 | Design tokens in extension surfaces. |
@@ -69,22 +73,22 @@ cannot replace a full baseline. Never commit either baseline or any Chrome recor
 | `vre-boundary.test.js` | 2 | Vietnamese word boundaries in quality patterns. |
 | `youtube-captions.test.js` | 13 | Caption formats, timing, grouping and playback. |
 | `source-reliability.test.js` | 25 | Structural evidence, metadata uncertainty, harmless segmentation/music, comparable-track limits, bounded selection/stale guards, generic track ranking and actual-versus-first-choice cache provenance. |
-| `preservation.test.js` | 14 | Numeric/unit/date/code conservation, narrow polarity/comparison contradictions, format/idiom abstention, candidate veto/atomic alignment, uncertainty and real refine prompt. |
+| `preservation.test.js` | 15 | Numeric/unit/date/code conservation, narrow polarity/comparison contradictions, format/idiom abstention, candidate veto/atomic alignment, uncertainty and real refine prompt. |
 | `paragraph-pace.test.js` | 20 | Multi-sentence horizon, hard caps/FIFO, natural speed, phrase steps, pending translation/silence boundaries, per-voice robust duration learning and uncertainty. |
 | `dub-session.test.js` | 22 | Session transitions, playback versus synthesis leases, stale cache/render/live callbacks, replacement failures, EOF pending translations, invalid timings and every browser loader. |
-| `dub-full-speech.test.js` | 19 | FIFO beyond lag limits, late first takes, missing translations, planning/eviction/jobs, long source silences, manual seek/pause, natural EOF drain, speed changes, ads and live fallback. |
+| `dub-full-speech.test.js` | 20 | FIFO beyond lag limits, late first takes, missing translations, planning/eviction/jobs, long source silences, manual seek/pause, natural EOF drain, speed changes, ads and live fallback. |
 | `dub-onset.test.js` | 9 | Initial/seek predecode, paused startup without a hold, redundant-zero-seek avoidance and playback-onset accounting across resume. |
 | `translation-progress.test.js` | 11 | Empty-answer salvage, selective fallback, partial checkpoint resume, source/track identity, completion cleanup, bounds and concurrent worker writes. |
 | `storage-consistency.test.js` | 13 | Settings delta saves, concurrent style patches, failed/queued saves, restore freeze, exact cache accounting, concurrent mutations, timeout completion and stale-version replacement. |
 | `vieneu-timing.test.js` | 2 | Worker queue/generation/processing timing with serial jobs; cache hits excluded; metadata reaches the local provider scheduler. |
-| `build-stamp.test.js` | 9 | Real Git lifecycle hooks: commit, amend, checkout, fast-forward merge, stamp repair before push, unreleased-main and missing-note runtime rejection, foreign hook preservation; live page polling/focus cleanup, Reload dispatch, commit and version comparison. |
+| `build-stamp.test.js` | 10 | Real Git lifecycle hooks: commit, amend, checkout, fast-forward merge, stamp repair before push, unreleased-main and missing-note runtime rejection, foreign hook preservation; live page polling/focus cleanup, Reload dispatch, commit and version comparison. |
 | `publish-paths.test.js` | 2 | The publish guard reads committed bytes after a rebuild through directory aliases, spaces, Unicode and Windows 8.3 short paths. The 8.3 case skips outside Windows or when short names are disabled. |
 | `segmenter.test.js` | 44 | Vietnamese segmentation and line breaking against `fixtures.js`, compared against the frozen `legacy/old-splitter.js` baseline |
 | `context.test.js` | 20 | `context-engine.js` domain detection, sense and phrase hints, `ContextSession`, plus `vi-quality.js` |
 | `local-context.test.js` | 20 | Local topic shifts, scoped source/output evidence, uncertainty, name/pronoun continuity, deferred glossary rules and cache separation |
 | `integration.test.js` | 25 | Runs the **real** `content.js` and `background.js` in a `vm` with a fake `chrome`, fake DOM and fake Gemini |
 | `dub.test.js` | 121 | Dub script, prosody, duration fitting, real WAV fixtures, sync under pause / seek / rate change |
-| `cost.test.js` | 62 | The full LOCAL -> CACHE -> cheap -> strong -> TTS chain, plus `cst-cache`, `cost-policy`, `dub-planner`, `dub-engine` |
+| `cost.test.js` | 63 | The full LOCAL -> CACHE -> cheap -> strong -> TTS chain, plus `cst-cache`, `cost-policy`, `dub-planner`, `dub-engine` |
 | `hardening.test.js` | 116 | Per-API-key model access, options opening, language auto-detect, no-clipping dubbing, budget caps, the version-scheme rule |
 | `bridge.test.js` | 10 | `yt-bridge.js` recovering empty captions that are missing the `pot` token, and restoring the viewer's original caption track |
 | `reload-fight.test.js` | 3 | Old and new content scripts coexisting after a reload must not loop forever recreating buttons. **The second case needs `OLD_YT=<path>` and skips without it** |
@@ -93,7 +97,7 @@ cannot replace a full baseline. Never commit either baseline or any Chrome recor
 | `hardware.test.js` | 9 | `dub-hardware.js` (tier, rtf class, sustainable rate, advice text, chip detection), the sim premise (rtf 1.3: rate 1 drops >= 5, rate 0.75 drops <= 2), manifest and Settings load it, the Mac installer reads `hw.optional.arm64` |
 | `share.test.js` | 35 | The public share build (`tools/publish-share.js`): every file the manifest and pages load, private parts left out, Windows helpers ASCII only, both installers on one VieNeu commit, and the pinned model (`tools/share/vieneu-model.json`) complete, hashed and on that same commit, with unique flat release asset names; NOTICE + license shipped; both installers install the model after `uv sync` and before the server, every start script offline only behind the marker, `DPD_REF` honoured (the macOS updater plist carries it only then). Runs `tools/vieneu-pin.py --install` for real on a tiny fake pin from a `file://` mirror (layout, the marker's file list, idempotent, wrong bytes refused, lying marker removed, lock). Runs the start scripts for real: the plist line written by `vieneu-autostart.command --write-only` (fake `HOME`, `launchctl` stubbed) under `/bin/sh`, the installer's `cst-start.command` under sh and zsh, the Windows runner's check, each over a whole copy, a file cut short or deleted, a moved `refs/main`, a marker without a list, no marker (macOS only). Through `tests/pin-cases.py` (network scripted, sleeps recorded): retries counted on silence not cuts, the 2 h cap, a corrupt resumed prefix refetched from zero, a 200 ignoring `Range` never truncating, a full-size bad `.part` never landing, HTTP statuses, `Retry-After` capped, `/resolve/<revision>/`, the pin id with the VieNeu commit, the lock race, `--fetch` at the pinned revision (stub `huggingface_hub`); the updater repairing a damaged copy or withdrawing its marker, rewriting only our own old plist once, dropping the old `~/.cache` copy only on our installs once offline. The CI patterns checked against the real summary line; the push guard (temp git repos, the CLI refused with exit 1); `--release-model` with `gh` stubbed (GitHub digests, staging cleaned on failure). The Python ones skip without `python3` |
 | `screen-text.test.js` | 8 | On-screen subtitles (2.6.4): the letter-edge mask (text on a dark box yes, a lit wall or a dark frame no), the settle / same / clear decision per sample, `onlyDubTranscripts` on the qSlxe4hA66g track shape, the wiring (manifest order, check before the saved copy, teardown), and `readScreenText` sending the image inline on the cheapest model the key can call |
-| `settings.test.js` | 8 | Backup build/parse (key optional, caches excluded, foreign files refused), the Settings wiring, `dubMaxRate` capping every rate, `skipSameLang` on all three sites |
+| `settings.test.js` | 9 | Backup build/parse (key optional, caches excluded, foreign files refused), the Settings wiring, `dubMaxRate` capping every rate, `skipSameLang` on all three sites |
 | `voice-pauses.test.js` | 17 | `shapePauses` (unpunctuated stops closed, punctuation kept, a long unpunctuated run keeps its clause-opening stops and closes the one inside a phrase, tight cap), `joinGroups` segmenting, 48 kHz wiring, pause roles at punctuation |
 | `spoken-lang.test.js` | 13 | `spokenLanguage` (audio > ASR > title, AI dubs, Vietsub titles), `ytChonTrack` with AI-dub ASR tracks, the gate before the cache |
 | `quality.test.js` | 6 | Size scale (100% = old 70%), `lingerCues`, `denoise` (hiss down, voice kept, clean take skipped), FFT round trip, wiring |
@@ -105,10 +109,10 @@ cannot replace a full baseline. Never commit either baseline or any Chrome recor
 | `speech.test.js` | 24 | 1.7.8 English in speech (`dub-speech.js`): what VieNeu is sent for unknown codes, word acronyms, camelCase and Vietnamese-syllable names, model numbers; what stays untouched (VieNeu's own tables, Vietnamese codes, A4, U23, shouting, "Con AI", a lone "Tom"); evidence from the English source; unchanged text = same string; 8-tag cap; consistency; the user's adversarial list; the version reading of `adaptForSpeech`; spans as prosody units; the backlog-16 pause rules; engine `speakScript` + the `speak` field; no network; speed; custom entries; the unseen split's fingerprint; three subtitle lines read as one take |
 | `ui.test.js` | 47 | Shortcuts (Alt+S / Alt+D / Alt+Shift+V), no blocking `alert`/`confirm` on the user's page, focus rings and reduced-motion, `role=status` toasts, the YouTube quick menu built on a mini-DOM, light/dark theme wiring, the VieNeu autostart script, auto-switch back to VieNeu when the server appears, and the release-history data |
 | `voice-refresh.test.js` | 2 | The voice picks up a refined translation of the same length without a forced refresh; the removed hand-correction feature (2.5.6) leaves no module, pencil, Settings card or `edits:*` record |
-| `regress.test.js` | 2 | Detect missing metrics and incomplete video coverage, deduplicate synthetic Chrome records. |
+| `regress.test.js` | 4 | Detect missing metrics and incomplete video coverage, deduplicate synthetic Chrome records. |
 | `review.test.js` | 3 | 2.4.7: the slid-run realignment run inside the real `content.js` (`translateWindow`: realigned before the quality check, no refine) and `youtube.js` (`ytGanBanDich` over a window seam, cues redrawn); the review tools' contracts (`REVIEW_MARK` pattern, `tools/regress.js` `compare`) |
 | `glossary-speech.test.js` | 6 | 2.6.0 glossary bridge into the voice, in its own process because it loads the glossary into `dub-speech.js`: kept names tagged English, Vietnamese names and `VI_CAPS` codes untouched, `&` -> and, initials, no stale `GLOSSARY_SAY` entry |
-| `glossary.test.js` | 25 | `glossary.js` data and the protect -> restore round trip in `content.js`: settled renderings, plurals, sentence-start capitals, user rules, groups added after a saved list |
+| `glossary.test.js` | 27 | `glossary.js` data and the protect -> restore round trip in `content.js`: settled renderings, plurals, sentence-start capitals, user rules, groups added after a saved list |
 
 ## The two harnesses that make offline testing possible
 

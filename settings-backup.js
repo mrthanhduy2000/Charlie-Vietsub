@@ -45,7 +45,10 @@
         if (!data || data.format !== FORMAT || typeof data.sync !== "object" || !data.sync || Array.isArray(data.sync)) {
             return { ok: false, error: "Đây không phải tệp sao lưu cài đặt của tiện ích này." };
         }
-        if (Number(data.version) > FORMAT_VERSION) {
+        if ("version" in data && (!Number.isSafeInteger(data.version) || data.version < 1)) {
+            return { ok: false, error: "Số phiên bản của tệp sao lưu không hợp lệ." };
+        }
+        if (data.version > FORMAT_VERSION) {
             return { ok: false, error: "Tệp sao lưu được tạo bởi phiên bản mới hơn. Hãy cập nhật tiện ích trước." };
         }
         const sync = {};
@@ -60,6 +63,25 @@
         }
         if ("budgetStrict" in sync && typeof sync.budgetStrict !== "boolean") {
             return { ok: false, error: "Tùy chọn giới hạn ngân sách trong tệp không hợp lệ." };
+        }
+        // Validate known settings without dropping fields from older exports.
+        const invalid = key => ({ ok: false, error: `Cài đặt “${key}” trong tệp không hợp lệ. Chưa nhập thay đổi nào.` });
+        for (const key of ["enabledGroups", "knownGroups"]) {
+            if (key in sync && (!Array.isArray(sync[key]) || sync[key].some(item => typeof item !== "string"))) return invalid(key);
+        }
+        for (const key of ["subStyle", "shortcuts"]) {
+            if (key in sync && (typeof sync[key] !== "object" || Array.isArray(sync[key]))) return invalid(key);
+        }
+        for (const key of ["dualMode", "originalFirst", "useAi", "autoTranslate", "dubEnabled", "perCueMode",
+            "skipSameLang", "glossaryEnabled", "dubPrepareWait", "dubSystemFallback", "dubSpeakerAi"]) {
+            if (key in sync && typeof sync[key] !== "boolean") return invalid(key);
+        }
+        for (const key of ["userKeep", "userNormalize", "geminiModel", "geminiStrongModel", "costMode", "dubVoiceName",
+            "dubProvider", "dubSpeakers", "dubGeminiVoice", "dubGeminiVoice2", "dubTtsModel", "dubLocalVoice", "dubLocalVoice2"]) {
+            if (key in sync && typeof sync[key] !== "string") return invalid(key);
+        }
+        for (const key of ["costUsdVnd", "costExtraPct", "dubDuck", "dubVolume", "dubMaxRate"]) {
+            if (key in sync && !Number.isFinite(sync[key])) return invalid(key);
         }
         return {
             ok: true, sync,

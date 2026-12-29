@@ -111,6 +111,22 @@
         hv.len = g.terms.length;
         report.added[key] = (report.added[key] || 0) + n;
     }
+    // Curated phrases precede the generated lists. Whole product names remain
+    // exact matches, e.g. Thorne Digestive Enzymes before the generic phrase.
+    add("medicine", null, `
+digestive enzyme|enzyme tiêu hóa
+digestive enzymes|enzyme tiêu hóa
+digestive tract|đường tiêu hóa
+digestive system|hệ tiêu hóa
+`);
+    add("food", "Ẩm thực và nấu ăn", `
+mac and cheese|nui phô mai
+macaroni and cheese|nui phô mai
+`);
+    add("drinks", "Cà phê, trà, rượu và đồ uống", `
+winter melon tea|trà bí đao
+winter melon juice|nước bí đao
+`);
     const api = { CST_GLOSSARY_EXTRA_ADD: add, CST_GLOSSARY_EXTRA_REPORT: report };
     if (blocks) api.CST_GLOSSARY_EXTRA_FLUSH = flush;
     if (root) Object.assign(root, api);

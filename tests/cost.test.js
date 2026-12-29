@@ -130,7 +130,7 @@ test("bản dịch lại (tốt hơn) được ghi đè vào cache và đánh d�
     let calls = 0;
     const E = bgEnv(async () => { calls++; return reply({ t: ["Nó là quan trọng."] }); }, { geminiApiKey: "k", costMigration113: true });
     const r1 = await E.send(REQ);
-    await E.send({ action: "translateUnitStore", cacheKey: r1.cacheKey, translations: ["Điều quan trọng."], tier: "strong" });
+    await E.send({ action: "translateUnitStore", cacheKey: r1.cacheKey, revision: r1.revision, translations: ["Điều quan trọng."], tier: "strong" });
     const r2 = await E.send(REQ);
     assert.equal(calls, 1);
     assert.deepEqual(r2.translations, ["Điều quan trọng."]);
@@ -1171,3 +1171,21 @@ for (const [status, expectedRefines] of [['unverified', 1], ['limited', 1], ['su
         if (status === 'suspect') assert.deepEqual(Array.from(refines[0].refine.sourceRisk), ['dense-timing']);
     });
 }
+
+test("per-video or global audio deletion retires matching in-flight writes only", async () => {
+    for (const all of [false, true]) {
+        let start, finish;
+        const started = new Promise(resolve => { start = resolve; });
+        const reply = new Promise(resolve => { finish = resolve; });
+        const E = bgEnv(async () => { start(); return reply; }, cfgK);
+        const audio = E.send(TTS_REQ);
+        await started;
+        const del = await E.send(all ? { action: "cacheClear", which: "audio" } :
+            { action: "audioCacheDelete", keys: ["k-a"] });
+        assert.equal(del.ok, true);
+        finish(ttsReply([1.1, 1.6]));
+        assert.equal((await audio).ok, true);
+        const result = await E.send({ action: "audioCacheGet", keys: ["k-a", "k-b"] });
+        assert.deepEqual(Object.keys(result.hits), all ? [] : ["k-b"]);
+    }
+});

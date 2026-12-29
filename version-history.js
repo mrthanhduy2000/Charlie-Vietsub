@@ -4,6 +4,15 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.3.4", luc: "29/12/2026", ten: "Giữ đúng bản dịch mới và giảm trễ khi lồng tiếng",
+            y: [
+                "Khi dịch lại hoặc xóa bộ nhớ đệm, kết quả cũ trả về muộn sẽ không ghi đè bản mới.",
+                "Khi câu tiếp theo đã sẵn sàng nhưng có nguy cơ trễ, phần lồng tiếng tính cả thời gian khởi động âm thanh vào khoảng nghỉ, vẫn đọc đủ lời.",
+                "Tiện ích báo rõ khi không thể lưu cài đặt hoặc xóa dữ liệu. Đặt lại thống kê vẫn giữ chi phí đã ghi nhận trong ngày để kiểm tra hạn mức.",
+                "Thông báo cập nhật phản ánh phiên bản đã tải và hướng dẫn tải lại đúng tiện ích trong Chrome."
+            ]
+        },
+        {
             v: "3.3.3", luc: "29/12/2026", ten: "Phụ đề, lồng tiếng và thuật ngữ theo bài học",
             y: [
                 "Sửa lỗi bản hiệu đính bị loại vẫn ghi đè bản dịch và ghi chú âm thanh thay mất câu thoại khi xem lại. Kiểm tra thêm đơn vị nghìn, triệu, tỷ, dấu âm và giới hạn so sánh.",

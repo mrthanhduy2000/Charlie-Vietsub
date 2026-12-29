@@ -137,3 +137,30 @@ test("createCaches picks the idb backend when indexedDB exists, memory otherwise
         assert.equal(await new C.TieredCache(c.backend, "audio").get("s"), "t");
     } finally { delete globalThis.indexedDB; }
 });
+
+test("late reads cannot undo a write, removal or clear, and unrelated reads survive", async () => {
+    for (const action of ["replace", "remove", "clear"]) {
+        const backend = C.memoryBackend(), cache = new C.TieredCache(backend, "tr");
+        await cache.set("key", "old");
+        await cache.set("other", "control");
+        cache.mem.clear();
+        let wake;
+        const gate = new Promise(resolve => { wake = resolve; });
+        const get = backend.get.bind(backend);
+        let remaining = 3;
+        backend.get = async (...args) => {
+            const row = get(...args);
+            if (remaining-- > 0) await gate;
+            return row;
+        };
+        const reads = [cache.get("key"), cache.get("key"), cache.get("other")];
+        if (action === "clear") await cache.clear();
+        else if (action === "remove") await cache.remove(["key"]);
+        else await cache.set("key", "new");
+        wake();
+        const expected = action === "replace" ? "new" : null;
+        assert.deepEqual(await Promise.all(reads), [expected, expected, action === "clear" ? null : "control"]);
+        assert.equal(await cache.get("key"), expected);
+        assert.equal(cache.readers.size, 0);
+    }
+});

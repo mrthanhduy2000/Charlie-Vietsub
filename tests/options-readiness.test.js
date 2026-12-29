@@ -136,7 +136,7 @@ function runOptionsPage(syncInit = {}, { failWrite = false, realGroups = false }
         URL: { createObjectURL: blob => { downloads.push(blob); return "blob:x"; }, revokeObjectURL() {} },
         performance: { now: () => 0 }, navigator: { platform: "MacIntel" }, localStorage: { getItem: () => null, setItem() {} },
         speechSynthesis: { getVoices: () => [], addEventListener() {}, cancel() {} },
-        document: doc, addEventListener() {},
+        document: doc, addEventListener() {}, confirm: () => true,
         CST_GLOSSARY_GROUPS: {
             ai: { label: "Trí tuệ nhân tạo", terms: ["LLM", "RAG", "agentic workflow"], vi: { llm: "mô hình ngôn ngữ lớn" } },
             med: { label: "Y khoa & sức khỏe", terms: ["retinol", "cortisol"], vi: {} },
@@ -169,12 +169,83 @@ function runOptionsPage(syncInit = {}, { failWrite = false, realGroups = false }
     vm.createContext(sb);
     for (const f of ["subtitle-style.js", "cost-policy.js", "shortcuts.js", "settings-backup.js", "options.js"]) vm.runInContext(R(f), sb);
     return {
-        byId, patches, syncStore, downloads, body: doc.body, navTabs, ready: () => readyCallbacks[0](),
+        byId, patches, syncStore, downloads, sandbox: sb, body: doc.body, navTabs, ready: () => readyCallbacks[0](),
         close: () => { closed = true; timers.forEach(id => clearTimeout(id)); timers.clear(); }
     };
 }
 
 const settled = () => new Promise(r => setTimeout(r, 20));
+
+test("the web preview starts Settings, dispatches only saved changes and rejects unsupported actions", async t => {
+    const page = runOptionsPage();
+    t.after(page.close);
+    const sb = page.sandbox;
+    let store = null;
+    sb.localStorage.getItem = () => store;
+    sb.localStorage.setItem = (key, value) => { store = value; };
+    sb.CustomEvent = class {};
+    sb.dispatchEvent = () => {};
+    require("node:vm").runInContext(R("chrome-shim.js"), sb);
+    await page.ready();
+    await settled();
+    const updates = [];
+    sb.chrome.storage.onChanged.addListener((changes, area) => updates.push([changes, area]));
+    await sb.chrome.storage.sync.set({ originalFirst: true });
+    await sb.chrome.storage.sync.set({ originalFirst: true });
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0][1], "sync");
+    assert.equal(updates[0][0].originalFirst.newValue, true);
+    sb.localStorage.setItem = () => { throw new Error("quota"); };
+    await assert.rejects(sb.chrome.storage.sync.set({ originalFirst: false }), /quota/);
+    assert.equal(updates.length, 1);
+    let result;
+    sb.chrome.runtime.sendMessage({ action: "testKey" }, response => { result = response; });
+    await settled();
+    assert.equal(result.ok, false);
+});
+
+test("a rejected shortcut edit keeps the previous shortcut and reports the failure", async t => {
+    const page = runOptionsPage({ shortcuts: { "bat-tat-phu-de": { code: "KeyS", alt: true } } });
+    t.after(page.close);
+    page.sandbox.chrome.storage.sync.set = async () => { throw new Error("quota"); };
+    await page.ready();
+    await settled();
+    const list = page.byId.get("shortcutList");
+    const initial = list.children[0].children[1].textContent;
+    assert.notEqual(initial, "Chưa đặt");
+    list.children[0].children[3].fire("click");
+    assert.match(page.byId.get("shortcutStatus").textContent, /Đang lưu/);
+    await settled();
+    assert.match(page.byId.get("shortcutStatus").textContent, /Chưa lưu/);
+    assert.equal(list.children.at(-3).children[1].textContent, initial);
+});
+
+test("VieNeu polling recovers when the worker misses a reply", async t => {
+    const page = runOptionsPage();
+    t.after(page.close);
+    const send = page.sandbox.chrome.runtime.sendMessage;
+    let requests = 0;
+    page.sandbox.chrome.runtime.sendMessage = (m, cb) => {
+        if (m.action !== "localTtsStatus") return send(m, cb);
+        cb(++requests === 1 ? null : { ok: true, running: true });
+    };
+    await page.ready();
+    await settled();
+    assert.ok(requests >= 2);
+    assert.equal(page.byId.get("readyVieneu").dataset.state, "ok");
+});
+
+test("cache deletion and counter reset failures never display success", async t => {
+    const page = runOptionsPage();
+    t.after(page.close);
+    await page.ready();
+    await settled();
+    for (const id of ["clearAllCache", "clearReviewedVideos", "costReset"]) {
+        page.byId.get(id).fire("click");
+        await settled();
+        assert.match(page.byId.get("saveStatus").textContent, /Chưa (xóa|đặt lại)/);
+    }
+});
 
 test("budget edits preserve caps during invalid input, enable strict limits and require a committed zero", async t => {
     const page = runOptionsPage({ budgetDailyUsd: 1, budgetVideoUsd: 0.5 });

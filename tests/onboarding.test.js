@@ -41,6 +41,18 @@ function run({ reply, stored = {}, writeError = false }) {
 }
 const tick = () => new Promise(r => setTimeout(r, 10));
 
+test("an older voice check cannot override a successful retry", async () => {
+    const pending = [];
+    const { els } = run({ reply: () => new Promise(resolve => pending.push(resolve)) });
+    els.btnVoice.listeners.click();
+    pending[1]({ running: true });
+    await tick();
+    pending[0]({ running: false });
+    await tick();
+    assert.equal(els.voiceHelp.hidden, true);
+    assert.ok(els.stepVoice.classList.contains("done"));
+});
+
 test("onboarding: page is wired to its script, theme, shim and the shared cost policy; no inline script", () => {
     const html = R("onboarding.html");
     for (const s of ["chrome-shim.js", "theme.js", "cost-policy.js", "onboarding.js"]) assert.ok(html.includes(`src="${s}"`), s);

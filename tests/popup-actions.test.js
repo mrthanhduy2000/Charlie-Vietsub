@@ -157,6 +157,38 @@ test("translate button: when the first message fails the scripts are injected an
     await tick(40);
 });
 
+test("the popup budget meter includes daily usage retained after a reset", async () => {
+    const P = popup();
+    P.sandbox.chrome.runtime.sendMessage = (m, cb) => cb(m.action === "costStats"
+        ? { ok: true, day: { trUsd: 0 }, budget: { spentDay: 3, dailyBudget: 4 } }
+        : { ok: false });
+    await P.run();
+    assert.match(P.el("costToday").innerHTML, /width:75%/);
+});
+
+test("a storage read failure leaves the popup usable without exposing unsaved defaults", async () => {
+    const P = popup();
+    P.sandbox.chrome.storage.sync.get = async () => { throw new Error("storage"); };
+    await P.run();
+    assert.match(P.el("status").textContent, /Chưa đọc được/);
+    for (const id of ["dualMode", "dubbingMode", "originalFirst"]) assert.equal(P.el(id).disabled, true);
+    assert.equal(typeof P.el("headerSettingsBtn").handlers.click, "function");
+});
+
+test("a rejected setting restores the saved value without bypassing the worker", async () => {
+    const P = popup({ sync: { dualMode: false } });
+    let directWrites = 0;
+    P.sandbox.chrome.storage.sync.set = async () => { directWrites++; };
+    await P.run();
+    P.el("dualMode").checked = true;
+    P.el("dualMode").handlers.change();
+    await tick(10);
+    assert.equal(P.el("dualMode").checked, false);
+    assert.equal(P.el("originalFirst").disabled, true);
+    assert.match(P.el("status").textContent, /Chưa lưu/);
+    assert.equal(directWrites, 0);
+});
+
 test("toggling dubbing refreshes VieNeu readiness immediately and sends settingsPatch", async () => {
     const patches = [];
     const P = popup({
@@ -191,6 +223,22 @@ test("toggling dubbing refreshes VieNeu readiness immediately and sends settings
     P.el("dualMode").checked = true;
     P.el("dualMode").handlers.change();
     assert.deepEqual(JSON.parse(JSON.stringify(patches.at(-1))), { dualMode: true, subStyle: { mode: "dual" } });
+});
+
+test("a double click on Stop sends a single off-only command", async () => {
+    const commands = [];
+    const P = popup({ tabMessage: async (id, m) => {
+        if (m.method === "getStatus") return { active: !commands.length, busy: false };
+        if (m.method === "phimTat") commands.push(m);
+        return { ok: true, on: false };
+    } });
+    await P.run();
+    const button = P.el("stopBtn");
+    await Promise.all([button.handlers.click(), button.handlers.click()]);
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0].onlyOff, true);
+    assert.equal(button.disabled, false);
+    assert.equal(button.hidden, true);
 });
 
 test("starting translation from an idle popup begins live progress polling, and stopping hides the now card", async () => {

@@ -34,7 +34,7 @@
         paragraphGap: 2,
         paragraphBeam: 8,
         onsetAllowance: 0.15,     // media seconds reserved for the following take to start
-        decodeRestCredit: 0.04,  // part of a due take's natural rest is already spent starting its warm decoder
+        decodeRestCredit: 0.04,  // part of a due take's natural rest is already spent starting its prepared decoder
         shortTransition: 0.4,     // carry the previous take's pace over a short audible rest
         transitionRateRatio: 1.14,
         medTransitionRatio: 1.145,
@@ -116,8 +116,8 @@
         paceComp: 0.05,
         paceCompMinSyl: 8,
         sentenceGap: 0.18,        // câu trước kết thúc bằng dấu chấm: nghỉ tối thiểu trước câu sau (như người thật)
-        // ... but when the next line was already more than lagBoostAt late as the last one ended, the
-        // rest is at most this: a breath, not a full stop's pause on top of a voice that is behind
+        // Use a breath for a long backlog or when the planned rest plus decoder startup
+        // would already make a prepared take late.
         lagRest: 0.12,
         joinGap: 0,               // câu trước còn nối tiếp (chưa hết ý): nói liền, không nghỉ
         // ... unless that part ended on a comma, semicolon or colon (1.7.2): a long sentence is cut
@@ -1940,9 +1940,14 @@
             let restAfter = this.lastSpeechGap != null ? this.lastSpeechGap : (this.lastSpeechJoined ? SYNC.joinGap : SYNC.sentenceGap);
             if (this.lastSpeechEnd != null && restAfter > 0) {
                 const q = this.plans[this.planAt(this.lastSpokenStart + 1e-6) + 1];
-                if (q && this.lastSpeechEnd - q.start > SYNC.lagBoostAt) {
+                const prepared = q && this.keepsSpeech() && this.rendered.get(q.id)?.el;
+                const backlog = q ? this.lastSpeechEnd - q.start : 0;
+                // The listener hears both the scheduled rest and decoder startup. Avoid paying
+                // for a full rest first when an already prepared successor would start late.
+                if (backlog > SYNC.lagBoostAt ||
+                    (prepared && backlog + restAfter + SYNC.onsetAllowance > SYNC.lateStart)) {
                     restAfter = Math.min(restAfter, SYNC.lagRest);
-                    if (this.keepsSpeech() && this.rendered.get(q.id)?.el) {
+                    if (prepared) {
                         restAfter = Math.max(0, restAfter - SYNC.decodeRestCredit);
                     }
                 }

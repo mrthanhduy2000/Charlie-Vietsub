@@ -1,6 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Q = require('../vi-quality');
+test('legacy repair distinguishes truncated lead-ins from naturally concise answers and ASR fragments', () => {
+    const src = 'When you first open the application, you should sign in and check the list of courses.';
+    assert.equal(Q.legacyConflict(src, 'Trước khi bạn mở ứng dụng'), true);
+    assert.equal(Q.legacyConflict(src, 'Mở ứng dụng, đăng nhập và xem khóa học.'), false);
+    assert.equal(Q.legacyConflict(src, 'Mở ứng dụng, đăng nhập và xem khóa học'), false);
+    assert.equal(Q.legacyConflict(src.slice(0, -1), 'Trước khi bạn mở ứng dụng'), false);
+    assert.equal(Q.legacyConflict('[Music] ' + src, 'Trước khi bạn mở ứng dụng'), false);
+    assert.equal(Q.legacyConflict('The speaker looked at the audience and asked, "What do you want to learn?"', 'Diễn giả hỏi'), true);
+    assert.equal(Q.legacyConflict('Thank you very much, from the very bottom of my heart, for all the encouragement.', 'Cảm ơn bạn rất nhiều'), false);
+});
 test('multipliers and comparison direction survive normalization', () => {
     for (const n of [2, 10, 100]) for (const [i, unit] of ['thousand', 'million', 'billion'].entries()) {
         for (const [j, vi] of ['nghìn', 'triệu', 'tỷ'].entries()) {

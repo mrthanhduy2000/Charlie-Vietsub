@@ -26,12 +26,19 @@
         }
     }
 
+    const storageListeners = new Set();
     function saveStorage(data) {
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-            window.dispatchEvent(new CustomEvent("cst_storage_updated", { detail: data }));
-        } catch (e) {
-            console.warn("[Shim] Failed to write localStorage:", e);
+        const previous = loadStorage();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        window.dispatchEvent(new CustomEvent("cst_storage_updated", { detail: data }));
+        const changes = {};
+        for (const key of new Set([...Object.keys(previous), ...Object.keys(data)])) {
+            if (JSON.stringify(previous[key]) !== JSON.stringify(data[key])) {
+                changes[key] = { oldValue: previous[key], newValue: data[key] };
+            }
+        }
+        if (Object.keys(changes).length) for (const fn of storageListeners) {
+            try { fn(changes, "sync"); } catch (e) { console.warn("[Shim] Storage listener failed:", e); }
         }
     }
 
@@ -51,14 +58,14 @@
     // Ensure storage has defaults
     const current = loadStorage();
     let merged = { ...defaultData, ...current };
-    saveStorage(merged);
+    try { saveStorage(merged); } catch (e) { console.warn("[Shim] Failed to initialize localStorage:", e); }
 
     const listeners = [];
     let settingsWrites = Promise.resolve();
 
     const storageSync = {
-        get: function (keys) {
-            return new Promise((resolve) => {
+        get: function (keys, callback) {
+            const read = new Promise((resolve) => {
                 const store = loadStorage();
                 if (typeof keys === "string") {
                     resolve({ [keys]: store[keys] !== undefined ? store[keys] : defaultData[keys] });
@@ -78,6 +85,8 @@
                     resolve({ ...defaultData, ...store });
                 }
             });
+            if (callback) read.then(callback);
+            return read;
         },
         set: function (items) {
             return new Promise((resolve) => {
@@ -140,7 +149,7 @@
             });
 
             if (!handled && callback) {
-                setTimeout(() => callback({ ok: true }), 0);
+                setTimeout(() => callback({ ok: false, error: "Tính năng này chỉ có trong tiện ích Chrome." }), 0);
             }
             return true;
         },
@@ -177,6 +186,11 @@
     window.chrome.storage = window.chrome.storage || {};
     window.chrome.storage.sync = storageSync;
     window.chrome.storage.local = storageSync;
+    window.chrome.storage.onChanged = {
+        addListener: fn => storageListeners.add(fn),
+        removeListener: fn => storageListeners.delete(fn),
+        hasListener: fn => storageListeners.has(fn)
+    };
     window.chrome.runtime = runtime;
     window.chrome.tabs = tabs;
     window.chrome.scripting = scripting;

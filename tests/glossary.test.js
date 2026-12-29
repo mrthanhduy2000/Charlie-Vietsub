@@ -118,6 +118,27 @@ test("coursework and analytics renderings preserve longest matches, plural endin
     ]) assert.deepEqual([...sb.protectGlossary(phrase).terms], [expected], phrase);
 });
 
+test("food, drink and digestion phrases match as a whole without breaking branded products", async () => {
+    const sb = loadContent();
+    await sb.loadGlossary();
+    for (const [phrase, expected] of [
+        ["winter melon tea", "trà bí đao"], ["winter melon juice", "nước bí đao"],
+        ["mac and cheese", "nui phô mai"], ["macaroni and cheese", "nui phô mai"],
+        ["digestive enzyme", "enzyme tiêu hóa"], ["digestive enzymes", "enzyme tiêu hóa"],
+        ["digestive tract", "đường tiêu hóa"], ["digestive system", "hệ tiêu hóa"],
+        ["Thorne Digestive Enzymes", "Thorne Digestive Enzymes"]
+    ]) assert.deepEqual([...sb.protectGlossary(phrase).terms], [expected], phrase);
+    assert.ok(!sb.protectGlossary("winter melon and tea").terms.includes("trà bí đao"));
+    assert.ok(!sb.protectGlossary("a Mac and a cheese sandwich").terms.includes("nui phô mai"));
+});
+
+test("custom preferences win over curated food and nutrition terms", async () => {
+    const sb = loadContent({ userKeep: "winter melon tea\ndigestive enzymes", userNormalize: "digestive enzyme => men tiêu hóa\ndigestive system => bộ máy tiêu hóa" });
+    await sb.loadGlossary();
+    assert.deepEqual([...sb.protectGlossary("winter melon tea and digestive enzymes").terms], ["winter melon tea", "digestive enzymes"]);
+    assert.deepEqual([...sb.protectGlossary("digestive enzyme and digestive systems").terms], ["men tiêu hóa", "bộ máy tiêu hóa"]);
+});
+
 test("possessive and digit spellings still reach their rendering", async () => {
     const sb = loadContent();
     await sb.loadGlossary();

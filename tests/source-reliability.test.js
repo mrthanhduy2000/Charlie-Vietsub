@@ -116,7 +116,7 @@ test('cache records keep first-choice identity separate from actual source prove
     for (const known of [true, false]) {
         let saved;
         const yt = { srcTrack: 'ko|asr|2', trackInfo: { languageCode: 'en', kind: '', provenanceKnown: known }, groups: [], cues: cues(1), viCues: [{ start: 0, end: 2, lines: ['Dòng dịch'] }] };
-        const write = new Function('state', 'yt', 'chrome', 'YT_CACHE_PREFIX', 'removeVideoProgress', 'VIDEO_PROGRESS_PREFIX', 'ytStoredVideos', code + ';return ytGhiCache;')({ glossaryFp: 'active' }, yt, { storage: { local: { set: async data => { saved = data; } } } }, 'cache_', () => {}, 'progress_', new Set(['id']));
+        const write = new Function('state', 'yt', 'chrome', 'YT_CACHE_PREFIX', 'removeVideoProgress', 'VIDEO_PROGRESS_PREFIX', 'ytStoredVideos', code + ';return ytGhiCache;')({ glossaryFp: 'active' }, yt, { storage: { local: { get: async () => ({}), set: async data => { saved = data; } } } }, 'cache_', () => {}, 'progress_', new Set(['id']));
         await write('id');
         assert.equal(saved.cache_id.src, 'ko|asr|2');
         assert.equal(saved.cache_id.glossaryFp, 'active');

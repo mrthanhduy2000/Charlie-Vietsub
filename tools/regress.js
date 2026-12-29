@@ -11,6 +11,7 @@
 //   node tools/regress.js --save          write the current numbers as the new baseline
 //   node tools/regress.js --videos-only   skip the scenarios (faster)
 //   node tools/regress.js --with-chrome   include local Chrome video records in memory (separate baseline)
+//   node tools/regress.js --both --progress   check both sets, sharing unchanged inputs and scenarios
 //   OLD=<old dub-engine.js> ...           not used here: the baseline is the old side
 //
 // Save a new baseline only when every listed change is understood and wanted (or after a review adds
@@ -29,7 +30,7 @@ const FORMAT = 1;                   // bump when a metric changes meaning; an ol
 const HIGHER_BETTER = new Set(["spoken"]);
 // reported when they move, never a failure: a repair count or a size says nothing good or bad alone
 const NEUTRAL = new Set(["mended", "voiceSwitch", "voice2", "groups", "minutes", "viSylPerSec", "rateP50", "rateP90", "rateMax", "firstAudio", "generated", "serverRuns", "storeHits", "maxRendered", "maxHeld", "joined"]);
-const VIDEO_SIM = ["spoken", "dropped", "late", "wordsLost", "wordsTwice", "gapN", "gapSum", "cuts", "hardStarts", "elSeeks", "skippedS", "rateP50", "rateMax"];
+const VIDEO_SIM = ["spoken", "dropped", "late", "wordsLost", "wordsTwice", "gapN", "gapSum", "cuts", "hardStarts", "elSeeks", "skippedS", "overlapTicks", "duplicateGen", "rateP50", "rateMax"];
 const SCEN_COLS = ["spoken", "dropped", "late", "wordsLost", "wordsTwice", "gapN", "gapSum", "gapMax", "seekRecover", "seekRecoverMax", "overlapTicks", "reseeks", "elSeeks", "skippedS", "cuts", "hardStarts", "cutRunning", "duplicateGen", "unplayedGen", "maxEls", "maxUrls"];
 
 const round = x => (typeof x === "number" ? +x.toFixed(3) : x);
@@ -58,16 +59,26 @@ async function measure(opts = {}) {
     const files = BR.listVideos(folders.map(f => path.join(ARCHIVE, f)));
     const videos = {};
     const store = opts.withChrome ? require("./ext-storage").readStore(require("./platform-paths").extensionStore()) : null;
+    let count = 0;
     for (const { file, snapshot } of savedVideos(files, store)) {
         const { row } = BR.review(file, snapshot);
+        // Only measurements from identical archive paths within this invocation are shared.
+        // A Chrome snapshot with the same video ID always gets its own simulation.
+        const reused = !snapshot && opts.shared?.get(file);
+        if (reused) {
+            videos[row.video] = reused;
+            continue;
+        }
         const sim = await BR.simulate(file, { latency: "busy", snapshot });
-        if (!row.groups || !sim || ["spoken", "wordsLost", "wordsTwice", "late", "cuts", "dropped"].some(k => !Number.isFinite(sim[k]))) {
+        if (!row.groups || !sim || VIDEO_SIM.some(k => !k.startsWith("rate") && !Number.isFinite(sim[k]))) {
             throw Error("Incomplete video simulation for " + row.video);
         }
         videos[row.video] = { ...pick(row, ["minutes", "groups", ...BR.TEXT_COLS]), ...pick(sim, VIDEO_SIM) };
+        if (!snapshot) opts.shared?.set(file, videos[row.video]);
+        if (opts.progress) opts.progress(++count);
     }
-    const scenarios = {};
-    if (!opts.videosOnly) {
+    const scenarios = opts.scenarios || {};
+    if (!opts.videosOnly && !opts.scenarios) {
         const ENG = require(path.join(REPO, "dub-engine.js"));
         for (const latency of [0, "busy"]) {
             for (const [name, sc] of Object.entries(SIM.SCENARIOS)) {
@@ -116,16 +127,36 @@ function report(base, now, diff) {
     }
     const worse = diff.filter(d => d.worse);
     console.log(`\n${diff.length} numbers moved, ${worse.length} worse`);
-    for (const d of diff.slice(0, 200)) console.log(`  ${d.worse ? "WORSE" : "     "} ${d.where} ${d.metric}: ${d.before} -> ${d.now}`);
+    const visible = worse.concat(diff.filter(d => !d.worse).slice(0, Math.max(0, 200 - worse.length)));
+    for (const d of visible) console.log(`  ${d.worse ? "WORSE" : "     "} ${d.where} ${d.metric}: ${d.before} -> ${d.now}`);
     return worse.length;
 }
 
 async function main() {
     const save = process.argv.includes("--save");
-    const withChrome = process.argv.includes("--with-chrome"), videosOnly = process.argv.includes("--videos-only");
+    const both = process.argv.includes("--both");
+    const withChrome = both || process.argv.includes("--with-chrome"), videosOnly = process.argv.includes("--videos-only");
     const destination = withChrome ? FULL_BASELINE : BASELINE;
     if (save && videosOnly) throw Error("Refusing to discard scenario coverage in a partial baseline");
-    const now = await measure({ withChrome, videosOnly });
+    const progress = process.argv.includes("--progress") ? n => { if (n % 10 === 0) console.log(n + " videos measured"); } : null;
+    const shared = both ? new Map() : null;
+    const now = await measure({ withChrome, videosOnly, progress, shared });
+    const runs = [[destination, now]];
+    if (both) runs.push([BASELINE, await measure({ videosOnly, shared, scenarios: now.scenarios })]);
+    const checked = runs.map(([file, result]) => checkRun(file, result, save, videosOnly));
+    if (save && process.argv.includes("--review")) {
+        for (const [file, result] of runs) checkRun(file, result, false, videosOnly)();
+        const io = require("node:readline/promises").createInterface({ input: process.stdin, output: process.stdout });
+        try {
+            if (await io.question("Type save to accept these measurements: ") !== "save") return 1;
+        } finally { io.close(); }
+    }
+    let status = 0;
+    for (const finish of checked) status |= finish();
+    return status;
+}
+
+function checkRun(destination, now, save, videosOnly) {
     if (!Object.keys(now.videos).length) throw Error("No saved videos in this regression run");
     const base = fs.existsSync(destination) ? JSON.parse(fs.readFileSync(destination, "utf8")) : null;
     if (save) {
@@ -133,16 +164,20 @@ async function main() {
         if (base && compare(base, now).some(d => d.worse && (d.metric === "gone" || !Number.isFinite(d.now)))) {
             throw Error("Incomplete coverage. Keeping the previous baseline.");
         }
-        const temporary = destination + "." + process.pid + ".tmp";
-        fs.writeFileSync(temporary, JSON.stringify(now, null, 1));
-        fs.renameSync(temporary, destination);
-        console.log(`baseline saved: ${Object.keys(now.videos).length} videos, ${Object.keys(now.scenarios).length} scenarios, ${now.version}`);
-        return 0;
+        return () => {
+            const temporary = destination + "." + process.pid + ".tmp";
+            fs.writeFileSync(temporary, JSON.stringify(now, null, 1));
+            fs.renameSync(temporary, destination);
+            console.log(`baseline saved: ${Object.keys(now.videos).length} videos, ${Object.keys(now.scenarios).length} scenarios, ${now.version}`);
+            return 0;
+        };
     }
-    if (!base) { console.log("No baseline yet. Run with --save after validating the measurements."); return 1; }
-    if (base.format !== FORMAT) { console.log(`baseline format ${base.format}, this tool ${FORMAT}: save a new one from the commit before your change`); return 1; }
-    if (videosOnly) base.scenarios = {};
-    return report(base, now, compare(base, now)) ? 1 : 0;
+    return () => {
+        if (!base) { console.log("No baseline yet. Run with --save after validating the measurements."); return 1; }
+        if (base.format !== FORMAT) { console.log(`baseline format ${base.format}, this tool ${FORMAT}: save a new one from the commit before your change`); return 1; }
+        if (videosOnly) base.scenarios = {};
+        return report(base, now, compare(base, now)) ? 1 : 0;
+    };
 }
 
 if (require.main === module) main().then(code => process.exit(code), e => { console.error(e); process.exit(1); });

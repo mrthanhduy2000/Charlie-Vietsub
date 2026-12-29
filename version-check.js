@@ -28,7 +28,7 @@
     // Shows the reload warning above the content. loadedText and diskText complete the sentence.
     function showStale(doc, chromeApi, mountSelector, loadedText, diskText) {
         const message = `Trình duyệt vẫn đang chạy ${loadedText} của tiện ích, còn file trên máy đã là ${diskText}. ` +
-            "Các tab YouTube / Coursera vẫn dùng mã cũ cho tới khi nạp lại (ví dụ nút Cài đặt cũ bị trình duyệt chặn: ERR_BLOCKED_BY_CLIENT).";
+            "Hãy nạp lại tiện ích để dùng bản mới.";
         const existing = doc.querySelector(".cst-stale-warning");
         if (existing) {
             if (existing.firstElementChild) existing.firstElementChild.textContent = message;
@@ -50,7 +50,11 @@
         // No F5: background.js reinjectOpenTabs pushes the new code into open YouTube / Coursera tabs
         hint.textContent = "Trang này sẽ tự đóng khi nạp lại. Các tab YouTube / Coursera đang mở tự nhận mã mới, không cần tải lại trang.";
         // Safe on an unpacked install, which always has developer mode on (probe: docs/DANGER.md §3)
-        btn.addEventListener("click", () => { try { chromeApi.runtime.reload(); } catch (e) { /* bỏ qua */ } });
+        btn.addEventListener("click", async () => {
+            try { await chromeApi.runtime.reload(); } catch {
+                hint.textContent = "Không thể tự nạp lại. Mở chrome://extensions, bấm mũi tên tròn trên thẻ Charlie Vietsub. Không gỡ tiện ích để giữ cài đặt.";
+            }
+        });
         box.append(msg, btn, hint);
         mount.prepend(box);
     }
@@ -61,7 +65,13 @@
         if (!loaded) return null;
         const disk = diskOverride || diskVersion(doc, badgeSelector);
         const stale = !!(disk && loaded !== disk);
+        const badge = doc.querySelector(badgeSelector);
+        if (badge && diskOverride) {
+            badge.textContent = (badge.textContent.startsWith("Phiên bản") ? "Phiên bản v" : "v") + disk;
+            badge.title = "";
+        }
         if (stale) showStale(doc, chromeApi, mountSelector, `bản ${loaded}`, `bản ${disk}`);
+        else if (disk) doc.querySelector(".cst-stale-warning")?.remove?.();
         return { stale, loaded, disk };
     }
 
@@ -89,14 +99,15 @@
             const when = stampLabel(diskStamp.committedAt);
             // Trang Cài đặt có nhãn dài "Phiên bản vX · ..."; popup chỉ có "vX" trong thẻ nhỏ
             if ((badge.textContent || "").startsWith("Phiên bản")) badge.textContent = `Phiên bản v${version} · commit ${diskStamp.commit} · cập nhật ${when}`;
+            else badge.textContent = `v${version}`;
             badge.title = `Commit ${diskStamp.commit}, cập nhật ${when}`;
         }
         const loaded = loadedStamp ? loadedStamp.commit : "";
         const stale = loaded !== diskStamp.commit || !!(version && installed && version !== installed);
         if (stale) {
-            const loadedText = loaded ? `commit ${loaded}` : "bản cũ (chưa có dấu commit)";
+            const loadedText = loaded ? `bản ${installed}, commit ${loaded}` : "bản cũ (chưa có dấu commit)";
             showStale(doc, chromeApi, mountSelector, loadedText, `bản ${version}, commit ${diskStamp.commit}`);
-        }
+        } else doc.querySelector(".cst-stale-warning")?.remove?.();
         return { stale, loaded, disk: diskStamp.commit };
     }
 
@@ -105,26 +116,30 @@
         if (!chromeApi.runtime.id || !root.fetch || !chromeApi.runtime.getURL) {
             return checkBuild(doc, chromeApi, badgeSelector, mountSelector);
         }
-        let busy = false;
+        // A missing or malformed optional Git stamp must not discard a readable manifest.
+        const readStamp = async () => {
+            try {
+                const reply = await root.fetch(chromeApi.runtime.getURL("build-stamp.js"), { cache: "no-store" });
+                const match = reply.ok && (await reply.text()).match(/const info = (\{[^\n]+\});/);
+                return match ? JSON.parse(match[1]) : null;
+            } catch { return null; }
+        };
+        let busy = false, checked = false;
         const refresh = async () => {
             if (busy) return;
             busy = true;
             try {
-                const [stampReply, manifestReply] = await Promise.all([
-                    root.fetch(chromeApi.runtime.getURL("build-stamp.js"), { cache: "no-store" }),
+                const [stamp, manifestReply] = await Promise.all([
+                    readStamp(),
                     root.fetch(chromeApi.runtime.getURL("manifest.json"), { cache: "no-store" })
                 ]);
                 const manifest = await manifestReply.json();
-                const match = (await stampReply.text()).match(/const info = (\{[^\n]+\});/);
-                if (stampReply.ok && manifestReply.ok && match) {
-                    const stamp = JSON.parse(match[1]);
-                    await checkBuild(doc, chromeApi, badgeSelector, mountSelector, { ...stamp, version: manifest.version });
-                } else {
-                    await checkBuild(doc, chromeApi, badgeSelector, mountSelector, { version: manifest.version });
-                }
+                if (!manifestReply.ok || !manifest.version) throw new Error("Missing manifest version");
+                await checkBuild(doc, chromeApi, badgeSelector, mountSelector, { ...stamp, version: manifest.version });
+                checked = true;
             } catch {
-                // Zip installs have no Git stamp. Preserve the version-only fallback.
-                await checkBuild(doc, chromeApi, badgeSelector, mountSelector);
+                // A temporary read failure must not clear a previously verified warning.
+                if (!checked) await checkBuild(doc, chromeApi, badgeSelector, mountSelector);
             } finally { busy = false; }
         };
         refresh();

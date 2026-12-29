@@ -128,6 +128,30 @@ test('a second decoder stall is counted once as undelivered speech', () => {
     assert.equal(e.stats.dropped, 1);
     assert.ok(e.events.some(event => event.why === 'decoder_stalled'));
 });
+test('a prepared take spends part of a late breath on startup but never leaves early', () => {
+    const { engine: e, clock } = env();
+    const [a, b] = e.plans;
+    const { sentenceGap, lagRest, decodeRestCredit, onsetAllowance, lateStart } = E.SYNC;
+    e.lastSpokenStart = a.start;
+    e.lastSpokenId = a.id;
+    e.lastSpeechGap = sentenceGap;
+    const take = { duration: 2 };
+    e.rendered.set(b.id, take);
+    const readAfter = (backlog, elapsed) => {
+        e.lastSpeechEnd = b.start + backlog;
+        return e.nextSpeech(e.lastSpeechEnd + elapsed);
+    };
+    const boundary = lateStart - sentenceGap - onsetAllowance;
+    const breath = lagRest - decodeRestCredit;
+    assert.equal(readAfter(boundary + 0.05, breath + 0.01), null, 'unprepared audio keeps the rest');
+    take.el = new FakeAudio(clock, { duration: 2 });
+    assert.equal(readAfter(boundary - 0.05, breath + 0.01), null, 'an on-time successor keeps its rest');
+    assert.equal(readAfter(boundary + 0.05, breath - 0.01), null, 'a short breath remains');
+    const next = readAfter(boundary + 0.05, breath + 0.01);
+    assert.equal(next.p.id, b.id);
+    assert.equal(next.offset, 0);
+    assert.equal(e.stats.dropped, 0);
+});
 test('backlog catch-up uses rate headroom only when the next take is ready', () => {
     const { engine: e } = env();
     const [p, next] = e.plans;

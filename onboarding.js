@@ -62,10 +62,13 @@
         }
     }
 
+    let voiceRequest = 0;
     async function checkVoice() {
+        const request = ++voiceRequest;
         const st = $("voiceStatus");
         setStatus(st, "", "Đang kiểm tra...");
         const r = await send({ action: "localTtsStatus" });
+        if (request !== voiceRequest) return;
         const L = window.CST_COST && window.CST_COST.LOCAL_TTS;
         if (r && r.running) {
             setStatus(st, "ok", "Giọng VieNeu đang chạy trên máy này, sẵn sàng lồng tiếng.");

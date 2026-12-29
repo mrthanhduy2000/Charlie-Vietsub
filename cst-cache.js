@@ -166,6 +166,7 @@
             this.stats = { l1: 0, l2: 0, miss: 0, writes: 0, evicted: 0, errors: 0 };
             this.totals = null;            // { bytes, count } (tính lười)
             this.touchQueue = new Map();
+            this.readers = new Map();
             this.mutationChain = Promise.resolve();
         }
 
@@ -183,11 +184,30 @@
             while (this.mem.size > this.memEntries) this.mem.delete(this.mem.keys().next().value);
         }
 
+        invalidate(key) {
+            this.readers.delete(key);
+            this.mem.delete(key);
+            this.touchQueue.delete(key);
+        }
+
         async get(key) {
             const hit = this.l1Get(key);
             if (hit !== undefined) { this.stats.l1++; this.scheduleTouch(key); return hit; }
+            // Retain a ticket only while a read is pending. A mutation retires every
+            // outstanding read of this key without invalidating other keys.
+            const ticket = this.readers.get(key) || { count: 0 };
+            this.readers.set(key, ticket);
+            ticket.count++;
             let rec = null;
             try { rec = await withTimeout(this.b.get(this.store, key), READ_TIMEOUT_MS); } catch (e) { rec = null; this.stats.errors++; }
+            if (this.readers.get(key) !== ticket) {
+                // Requests for an obsolete storage schema are still misses.
+                const fresh = rec?.meta && rec.meta.v !== this.version ? undefined : this.l1Get(key);
+                if (fresh !== undefined) { this.stats.l1++; return fresh; }
+                this.stats.miss++;
+                return null;
+            }
+            if (--ticket.count === 0) this.readers.delete(key);
             if (!rec || !rec.meta || rec.meta.v !== this.version) {
                 this.stats.miss++;
                 // Bản ghi phiên bản cũ: xóa cho gọn (không bắt người gọi chờ)
@@ -235,24 +255,37 @@
             return run;
         }
 
-        async set(key, value, extraMeta = {}) {
+        async set(key, value, extraMeta = {}, accept = null) {
             const size = sizeOf(value);
             if (size > this.maxBytes * 0.5) return false;
             try {
-                return await withTimeout(this.mutate(() => this.write(key, value, size, extraMeta)), WRITE_TIMEOUT_MS);
+                return await withTimeout(this.mutate(async () => {
+                    // Check and write in one mutation. A failed read cannot grant permission.
+                    let row;
+                    if (accept) {
+                        let current = this.mem.get(key);
+                        if (current === undefined) {
+                            row = await this.b.get(this.store, key);
+                            current = row?.meta?.v === this.version ? row.value : null;
+                        }
+                        if (!accept(current)) return false;
+                    }
+                    return this.write(key, value, size, extraMeta, row);
+                }), WRITE_TIMEOUT_MS);
             } catch (e) {
                 this.stats.errors++;
                 return false;
             }
         }
 
-        async write(key, value, size, extraMeta) {
+        async write(key, value, size, extraMeta, row) {
+            this.invalidate(key);
             this.l1Set(key, value);
             const t = this.now();
             // Count the old store before writing, then apply exactly one delta. A failed
             // previous-record read cannot safely be treated as a new entry.
             await this.ensureTotals();
-            const prev = await this.b.get(this.store, key);
+            const prev = row === undefined ? await this.b.get(this.store, key) : row;
             await this.b.put(this.store, key, value, { ...extraMeta, v: this.version, size, t, c: t });
             this.stats.writes++;
             this.adjust(size - (prev && prev.meta ? prev.meta.size : 0), prev ? 0 : 1);
@@ -286,7 +319,7 @@
             }
             if (victims.length) {
                 await this.b.del(this.store, victims);
-                for (const k of victims) this.mem.delete(k);
+                for (const k of victims) this.invalidate(k);
                 this.stats.evicted += victims.length;
             }
             // The totals follow from the scan above (BACKLOG 12, 1.9.4): a second full scan of the
@@ -294,14 +327,14 @@
             this.totals = { bytes: Math.max(0, bytes), count: list.length - victims.length };
         }
 
-        async info() {
+        async info({ strict = false } = {}) {
             let t = { bytes: 0, count: 0 };
             try {
                 t = await withTimeout(this.mutate(() => {
                     this.totals = null;
                     return this.ensureTotals();
                 }), WRITE_TIMEOUT_MS);
-            } catch (e) { this.stats.errors++; }
+            } catch (e) { this.stats.errors++; if (strict) throw e; }
             return { bytes: t.bytes, count: t.count, maxBytes: this.maxBytes, version: this.version, ...this.stats };
         }
 
@@ -313,12 +346,13 @@
 
         async removeNow(keys, strict) {
             const want = new Set(keys || []);
-            for (const k of want) this.mem.delete(k);
+            for (const k of want) this.invalidate(k);
             let n = 0;
             try {
                 const list = await this.b.listMeta(this.store);
                 const hit = list.filter(m => want.has(m.k));
                 if (hit.length) await this.b.del(this.store, hit.map(m => m.k));
+                for (const k of want) this.invalidate(k);
                 n = hit.length;
                 // the scan gave the whole store: totals without another one (BACKLOG 12, 1.9.4)
                 const left = list.filter(m => !want.has(m.k));
@@ -327,14 +361,20 @@
             return n;
         }
 
-        async clear() {
+        async clear({ strict = false } = {}) {
             try {
                 await withTimeout(this.mutate(async () => {
-                    this.mem.clear();
+                    const reset = () => {
+                        this.mem.clear();
+                        this.readers.clear();
+                        this.touchQueue.clear();
+                        this.totals = null;
+                    };
+                    reset();
                     await this.b.clear(this.store);
-                    this.totals = null;
+                    reset();
                 }), WRITE_TIMEOUT_MS);
-            } catch (e) { this.stats.errors++; }
+            } catch (e) { this.stats.errors++; if (strict) throw e; }
         }
     }
 
