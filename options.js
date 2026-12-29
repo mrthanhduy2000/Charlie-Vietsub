@@ -1122,7 +1122,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
             sel.appendChild(group);
         }
-        sel.value = current || fallback;
+        sel.value = LOCAL.voices.some(v => v.id === current) ? current : fallback;
     }
     fillLocalVoices(localVoiceSel, dubSaved.dubLocalVoice, LOCAL.defaultVoice);
     fillLocalVoices(localVoice2Sel, dubSaved.dubLocalVoice2, LOCAL.defaultVoice2);
@@ -1177,7 +1177,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     function fillVoices() {
         if (!voiceSel) return;
-        const voices = speechSynthesis.getVoices();
+        const voices = window.speechSynthesis?.getVoices?.() || [];
         const vi = voices.filter(v => (v.lang || "").toLowerCase().startsWith("vi"));
         voiceSel.innerHTML = "";
         if (vi.length === 0) {
@@ -1196,7 +1196,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
     fillVoices();
-    speechSynthesis.addEventListener("voiceschanged", fillVoices);
+    window.speechSynthesis?.addEventListener?.("voiceschanged", fillVoices);
 
     if (providerSel) providerSel.value = dubSaved.dubProvider;
     // 1.8.1: only VieNeu is offered while the paid voice is off; an old "gemini" / "auto" shows VieNeu
@@ -1226,90 +1226,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     bindPct(duckSlider, duckValue, dubSaved.dubDuck);
     bindPct(volSlider, volValue, dubSaved.dubVolume);
 
-    // Nghe thử: chạy qua đúng pipeline (kế hoạch ngữ điệu -> giọng), không đọc thô
-    if (testBtn) {
-        // One voice preview at a time: a new one stops the previous, and the blob URL is released when it ends
-        let previewAudio = null, previewUrl = "";
-        const newPreviewAudio = blob => {
-            if (previewAudio) { try { previewAudio.pause(); } catch (e) { /* ignore */ } }
-            if (previewUrl) URL.revokeObjectURL(previewUrl);
-            previewUrl = URL.createObjectURL(blob);
-            const url = previewUrl;
-            previewAudio = new Audio(url);
-            previewAudio.addEventListener("ended", () => { URL.revokeObjectURL(url); if (previewUrl === url) previewUrl = ""; }, { once: true });
-            return previewAudio;
-        };
-        testBtn.addEventListener("click", async () => {
-            if (testBtn.disabled) return;
-            testBtn.disabled = true;
-            try {
-                const P = window.CST_DUB_PLAN, E = window.CST_DUB_ENGINE, A = window.CST_DUB_AUDIO;
-                const sample = [
-                    { en: "Now... what we need to understand is how the model processes its input.", vi: "Bây giờ, ¦ điều chúng ta cần hiểu là ¦ cách mô hình xử lý dữ liệu đầu vào.", start: 0, end: 3.6, pauses: [{ frac: 0.06, dur: 0.35, opener: true }] },
-                    { en: "Really?", vi: "Thật sao?", start: 4.2, end: 5, pauses: [] },
-                    { en: "This is a very important concept, so remember it.", vi: "Đây là một khái niệm rất quan trọng, ¦ các bạn hãy ghi nhớ nhé.", start: 5.6, end: 8.8, pauses: [] }
-                ];
-                const plans = sample.map((s, i) => P.planSegment({ id: "t" + i, index: i, start: s.start, end: s.end, slotEnd: s.end + 0.4, speaker: "S1", subtitleText: s.vi, speechSource: s.vi, srcText: s.en, sourcePauses: s.pauses, continuesNext: false }));
-                const provider = providerSel ? providerSel.value : "vieneu";
-                const key = (geminiKeyInput?.value || "").trim();
-                const useGemini = !!COST.PAID_TTS && (provider === "gemini" || (provider === "auto" && key && (optUseAiBox ? optUseAiBox.checked : true)));
-                speechSynthesis.cancel();
-                // VieNeu (giọng Việt trên máy): chọn VieNeu, hoặc Tự động khi máy chủ đang chạy
-                if ((provider === "vieneu" || provider === "auto") && await refreshLocalStatus()) {
-                    testStatus.textContent = "⏳ Đang tạo giọng VieNeu trên máy...";
-                    const t0 = performance.now();
-                    const text = plans.map(p => E.plainScript(p)).join(" ");
-                    const res = await bgSend({ action: "synthesizeSpeech", engine: LOCAL.id, text, voice: localVoiceSel.value });
-                    if (!res || !res.ok) { testStatus.textContent = `✕ VieNeu lỗi: ${res ? res.error : "không phản hồi"}`; return; }
-                    const bytes = A.base64ToBytes(res.audio);
-                    const clean = A.prepareSpeech(/wav/i.test(res.mimeType || "") ? A.decodeWav(bytes).samples : A.pcm16leToFloat(bytes), res.sampleRate);
-                    const audio = newPreviewAudio(new Blob([A.encodeWav(clean, res.sampleRate)], { type: "audio/wav" }));
-                    audio.volume = Number(volSlider.value) / 100;
-                    // Cùng tốc độ sàn như khi lồng tiếng thật (giọng chậm không dưới ~4 âm tiết/giây nghe
-                    // được, giữ cao độ); khi lồng tiếng, câu dày chữ còn được nhanh thêm cho khớp phụ đề
-                    const vmeta = LOCAL.voices.find(v => v.id === localVoiceSel.value);
-                    const tempo = Math.max(0.95, Math.min(LOCAL.maxFloor || 1.15, (LOCAL.minSps || 4) / (((vmeta && vmeta.sps) || 4.8) * 0.86)));
-                    audio.preservesPitch = true;
-                    audio.playbackRate = tempo;
-                    audio.play();
-                    testStatus.textContent = `✓ Giọng ${localVoiceSel.value} (VieNeu trên máy, nhịp x${tempo.toFixed(2)}), dài ${(clean.length / res.sampleRate).toFixed(1)} giây, tạo trong ${((performance.now() - t0) / 1000).toFixed(1)} giây, miễn phí.`;
-                    return;
-                }
-                if (provider === "vieneu") { testStatus.textContent = "✕ Máy chủ VieNeu chưa chạy (xem hướng dẫn ở trên)."; return; }
-                if (useGemini) {
-                    testStatus.textContent = "⏳ Đang tạo giọng Gemini AI...";
-                    await chrome.storage.sync.set({ geminiApiKey: key });
-                    const res = await bgSend({ action: "synthesizeSpeech", text: E.geminiScript(plans), voice: gVoiceSel.value, model: ttsModelInput.value.trim() });
-                    if (!res || !res.ok) { testStatus.textContent = `✕ Gemini TTS lỗi: ${res ? res.error : "không phản hồi"}`; return; }
-                    const bytes = A.base64ToBytes(res.audio);
-                    const samples = /wav/i.test(res.mimeType || "") ? A.decodeWav(bytes).samples : A.pcm16leToFloat(bytes);
-                    const clean = A.prepareSpeech(samples, res.sampleRate);
-                    const audio = newPreviewAudio(new Blob([A.encodeWav(clean, res.sampleRate)], { type: "audio/wav" }));
-                    audio.volume = Number(volSlider.value) / 100;
-                    audio.play();
-                    testStatus.textContent = `✓ Giọng ${gVoiceSel.value} (model ${res.model}), dài ${(clean.length / res.sampleRate).toFixed(1)} giây.`;
-                    return;
-                }
-                // Giọng hệ thống: phát từng cụm đúng mốc, giữ khoảng ngừng và ngữ điệu đã lập
-                const voice = speechSynthesis.getVoices().find(v => v.name === voiceSel?.value);
-                testStatus.textContent = voice ? `▶ Giọng hệ thống ${voice.name}, theo kế hoạch ngữ điệu (nhịp mở đầu, câu hỏi lên giọng, nhấn mạnh).` : "✕ Máy chưa có giọng tiếng Việt.";
-                if (!voice) return;
-                const t0 = performance.now();
-                for (const p of plans) for (const ph of p.phrases) {
-                    const at = (p.start + ph.offset) * 1000;
-                    setTimeout(() => {
-                        const u = new SpeechSynthesisUtterance(ph.text);
-                        u.voice = voice; u.lang = "vi-VN";
-                        u.rate = p.rate * ph.rateMul; u.pitch = ph.pitchMul;
-                        u.volume = Number(volSlider.value) / 100;
-                        speechSynthesis.speak(u);
-                    }, Math.max(0, at - (performance.now() - t0)));
-                }
-            } finally {
-                testBtn.disabled = false;
-            }
-        });
-    }
+    if (testBtn) bindVoicePreview({
+        testBtn, testStatus, COST, bgSend, refreshLocalStatus, localVoiceSel, systemFallbackBox,
+        maxRateSel, volSlider, providerSel, voiceSel, geminiKeyInput, optUseAiBox, gVoiceSel, ttsModelInput
+    });
 
     // ========================================================
     // 6. LƯU TẤT CẢ CÀI ĐẶT
@@ -1881,3 +1801,118 @@ document.addEventListener("DOMContentLoaded", async () => {
         statusEl.classList.add("show");
     }
 });
+
+// Preview owns one playback session. Changing voice or leaving the page retires the
+// response, queued browser speech and object URL together.
+function bindVoicePreview({
+    testBtn, testStatus, COST, bgSend, refreshLocalStatus, localVoiceSel, systemFallbackBox,
+    maxRateSel, volSlider, providerSel, voiceSel, geminiKeyInput, optUseAiBox, gVoiceSel, ttsModelInput
+}) {
+    const LOCAL = COST.LOCAL_TTS;
+    let current = null;
+    function stop(message) {
+        const session = current;
+        if (!session) return;
+        current = null;
+        for (const timer of session.timers) clearTimeout(timer);
+        session.system?.stopAll();
+        session.audio?.pause();
+        if (session.url) URL.revokeObjectURL(session.url);
+        if (message != null) testStatus.textContent = message;
+        testBtn.disabled = false;
+    }
+    window.addEventListener("pagehide", () => stop(""));
+    for (const el of [providerSel, localVoiceSel, maxRateSel, systemFallbackBox, voiceSel, gVoiceSel]) {
+        el?.addEventListener("change", () => stop(""));
+    }
+    volSlider?.addEventListener("input", () => {
+        if (current?.audio) current.audio.volume = Number(volSlider.value) / 100;
+    });
+    testBtn.addEventListener("click", async () => {
+        if (testBtn.disabled) return;
+        stop();
+        const session = current = { timers: [] };
+        const live = () => current === session;
+        const failed = () => { if (live()) stop("✕ Không phát được giọng nghe thử. Hãy kiểm tra âm thanh và thử lại."); };
+        testBtn.disabled = true;
+        testStatus.textContent = "Đang kiểm tra giọng đọc…";
+        try {
+            const P = window.CST_DUB_PLAN, E = window.CST_DUB_ENGINE, A = window.CST_DUB_AUDIO;
+            const sample = [
+                { en: "Now... what we need to understand is how the model processes its input.", vi: "Bây giờ, ¦ điều chúng ta cần hiểu là ¦ cách mô hình xử lý dữ liệu đầu vào.", start: 0, end: 3.6, pauses: [{ frac: 0.06, dur: 0.35, opener: true }] },
+                { en: "Really?", vi: "Thật sao?", start: 4.2, end: 5, pauses: [] },
+                { en: "This is a very important concept, so remember it.", vi: "Đây là một khái niệm rất quan trọng, ¦ các bạn hãy ghi nhớ nhé.", start: 5.6, end: 8.8, pauses: [] }
+            ];
+            const plans = sample.map((s, i) => P.planSegment({ id: "t" + i, index: i, start: s.start, end: s.end, slotEnd: s.end + 0.4, speaker: "S1", subtitleText: s.vi, speechSource: s.vi, srcText: s.en, sourcePauses: s.pauses, continuesNext: false }));
+            const provider = COST.PAID_TTS && providerSel ? providerSel.value : "vieneu";
+            const key = (geminiKeyInput?.value || "").trim();
+            const useGemini = !!COST.PAID_TTS && (provider === "gemini" || (provider === "auto" && key && (optUseAiBox ? optUseAiBox.checked : true)));
+            const max = Number(maxRateSel?.value);
+            const limit = max >= 1 && max <= 2 ? max : Infinity;
+            const wantsLocal = provider === "vieneu" || provider === "auto";
+            const voice = localVoiceSel.value || LOCAL.defaultVoice;
+            const local = wantsLocal && await refreshLocalStatus();
+            if (!live()) return;
+            if (local || useGemini) {
+                testStatus.textContent = local ? "Đang tạo giọng VieNeu trên máy…" : "Đang tạo giọng Gemini AI…";
+                const t0 = performance.now();
+                const label = local ? voice : gVoiceSel.value;
+                const res = await bgSend(local
+                    ? { action: "synthesizeSpeech", engine: LOCAL.id, text: plans.map(p => E.plainScript(p)).join(" "), voice }
+                    : { action: "synthesizeSpeech", text: E.geminiScript(plans), voice: label, model: ttsModelInput.value.trim() });
+                if (!live()) return;
+                if (res?.ok) {
+                    const bytes = A.base64ToBytes(res.audio);
+                    // Local WAV has already gone through the worker's cleanup and pause shaping.
+                    const wav = /wav/i.test(res.mimeType || "") ? bytes
+                        : A.encodeWav(A.prepareSpeech(A.pcm16leToFloat(bytes), res.sampleRate), res.sampleRate);
+                    session.url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+                    const audio = session.audio = new Audio(session.url);
+                    const sps = local ? E.createVieneuProvider({}, { localVoice: voice }).naturalSps("S1") : 1;
+                    const tempo = local ? Math.max(0.95, Math.min(LOCAL.maxFloor || 1.15, (LOCAL.minSps || 4) / sps)) : 1;
+                    audio.volume = Number(volSlider.value) / 100;
+                    audio.preservesPitch = true;
+                    audio.playbackRate = Math.min(limit, tempo);
+                    audio.addEventListener("ended", () => { if (live()) stop(); }, { once: true });
+                    audio.addEventListener("error", failed, { once: true });
+                    await audio.play();
+                    if (!live()) return;
+                    const rate = audio.playbackRate.toFixed(2).replace(".", ",");
+                    const elapsed = ((performance.now() - t0) / 1000).toFixed(1).replace(".", ",");
+                    const duration = Number.isFinite(audio.duration)
+                        ? `, dài ${(audio.duration / audio.playbackRate).toFixed(1).replace(".", ",")} giây` : "";
+                    testStatus.textContent = `✓ Giọng ${label} (${local ? "VieNeu trên máy, miễn phí" : "Gemini AI"}), nhịp ${rate}×${duration}, chờ ${elapsed} giây.`;
+                    return;
+                }
+                if (!local || res?.errorType !== "local_unavailable") {
+                    stop(`✕ Chưa tạo được giọng đọc. ${res?.error || "Hãy thử lại."}`);
+                    return;
+                }
+            }
+            if (wantsLocal && systemFallbackBox?.checked === false) {
+                stop("✕ Máy chủ VieNeu chưa chạy. Bạn đã tắt giọng dự phòng của trình duyệt.");
+                return;
+            }
+            const system = E.createWebSpeechProvider(window);
+            const ready = window.speechSynthesis && window.SpeechSynthesisUtterance && await system.init(voiceSel?.value);
+            if (!live()) return;
+            if (!ready) { stop("✕ Chưa có giọng tiếng Việt của trình duyệt. Hãy khởi động VieNeu."); return; }
+            session.system = system;
+            testStatus.textContent = `Đang nghe thử giọng trình duyệt ${system.voiceLabel}.`;
+            const start = performance.now();
+            for (const p of plans) for (const ph of p.phrases) {
+                const at = (p.start + ph.offset) * 1000;
+                session.timers.push(setTimeout(() => {
+                    if (!live()) return;
+                    try {
+                        system.speak(ph.text, {
+                            speaker: "S1", pitch: ph.pitchMul, rate: Math.min(limit, p.rate * ph.rateMul),
+                            volume: Number(volSlider.value) / 100
+                        }, { onerror: failed });
+                    } catch { failed(); }
+                }, Math.max(0, at - (performance.now() - start))));
+            }
+        } catch { failed(); }
+        finally { if (live()) testBtn.disabled = false; }
+    });
+}

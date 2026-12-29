@@ -100,7 +100,7 @@
         [/\bmột trong số của\b/i, 3, "'one of' dịch thừa 'của'", "dùng 'một trong những'"],
         [/(?:^|[.!?]\s+)nó là (?:quan trọng|cần thiết|có thể|dễ|khó|hữu ích|tốt|rõ ràng|đáng)\b/i, 3, "chủ ngữ giả 'It is ... to' dịch từng chữ", "đảo thành 'Điều quan trọng là...' / 'Cần...'"],
         [/\bhãy để (?:chúng ta|chúng tôi)\b/i, 3, "'let us' dịch từng chữ", "dùng 'hãy cùng' / 'chúng ta hãy'"],
-        [/\b(?:đang|sẽ) đi để\b/i, 3, "'going to' dịch thành 'đi để'", "dùng 'sẽ'"],
+        [/\b(?:đang|sẽ) đi để\b/i, 3, "'going to' dịch thành 'đi để'", "dùng 'sẽ'", /\b(?:going\s+to|gonna)\b/i],
         [/\bcó một .{1,40}? mà (?:là|được)\b/i, 1, "'there is a ... that is' bám cấu trúc", "viết gọn lại"],
         [/\bcái mà\b/i, 2, "'which/that' dịch thành 'cái mà'", "bỏ hoặc dùng 'mà'"],
         [/\bđiều mà\b.*\bđiều mà\b/i, 2, "lặp 'điều mà' (bám mệnh đề quan hệ tiếng Anh)", "viết lại"],
@@ -138,7 +138,7 @@
     // Built once: assess() runs per sentence and used to recompile these four every call
     const RE_CUA_NO = vre(/\bcủa nó\b/gi), RE_MOT_CACH = vre(/\bmột cách\b/gi);
     const RE_PASSIVE = vre(/\b(?:được|bị)\b/gi), RE_SENTENCE_NO = vre(/(?:^|[.!?]\s+)Nó\b/);
-    const CALQUES = CALQUES_RAW.map(([re, sev, d, f]) => [vre(re), sev, d, f]);
+    const CALQUES = CALQUES_RAW.map(([re, ...rule]) => [vre(re), ...rule]);
 
     // A word said twice in a row is a slip only for grammar words, which Vietnamese never doubles, and
     // for English ones left in ("the the"). Content words double on purpose ("nổi rần rần", "ầm ầm",
@@ -169,7 +169,7 @@
         "hormone", "vitamin", "protein", "omega", "aspirin", "ibuprofen", "nicotine", "modafinil", "armodafinil",
         "amphetamine", "cocaine", "cardio", "squat", "deadlift", "golf", "tennis", "guitar", "piano", "marathon",
         "kickboxing", "jujitsu", "sandwich", "hamburger", "burger", "latte", "cappuccino", "max", "rep", "reps",
-        "euro", "lux",
+        "euro", "lux", "anime", "matcha", "americano", "izakaya", "izakayas", "couscous",
         // The 2026-10-05 batch, two supplement podcasts and a nutrition talk: with the inner-capital
         // rule, 50 of its 53 leftover words, all substances, foods and things Vietnamese writes as
         // they are (one paid refine). Earlier batches' kept words of the same kind too
@@ -194,9 +194,13 @@
     // an English word left in by mistake ("examine", "release" end in -ine, -ase: not listed).
     const SUBSTANCE = /(?:inol|inoids?|inoin|amide|alene|peptides?|uronic|olic|ylic|oic|statin|mycin|cillin|azole|olol|sartan)$/i;
     const ACID_NAME = /(?<![\p{L}])[a-z]+ acids?(?![\p{L}])/giu;
+    // Lowercase particles in the middle of a capitalised name are not stray English.
+    // Preserve surrounding tokens so unrelated English clauses remain visible.
+    const NAME_PARTICLE = /((?<![\p{L}\p{M}])\p{Lu}[\p{L}\p{M}'-]+\s+)(?:dei|del|della|delle|des|van|von|der)(?=\s+\p{Lu}[\p{L}\p{M}'-]+)/gu;
     function englishLeftovers(vi, allow) {
         // Unicode word edges: with ASCII \b, "thuật" gave "thu" and "thảo" gave "tha"
-        const words = String(vi).replace(ADDRESS_RE, " ").replace(ACID_NAME, " ").match(/(?<![\p{L}\p{N}])[A-Za-z][A-Za-z'-]{2,}(?![\p{L}\p{N}])/gu) || [];
+        const words = String(vi).replace(ADDRESS_RE, " ").replace(ACID_NAME, " ").replace(NAME_PARTICLE, "$1")
+            .match(/(?<![\p{L}\p{N}])[A-Za-z][A-Za-z'-]{2,}(?![\p{L}\p{N}])/gu) || [];
         const allowSet = allow || new Set();
         return words.filter(w => {
             if (/^[A-Z0-9]{2,}$/.test(w)) return false;          // viết tắt: GPU, API
@@ -391,8 +395,8 @@
             return finish(issues);
         }
 
-        for (const [re, sev, detail, fix] of CALQUES) {
-            if (re.test(v)) add("calque", sev, detail, fix);
+        for (const [re, sev, detail, fix, sourcePattern] of CALQUES) {
+            if (re.test(v) && (!sourcePattern || sourcePattern.test(s))) add("calque", sev, detail, fix);
         }
 
         const words = v.split(" ");

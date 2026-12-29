@@ -92,9 +92,9 @@ function notice(pin) {
     ].join("\n");
 }
 
-function build(out) {
+// Only write directly into a new, empty directory created by this process.
+function writeBundle(out) {
     fs.mkdirSync(out, { recursive: true });
-    for (const f of fs.readdirSync(out)) if (f !== ".git") fs.rmSync(path.join(out, f), { recursive: true, force: true });
     const ext = path.join(out, "extension");
     for (const f of runtimeFiles()) copy(path.join(ROOT, f), path.join(ext, f));
     for (const d of RUNTIME_DIRS) {
@@ -116,6 +116,82 @@ function build(out) {
     fs.writeFileSync(path.join(out, ".gitattributes"), "* -text\n");
     for (const f of ["install-mac.sh", "extension/tools/vieneu-autostart.command"]) fs.chmodSync(path.join(out, f), 0o755);
     return JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8")).version;
+}
+
+function checkOutputPath(out) {
+    if (typeof out !== "string" || !out.trim()) throw new Error("Missing share output directory.");
+    const dest = path.resolve(out);
+    const root = path.parse(dest).root;
+    if (dest === root) throw new Error("Refusing to build into a filesystem root.");
+    let folder = root;
+    for (const part of dest.slice(root.length).split(path.sep)) {
+        folder = path.join(folder, part);
+        const entry = fs.lstatSync(folder, { throwIfNoEntry: false });
+        if (!entry) break;
+        // macOS temporary directories use the system /var and /tmp aliases.
+        if (entry.isSymbolicLink() && process.platform === "darwin" && ["/var", "/tmp"].includes(folder) &&
+            folder !== dest && fs.realpathSync.native(folder) === "/private" + folder) continue;
+        if (!entry.isDirectory()) throw new Error("Refusing a link or non-directory in the share output path.");
+    }
+    if (fs.existsSync(dest)) {
+        const rel = path.relative(fs.realpathSync.native(dest), fs.realpathSync.native(ROOT));
+        if (!rel || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel))) {
+            throw new Error("Refusing to build over the project or one of its parents.");
+        }
+    }
+    return dest;
+}
+
+// Never empty a user-supplied path. A clean tracked share can be refreshed in
+// place, and an identical plain build can be repeated. Keep unknown files,
+// uncommitted edits and non-regular entries intact by refusing before any copy.
+function checkOutputTree(out, built) {
+    if (!fs.existsSync(out) || !fs.readdirSync(out).length) return;
+    const desired = filesOnDisk(built);
+    const directories = new Set();
+    for (const name of desired.keys()) {
+        for (let d = path.posix.dirname(name); d !== "."; d = path.posix.dirname(d)) directories.add(d);
+    }
+    const existing = [];
+    function inspect(dir) {
+        for (const name of fs.readdirSync(path.join(out, dir))) {
+            const rel = dir ? dir + "/" + name : name;
+            const entry = fs.lstatSync(path.join(out, rel));
+            if (entry.isSymbolicLink()) throw new Error("Refusing a link inside the share output.");
+            if (rel === ".git" && (entry.isDirectory() || entry.isFile())) continue;
+            if (entry.isDirectory() && directories.has(rel)) inspect(rel);
+            else if (entry.isFile() && entry.nlink === 1 && desired.has(rel)) existing.push(rel);
+            else throw new Error("Refusing an unknown or linked entry in the share output.");
+        }
+    }
+    inspect("");
+    const manifest = "extension/manifest.json";
+    const known = [manifest, ".gitattributes", "NOTICE", "install-mac.sh", "install-windows.ps1"];
+    if (!known.every(name => existing.includes(name)) ||
+        JSON.parse(fs.readFileSync(path.join(out, manifest), "utf8")).name !== require("../manifest.json").name) {
+        throw new Error("Refusing an unrecognised share output directory.");
+    }
+    const prior = fs.existsSync(path.join(out, ".git")) ? publishedState(out) : null;
+    for (const name of existing) {
+        const id = blobId(fs.readFileSync(path.join(out, name)));
+        if (id !== desired.get(name) && (!prior?.committed || id !== prior.files.get(name))) {
+            throw new Error("Refusing to overwrite edits in the share output. Use a fresh directory.");
+        }
+    }
+}
+
+function build(out) {
+    const dest = checkOutputPath(out);
+    if (!fs.existsSync(dest) || !fs.readdirSync(dest).length) return writeBundle(dest);
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "share-verify-"));
+    try {
+        const version = writeBundle(temp);
+        checkOutputTree(dest, temp);
+        for (const name of filesOnDisk(temp).keys()) copy(path.join(temp, name), path.join(dest, name));
+        return version;
+    } finally {
+        fs.rmSync(temp, { recursive: true, force: true });
+    }
 }
 
 // ---- The push guard ----
@@ -163,7 +239,7 @@ function publishedState(out) {
         }
         let version = null;
         try { version = manifestVersion(git("show", "HEAD:extension/manifest.json")); } catch { }
-        return { files, version };
+        return { files, version, committed: true };
     } catch {
         const m = path.join(out, "extension", "manifest.json");
         return { files: filesOnDisk(out), version: fs.existsSync(m) ? manifestVersion(fs.readFileSync(m, "utf8")) : null };
@@ -317,7 +393,12 @@ if (require.main === module) {
         releaseModel({ vieneu: opt("--vieneu"), dryRun: args.includes("--dry-run") });
         process.exit(0);
     }
-    const out = path.resolve(opt("--out") || path.join(ROOT, "..", "vietnamese-subtitle-translator-share"));
+    const requested = opt("--out");
+    if (args.includes("--out") && (!requested?.trim() || requested.startsWith("--"))) {
+        console.error("Missing --out directory.");
+        process.exit(1);
+    }
+    const out = checkOutputPath(requested || path.join(ROOT, "..", "vietnamese-subtitle-translator-share"));
     if (args.includes("--promote")) {
         try { promote(out); } catch (e) { console.error(`Refusing to promote: ${e.message}`); process.exit(1); }
         process.exit(0);
@@ -326,7 +407,7 @@ if (require.main === module) {
     // Built aside first: a refused push leaves the share repo exactly as it was
     const aside = fs.mkdtempSync(path.join(os.tmpdir(), "share-check-"));
     let check;
-    try { build(aside); check = publishCheck(aside, out); }
+    try { build(aside); checkOutputTree(out, aside); check = publishCheck(aside, out); }
     finally { fs.rmSync(aside, { recursive: true, force: true }); }
     if (!check.ok) {
         console.error(check.message);

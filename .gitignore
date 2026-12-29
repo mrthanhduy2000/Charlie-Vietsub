@@ -5,3 +5,7 @@ review-archive/
 tests/harness/lab-data/
 dist/
 build-stamp.js
+cst-cai-dat-*.json
+.env
+.env.*
+!.env.example

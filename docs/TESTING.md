@@ -37,10 +37,42 @@ baseline. A missing video, scenario or numeric result is a failure. Only explici
 `--videos-only` skips scenarios. Save with `--save` after checking the changes. A partial run
 cannot replace a full baseline. Never commit either baseline or any Chrome record.
 
+### Local waveform checks
+
+On a development Mac with the offline VieNeu installation and its Python environment,
+run `node tools/prepare-vieneu-audit.js --with-chrome` to capture the complete provider
+requests. Omit the flag for the review archive alone. This uses the initial voice speeds
+and two default voices. A running browser can adapt later pauses to the measured speed.
+The captions and metrics are private, in ignored `tests/harness/lab-data/`. Never copy
+this directory to a release, a public issue or a share. Use only one writer at a time.
+
+- `node tools/vieneu-audit.js` samples each voiced track. Music and sound notes can
+  legitimately produce no spoken text. This is a smoke test only.
+- `node tools/vieneu-audit.js --full` visits all tracks in rounds. This can take many
+  hours. Rerun the same command to resume after interruption or retry failed keys.
+  Regenerate the inputs whenever the worker, audio policy or shaping code changes.
+- `node tools/vieneu-audit.js --status` reads the local checkpoint without starting VieNeu.
+  Count complete tracks separately from sampled tracks. Repeated identical provider
+  keys need one synthesis and one byte-for-byte replay. Generation seconds exclude
+  processing, retries and waiting. Median RTF uses processed duration, while warm raw
+  RTF uses total raw duration and omits cold or exceptionally slow calls.
+
+The harness uses the real local ASGI application without a network listener, the actual
+worker and an isolated memory cache. It checks format, signal, clipping, unusually short
+audio, duration and cache replay. These checks cannot certify spoken words or naturalness.
+Use a listening test and a live browser for audible onset, decoder latency, and playback
+through the speakers. The regression counter for late starts uses the simulated scheduler.
+
 ## The files in `npm test` (`package.json` uses `tests/*.test.js`, so new test files are included)
 
 | File | ~Tests | Covers |
 |---|---|---|
+| `audio-refresh.test.js` | 1 | Isolate single-key deletion from current and future voice generation. |
+| `dub-lookahead.test.js` | 8 | Use measured adjacent speech while respecting pauses, voices and rate caps. |
+| `share-output.test.js` | 4 | Reject unsafe packaging destinations and preserve user changes. |
+| `subtitle-boundaries.test.js` | 5 | Avoid false repair warnings for valid subtitle vocabulary. |
+| `vieneu-audit.test.js` | 4 | Check real-voice input planning, waveform screening and coverage accounting offline. |
+| `voice-preview.test.js` | 4 | Honor playback caps, errors and fallback in the options page. |
 | `worker-limits.test.js` | 12 | Budget reservations, legacy data validation and large audio deletions. |
 | `bridge-audio.test.js` | 7 | Original and auto-dubbed audio metadata in the YouTube bridge. |
 | `cache-idb.test.js` | 5 | IndexedDB transactions, LRU metadata and reopen after version change. |
@@ -63,7 +95,7 @@ cannot replace a full baseline. Never commit either baseline or any Chrome recor
 | `site-adapters.test.js` | 23 | HLS timeline resets, independent language fetches and stale track handling. |
 | `source-track-not-vietnamese.test.js` | 7 | Foreign source selection and native Vietnamese alternatives. |
 | `store-package.test.js` | 2 | Extension packaging and store distribution checks. |
-| `subtitle-lifecycle.test.js` | 26 | Replay safety, cancellation, selective repair, explicit retranslation, glossary pairs and speech cursor recovery. |
+| `subtitle-lifecycle.test.js` | 26 | Replay safety, stale callbacks, ad seeks, selective repair, explicit retranslation, glossary pairs and speech cursor recovery. |
 | `sw-lifecycle.test.js` | 4 | Service worker lifecycle and recovery. |
 | `theme-colors.test.js` | 4 | Theme consistency and colors. |
 | `ui-tokens.test.js` | 4 | Design tokens in extension surfaces. |
@@ -80,7 +112,7 @@ cannot replace a full baseline. Never commit either baseline or any Chrome recor
 | `dub-onset.test.js` | 9 | Initial/seek predecode, paused startup without a hold, redundant-zero-seek avoidance and playback-onset accounting across resume. |
 | `translation-progress.test.js` | 11 | Empty-answer salvage, selective fallback, partial checkpoint resume, source/track identity, completion cleanup, bounds and concurrent worker writes. |
 | `storage-consistency.test.js` | 13 | Settings delta saves, concurrent style patches, failed/queued saves, restore freeze, exact cache accounting, concurrent mutations, timeout completion and stale-version replacement. |
-| `vieneu-timing.test.js` | 2 | Worker queue/generation/processing timing with serial jobs; cache hits excluded; metadata reaches the local provider scheduler. |
+| `vieneu-timing.test.js` | 4 | Worker queue/generation/processing timing with serial jobs; cache hits excluded; metadata reaches the local provider scheduler. |
 | `build-stamp.test.js` | 10 | Real Git lifecycle hooks: commit, amend, checkout, fast-forward merge, stamp repair before push, unreleased-main and missing-note runtime rejection, foreign hook preservation; live page polling/focus cleanup, Reload dispatch, commit and version comparison. |
 | `publish-paths.test.js` | 2 | The publish guard reads committed bytes after a rebuild through directory aliases, spaces, Unicode and Windows 8.3 short paths. The 8.3 case skips outside Windows or when short names are disabled. |
 | `segmenter.test.js` | 44 | Vietnamese segmentation and line breaking against `fixtures.js`, compared against the frozen `legacy/old-splitter.js` baseline |

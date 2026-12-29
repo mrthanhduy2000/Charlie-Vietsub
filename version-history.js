@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.3.5", luc: "30/12/2026", ten: "Giảm trễ khi lồng tiếng các câu nối tiếp",
+            y: [
+                "Tiện ích đo thời lượng những câu đã tạo giọng và điều chỉnh nhịp sớm khi sắp nói không kịp. Giữ nguyên lời thoại và giới hạn tốc độ của bạn.",
+                "Nghe thử tuân theo tốc độ đã chọn, báo lỗi phát và dùng giọng tiếng Việt dự phòng nếu được phép. Xóa audio giữa lúc tạo giọng sẽ tách lượt tạo mới khỏi lượt cũ.",
+                "Phụ đề tránh vẽ trùng sau khi bật lại hoặc chuyển video. Tua quảng cáo không kích hoạt dịch lại. Giảm báo nhầm với một số từ mượn và tên riêng."
+            ]
+        },
+        {
             v: "3.3.4", luc: "29/12/2026", ten: "Giữ đúng bản dịch mới và giảm trễ khi lồng tiếng",
             y: [
                 "Khi dịch lại hoặc xóa bộ nhớ đệm, kết quả cũ trả về muộn sẽ không ghi đè bản mới.",

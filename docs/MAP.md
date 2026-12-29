@@ -23,18 +23,18 @@ syllable count and, 1.7.8, the English spans).
 it to `manifest.json` in dependency order (and to `importScripts`, `options.html`, the harness pages
 under `tests/harness/` and the vm file lists in `cost`, `hardening` and `ui` tests if it is a dubbing file).
 
-## Source (39 files, ~166,000 lines)
+## Source (39 files, ~166,100 lines)
 
 | File | Lines | Role | Global export |
 |---|---|---|---|
-| `youtube.js` | 2675 | YouTube engine: bridge handshake, track pick, timedtext parse, self-drawn overlay, prefetch pool, controls + quick menu | none (same-world sibling of `content.js`, reads its `state`) |
-| `content.js` | 3517 | Coursera engine, also serving any other video page on demand ("generic", see `SUBTITLE.md`), **plus** the shared toast/messaging layer | `window.CST_UI`, `window.CST_LAST_AI_INFO` |
+| `youtube.js` | 2684 | YouTube engine: bridge handshake, track pick, timedtext parse, self-drawn overlay, prefetch pool, controls + quick menu | none (same-world sibling of `content.js`, reads its `state`) |
+| `content.js` | 3519 | Coursera engine, also serving any other video page on demand ("generic", see `SUBTITLE.md`), **plus** the shared toast/messaging layer | `window.CST_UI`, `window.CST_LAST_AI_INFO` |
 | `options.html` | 1576 | Settings page, 5 tabs (2.5.5): Phụ đề, Lồng tiếng, Dịch & AI (with the glossary), Chi phí & dữ liệu (cost with the top videos by period, cache, backup), Phiên bản (folded, 15 at first). Switches, one-line hints, seldom-changed fields under a `details.more` fold. ~900 lines are inline `<style>`; markup is only the rest | n/a |
 | `dub-session.js` | 148 | Shared pure speech-session lifecycle, FIFO cursor, EOF clock, ad resume, async leases and diagnostics | `CST_DUB_SESSION` |
-| `dub-engine.js` | 3197 | TTS providers + scheduler + video-clock sync + audio ducking | `CST_DUB_ENGINE` |
-| `background.js` | 2552 | Service worker: the only place that talks to Gemini, does TTS, owns cache + cost ledger + per-key model access; reads who speaks (`analyzeSpeakers`, 2.5.2); opens Settings at `#welcome` after a first install | n/a (message router) |
+| `dub-engine.js` | 3238 | TTS providers + scheduler + video-clock sync + audio ducking | `CST_DUB_ENGINE` |
+| `background.js` | 2571 | Service worker: the only place that talks to Gemini, does TTS, owns cache + cost ledger + per-key model access; reads who speaks (`analyzeSpeakers`, 2.5.2); opens Settings at `#welcome` after a first install | n/a (message router) |
 | `popup.css` | 868 | Popup styling only | n/a |
-| `options.js` | 1883 | Settings logic. No Save button: debounced autosave every 350ms, flushed on `pagehide` | n/a |
+| `options.js` | 1918 | Settings logic. No Save button: debounced autosave every 350ms, flushed on `pagehide` | n/a |
 | `settings-backup.js` | 102 | Pure build/parse of the settings backup file (all of `storage.sync`, key optional) | `CST_BACKUP` (options page only) |
 | `vi-segmenter.js` | 906 | Vietnamese cue segmentation + line breaking, two-stage dynamic programming over syllable gaps | `CST_VI_SEG` |
 | `dub-planner.js` | 1717 | Pure function: text -> speech script -> prosody and timing. No I/O | `CST_DUB_PLAN` |
@@ -57,12 +57,12 @@ under `tests/harness/` and the vm file lists in `cost`, `hardening` and `ui` tes
 | `transcript.js` | 430 | Transcript panel with seeking, follow mode, bilingual copying, term pairs, search and SRT export | `CST_TRANSCRIPT` |
 | `chrome-shim.js` | 199 | Fakes `chrome.*` so `popup.html` / `options.html` open outside the extension. Self-disables inside it | `window.chrome` |
 | `popup.html` | 179 | Popup markup | n/a |
-| `vi-quality.js` | 999 | Conservation anchors, window alignment and refinement acceptance before fluency scoring; uncertain semantics are not certified | `CST_QUALITY` |
+| `vi-quality.js` | 1003 | Conservation anchors, window alignment and refinement acceptance before fluency scoring; uncertain semantics are not certified | `CST_QUALITY` |
 | `site-adapters.js` | 193 | Caption sources for sites with no `<track>`: WebVTT and HLS subtitle parsing, adds TextTracks to the `<video>` | `CST_SITES` |
 | `site-ted.js` | 47 | TED adapter (HLS subtitles from `__NEXT_DATA__` playerData) | registers on `CST_SITES` |
 | `screen-text.js` | 233 | On-screen subtitles: watches the frame's caption band, sends one crop per new caption to `readScreenText` (2.6.4) | `CST_SCREEN` |
 | `lang-detect.js` | 286 | Source language, structural reliability, comparable-track evidence and source notices without AI calls | `CST_LANG` |
-| `version-history.js` | 2438 | Release history data (one entry per version, Vietnamese) for the Settings > Lịch sử phiên bản tab. Single source; `ui.test.js` pins entry 0 to `manifest.version` | `CST_HISTORY` |
+| `version-history.js` | 2446 | Release history data (one entry per version, Vietnamese) for the Settings > Lịch sử phiên bản tab. Single source; `ui.test.js` pins entry 0 to `manifest.version` | `CST_HISTORY` |
 | `version-check.js` | 157 | Warns when the loaded extension version differs from the version on disk | `CST_VERSION_CHECK` |
 | `theme.js` | 42 | Light/Dark theme for the popup and settings page. Applies instantly from `localStorage` to avoid a flash, then syncs from `storage.sync`. Loaded by `popup.html` and `options.html` only, not a content script | `window.CST_THEME` |
 | `build-info.js` | 6 | **Generated** by `tools/bump-version.js`. Never edit | `CST_BUILD` |
@@ -98,9 +98,9 @@ Shared and settings pages:
 - `CST_CACHE` -> `background.js`, `dub-engine.js`
 - `CST_THEME`, `CST_HISTORY`, `CST_BACKUP` -> `options.js`; `CST_VERSION_CHECK` -> `options.js`, `popup.js`
 
-## Tests and tooling (`tests/*.js`: 89 files, ~23,100 lines)
+## Tests and tooling (`tests/*.js`: 95 files, ~23,600 lines)
 
-See `TESTING.md`. Short version: 72 files in `npm test` (the test glob includes new test files automatically), all offline; 4 manual scripts;
+See `TESTING.md`. Short version: 78 files in `npm test` (the test glob includes new test files automatically), all offline; 4 manual scripts;
 12 browser harness pages under `tests/harness/` (`live.html` has its own server, `live-server.js`; `headless.js` runs any of them in a headless Chrome); `tests/pin-cases.py` holds the Python scenarios `share.test.js` runs (`vieneu-pin.py` and the updater in-process, the network scripted, sleeps recorded); `tools/bump-version.js` owns the version number; `tools/git-autoupdate.js` keeps the author's git checkout on origin/main (LaunchAgent, `tests/git-autoupdate.test.js`);
 `tools/doc-sizes.js` (1.9.4) rewrites the Lines column and the counts above, the "~Tests" column of
 `TESTING.md`, and reports what it cannot write: a test file with no row in `TESTING.md`, stale sizes

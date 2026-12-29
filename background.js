@@ -1332,12 +1332,20 @@ function partsReply(parts, extra) {
 // req: { text, voice, model, jobId, parts:[{ key, weight }] }
 //   parts có mặt (lồng tiếng): kiểm tra kho trước, lưu kho TRƯỚC khi trả lời
 //   không có parts (nghe thử trong Cài đặt): trả audio thô, không lưu
-const pendingAudioWrites = new Set();
+// Retain revisions only while a key has requests in progress. After a per-video deletion
+// a fresh render must neither join nor reuse an older flight, even during its hash lookup.
+const activeAudioKeys = new Map();
+function currentAudioPart(req, key) {
+    return req.audioEpoch === audioEpoch && req.audioRevisions.get(key) === activeAudioKeys.get(key)?.revision;
+}
 async function handleSynthesizeSpeech(req) {
-    const keys = new Set();
-    pendingAudioWrites.add(keys);
-    try { return await runSpeechRequest({ ...req, audioEpoch, writableKeys: keys }); }
-    finally { pendingAudioWrites.delete(keys); }
+    const audioRevisions = new Map();
+    try { return await runSpeechRequest({ ...req, audioEpoch, audioRevisions }); }
+    finally {
+        for (const key of audioRevisions.keys()) {
+            if (--activeAudioKeys.get(key).readers === 0) activeAudioKeys.delete(key);
+        }
+    }
 }
 
 async function runSpeechRequest(req) {
@@ -1346,7 +1354,13 @@ async function runSpeechRequest(req) {
     const problem = ttsRequestProblem(req);
     if (problem) return { ok: false, errorType: "invalid", error: `Yêu cầu tạo giọng không hợp lệ (${problem})` };
     const parts = caches && AUDIO && Array.isArray(req.parts) && req.parts.length ? req.parts : null;
-    if (parts) for (const part of parts) req.writableKeys.add(part.key);
+    if (parts) for (const { key } of parts) {
+        if (req.audioRevisions.has(key)) continue;
+        const active = activeAudioKeys.get(key) || { revision: 0, readers: 0 };
+        active.readers++;
+        activeAudioKeys.set(key, active);
+        req.audioRevisions.set(key, active.revision);
+    }
     const engine = req.engine === LOCAL.id ? LOCAL.id : "gemini";
     // Paid voice switched off (cost-policy PAID_TTS): never call Gemini TTS, from any page
     if (engine !== LOCAL.id && !COST.PAID_TTS) return { ok: false, errorType: "disabled", error: "Giọng Gemini trả phí đã tắt, chỉ dùng giọng VieNeu" };
@@ -1357,6 +1371,7 @@ async function runSpeechRequest(req) {
     let reqKey, stoppedEarly = false;
     try {
         reqKey = await CST_CACHE.hashKey(["ttsreq", AUDIO_CACHE_VERSION, req.audioEpoch, engine, req.model || "", req.voice || "", text, req.speak || "", parts ? parts.map(p => p.key) : null]);
+        if (parts) reqKey += ":" + [...req.audioRevisions.values()].join(",");
     } finally {
         stoppedEarly = ttsRegistering.get(jobId) === true;
         if (earlyOwner) ttsRegistering.delete(jobId);
@@ -1468,7 +1483,7 @@ async function synthesize(req, text, parts, signal) {
             // thì audio đã trả tiền vẫn còn, lần sau không phải tạo lại.
             for (const p of pieces) {
                 if (req.audioEpoch !== audioEpoch) break;
-                if (!req.writableKeys.has(p.key)) continue;
+                if (!currentAudioPart(req, p.key)) continue;
                 await caches.audio.set(p.key, { wav: p.wav, duration: p.duration, sampleRate: p.sampleRate });
             }
             return partsReply(pieces, { model, budget: budget.level });
@@ -1608,13 +1623,16 @@ async function localPump() {
     }
 }
 
-// Thời gian chờ theo độ dài câu: bình thường tạo 1 giây lời mất ~0,25 giây (M3). Một lượt vượt
-// xa mức đó là mô hình bị kẹt (log thật: 6 giây audio mất 45 giây, chặn mọi câu khác) ->
-// hủy sớm và tạo lại, thay vì chờ 45 giây rồi bỏ câu.
-function localTimeoutMs(text) {
+// A busy machine can legitimately take longer than real time. Require multiple
+// warm samples and use the median so one stall cannot slow the following queue.
+// Only the existing retry after a timeout gets extra room for a sudden load spike.
+function localTimeoutMs(text, afterTimeout = false) {
     const syl = String(text || "").split(/\s+/).filter(Boolean).length;
     const audioSec = syl / 3.2;
-    return Math.round(Math.min(45, Math.max(8, 4 + audioSec * 0.9)) * 1000);
+    const recent = localSpeed.gan;
+    const median = recent.length >= 3 ? [...recent].sort((a,b) => a-b)[(recent.length - 1) >> 1] : 0;
+    const allowance = Math.max(afterTimeout ? 2 : 0.9, Math.min(2, median * 1.35));
+    return Math.round(Math.min(45, Math.max(8, 4 + audioSec * allowance)) * 1000);
 }
 
 // The server is down: name this OS's way to start it. cst-start.command, which the attempt's own
@@ -1629,7 +1647,8 @@ async function synthesizeLocal(req, text, parts, signal) {
     // Kẹt / audio bất thường: thử lại một lần (lấy mẫu ngẫu nhiên nên lần sau thường bình thường)
     for (let attempt = 0; attempt < 2; attempt++) {
         const queuedAt = Date.now();
-        last = await localSerial(() => synthesizeLocalOnce(req, text, parts, signal, queuedAt), signal);
+        const afterTimeout = last?.errorType === "timeout";
+        last = await localSerial(() => synthesizeLocalOnce(req, text, parts, signal, queuedAt, afterTimeout), signal);
         // a dropped connection mid-body is as passing as a stuck take: free, so tried once more
         if (last.ok || !(last.errorType === "timeout" || last.errorType === "runaway" || last.errorType === "dropped")) return withStartHint(last);
         if (signal && signal.aborted) break;
@@ -1681,12 +1700,12 @@ function localHighPass(voice) {
 // seeked to, 3 to 5 s, for a take that needed ~1 s more. A finished take goes to the store.
 const LOCAL_KEEP_RUNNING_S = 4;
 
-async function synthesizeLocalOnce(req, text, parts, signal, queuedAt = Date.now()) {
+async function synthesizeLocalOnce(req, text, parts, signal, queuedAt = Date.now(), afterTimeout = false) {
     const controller = new AbortController();
     let timedOut = false;
     // Cold: a long limit, so the page-in is not cut off and started again
     const cold = await localIsCold();
-    const limit = cold ? Math.max(localTimeoutMs(text), LOCAL_COLD_TIMEOUT_MS) : localTimeoutMs(text);
+    const limit = cold ? LOCAL_COLD_TIMEOUT_MS : localTimeoutMs(text, afterTimeout);
     let timer = null;
     let sentAt = 0;                     // the server holds this request (its slot is taken)
     // How far the take got, for the error code (1.8.9): a failure before any reply is a server that
@@ -1762,7 +1781,7 @@ async function synthesizeLocalOnce(req, text, parts, signal, queuedAt = Date.now
         if (!pieces) return { ok: false, errorType: "split", error: "Không cắt được audio theo từng đoạn" };
         // stored together; a write never throws and is capped (cst-cache WRITE_TIMEOUT_MS)
         if (req.audioEpoch === audioEpoch) {
-            await Promise.all(pieces.filter(p => req.writableKeys.has(p.key)).map(p => caches.audio.set(p.key, { wav: p.wav, duration: p.duration, sampleRate: p.sampleRate })));
+            await Promise.all(pieces.filter(p => currentAudioPart(req, p.key)).map(p => caches.audio.set(p.key, { wav: p.wav, duration: p.duration, sampleRate: p.sampleRate })));
         }
         timing.processingMs = Date.now() - generatedAt;
         return partsReply(pieces, { model: LOCAL.model, timing });
@@ -1787,9 +1806,9 @@ async function handleAudioCacheDelete(req) {
     // removeNow intersects the candidate set with stored metadata in one scan. A long video
     // can generate tens of thousands of candidate keys even when very few are stored.
     const keys = [...new Set(req.keys.filter(k => typeof k === "string" && k.length > 0 && k.length <= TTS_KEY_MAX))];
-    const deleted = new Set(keys);
-    for (const pending of pendingAudioWrites) {
-        for (const key of pending) if (deleted.has(key)) pending.delete(key);
+    for (const key of keys) {
+        const active = activeAudioKeys.get(key);
+        if (active) active.revision++;
     }
     const removed = await caches.audio.remove(keys, { strict: true });
     return { ok: true, removed };

@@ -177,15 +177,26 @@ Bảng đầy đủ hơn: [Hướng dẫn sử dụng, mục Xử lý sự cố]
   nào bị bỏ.
 - Không có trên Chrome Web Store: bật tiện ích cần chế độ nhà phát triển.
 
-## Dành cho người phát triển
+## Developer release workflow
+
+Run `node tools/local-build.js install` once per checkout. Follow `AGENTS.md` and
+`docs/changes/README.md`. For runtime changes add a note under `docs/changes/`.
+On `main`, collect the pending notes before the final tests.
 
 ```bash
-npm test                     # chạy toàn bộ kiểm thử, không cần mạng, không cần cài gói
-node tools/regress.js        # lưới hồi quy trên mọi video đã rà soát (mô phỏng phát lại)
-node tools/bump-version.js   # tăng số phiên bản sau mỗi lần sửa mã chạy thật
-node tools/publish-share.js --stage    # dựng kho công khai, đẩy lên nhánh staging để cài thử
-node tools/publish-share.js --promote  # chỉ khi cài thử trên staging đạt: đưa đúng bản đó lên main
+node tools/release-changes.js --apply
+npm test
+npm run compare
+node tools/regress.js
 ```
+
+After committing the release, run `node tools/local-build.js verify` and push to
+`origin/main`. Reload the existing unpacked extension in place.
+
+Share distribution is a separate, explicitly requested step. Run
+`node tools/publish-share.js --stage` to test the build on `share-staging`.
+After the installation checks pass, `node tools/publish-share.js --promote`
+promotes that same commit to `share`.
 
 - `manifest.json` giữ số phiên bản thật.
 - `CLAUDE.md` là quy tắc làm việc; `docs/` mô tả kiến trúc: `MAP.md` (từng tệp làm gì), `SUBTITLE.md`

@@ -31,6 +31,7 @@
         tickMs: 50,
         captionHoldMs: 300,        // bridge only short gaps between spoken phrases
         paragraphHorizon: 6,      // bounded speech paragraph; long source silences end the horizon
+        measuredHorizon: 3,       // nearby rendered takes that may justify an earlier catch-up
         paragraphGap: 2,
         paragraphBeam: 8,
         onsetAllowance: 0.15,     // media seconds reserved for the following take to start
@@ -291,9 +292,8 @@
     // Pitch of a speaker read in the first speaker's system voice (S2 was 0.88 before 2.5.2)
     const SPEAKER_PITCH = { S2: 0.88, S3: 1.12, S4: 0.8, S5: 1.2, S6: 0.72, S7: 1.3, S8: 0.95 };
     function createWebSpeechProvider(env) {
-        const synth = env.speechSynthesis;
-        const Utter = env.SpeechSynthesisUtterance;
-        let voices = [];
+        const synth = env?.speechSynthesis;
+        const Utter = env?.SpeechSynthesisUtterance;
         const model = { ...PLAN.DEFAULT_VOICE_MODEL };
         const provider = {
             id: "system",
@@ -301,9 +301,9 @@
             caps: { live: true, prerender: false, rate: true, pitch: true, style: false, ssml: false, timeStretch: false },
             voiceModel: model,
             async init(prefName) {
-                voices = await loadVoices(synth);
-                const vi = voices.filter(v => /^vi/i.test(v.lang || ""));
-                const pref = voices.find(v => v.name === prefName);
+                const voices = typeof Utter === "function" && typeof synth?.speak === "function" ? await loadVoices(synth) : [];
+                const vi = voices.filter(v => /^vi(?:[-_]|$)/i.test(v?.lang || ""));
+                const pref = vi.find(v => v.name === prefName);
                 // Giọng chất lượng cao (Enhanced/Premium/Natural) được ưu tiên
                 const sorted = vi.sort((a, b) => score(b) - score(a));
                 provider.voices = { S1: pref || sorted[0] || null, S2: sorted.find(v => v !== (pref || sorted[0])) || pref || sorted[0] || null };
@@ -340,13 +340,21 @@
     }
 
     function loadVoices(synth) {
+        // An unavailable system catalog must not block another provider's startup.
+        const read = () => {
+            try { return Array.from(synth.getVoices() || []); }
+            catch { return null; }
+        };
         return new Promise(resolve => {
-            const v = synth.getVoices();
-            if (v && v.length) return resolve(v);
-            let settled = false;
-            const done = () => { if (!settled) { settled = true; resolve(synth.getVoices() || []); } };
+            const voices = read();
+            if (!voices || voices.length) return resolve(voices || []);
+            const done = () => {
+                clearTimeout(timer);
+                try { synth.removeEventListener?.("voiceschanged", done); } catch { /* optional API */ }
+                resolve(read() || []);
+            };
+            const timer = setTimeout(done, 1500);
             try { synth.addEventListener("voiceschanged", done, { once: true }); } catch (e) { /* bỏ qua */ }
-            setTimeout(done, 1500);
         });
     }
 
@@ -1562,6 +1570,35 @@
             return { ceiling, lagCeiling, floor };
         }
 
+        // Project the delay that would remain even at the normal ceiling. Only
+        // contiguous, already rendered takes count. A gap ends the forecast so
+        // a dense sentence after a pause cannot rush the current one.
+        measuredCeiling(index, time, remaining, limits, native, syl) {
+            const first = this.plans[index];
+            const estimated = this.voiceSps.get(first.voiceTag || first.speaker) || 0;
+            // A short, noisy sample may limit extra acceleration, never justify it.
+            // The recorded rate excludes silence added for the subtitle slot.
+            const sps = Math.max(native, syl >= SYNC.paceCompMinSyl ? estimated * 0.9 : estimated || 4.5);
+            const speed = Math.max(1, this.d.video?.playbackRate || 1);
+            const spokenLimit = Math.min(SYNC.paceCeilingMax + 0.1, SYNC.maxSpokenSps / Math.max(1, sps)) / speed;
+            const upper = Math.min(spokenLimit, limits.lagCeiling + SYNC.catchUpMax * 1.5, this.userMaxRate() || Infinity);
+            if (upper <= limits.ceiling) return limits.ceiling;
+            let finish = time, pressure = 0;
+            for (let i = index; i < index + SYNC.measuredHorizon; i++) {
+                const line = this.plans[i], next = this.plans[i + 1];
+                if (!next || next.start - line.end > SYNC.rateMemory || !this.rendered.get(next.id)?.duration) break;
+                const duration = i === index ? remaining : this.rendered.get(line.id).duration;
+                const pace = i === index ? limits.ceiling : this.paceLimits(line, time).ceiling;
+                finish += duration / pace + gapAfter(line, next) + SYNC.onsetAllowance;
+                const delay = finish - next.start;
+                if (delay <= 0 || this.pendingTranslationBefore(next)) break;
+                pressure = Math.max(pressure, delay / (i - index + 1));
+            }
+            // Ramp into the reserved headroom. Normal transition limits, heard
+            // pace smoothing and the user's maximum still govern the actual rate.
+            return limits.ceiling + (upper - limits.ceiling) * Math.min(1, pressure / SYNC.lateStart);
+        }
+
         estimateDuration(p) {
             const syl = p.phrases.reduce((sum, ph) => sum + ph.syl, 0);
             const nominal = this.provider.naturalSps ? this.provider.naturalSps(p.speaker) : 4.5;
@@ -1742,6 +1779,10 @@
             const stepUp = recent && overruns ? SYNC.rateStepUpOverrun : SYNC.rateStepUp;
             if (recent) want = Math.max(last - stepDown, Math.min(last + stepUp, want));
             let ceiling = lag > SYNC.lagBoostAt ? lim.lagCeiling : lim.ceiling;
+            if (complete && next && !pauseAfterLine && this.rendered.get(next.id)?.duration) {
+                ceiling = Math.max(ceiling, this.measuredCeiling(i, t, r.duration - offset, lim, native, syl));
+                lim.lagCeiling = Math.max(lim.lagCeiling, ceiling);
+            }
             // Vừa bắt kịp (trần trở về 1,3x): hạ tốc độ từ từ, không tụt 0,1 trong một câu
             // (from the rate really played, not the heard-pace reference)
             if (recent) ceiling = Math.max(ceiling, Math.min(lim.lagCeiling, this.lastRate - SYNC.rateStepDown));

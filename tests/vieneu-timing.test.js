@@ -11,6 +11,34 @@ function pcm(seconds = 2) {
     return data;
 }
 
+test("local timeouts adapt to sustained slow speech generation without rewarding isolated stalls", () => {
+    const { localTimeoutMs, ghiTocDoTao } = bgEnv(() => { throw Error("Unexpected network call"); }).sandbox;
+    const line = "từ ".repeat(32);
+    assert.equal(localTimeoutMs(line), 13000);
+    assert.equal(localTimeoutMs(line, true), 24000);
+    for (const rtf of [0.25, 10, 0.4]) ghiTocDoTao(rtf, 1);
+    assert.equal(localTimeoutMs(line), 13000);
+    for (const rtf of [1.2, 1.1, 1.5]) ghiTocDoTao(rtf, 1);
+    assert.equal(localTimeoutMs(line), 20200);
+    assert.equal(localTimeoutMs("xin chào", true), 8000);
+    assert.equal(localTimeoutMs(line.repeat(10), true), 45000);
+    for (let i = 0; i < 5; i++) ghiTocDoTao(0.3, 1);
+    assert.equal(localTimeoutMs(line), 13000);
+});
+
+test("only a genuine timeout receives the longer second attempt", async () => {
+    for (const errorType of ["timeout", "runaway", "dropped", "invalid"]) {
+        const { sandbox } = bgEnv(() => { throw Error("Unexpected network call"); });
+        const extra = [];
+        sandbox.synthesizeLocalOnce = async (...args) => {
+            extra.push(args[5]);
+            return extra.length === 1 ? { ok: false, errorType } : { ok: true };
+        };
+        await sandbox.synthesizeLocal({}, "Xin chào", [], new AbortController().signal);
+        assert.deepEqual(extra, errorType === "invalid" ? [false] : [false, errorType === "timeout"]);
+    }
+});
+
 test("serialized local jobs report queue wait separately, while cached takes do not create a timing sample", async () => {
     let sent = 0, firstStarted;
     const started = new Promise(resolve => { firstStarted = resolve; });

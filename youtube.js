@@ -61,6 +61,7 @@ const yt = {
     soNhomDaDich: 0,
     tongSoNhom: 0,
     vfcId: null,
+    syncOwner: null,
     unbindVideo: null,
     panelOpen: false,     // bản chép lời đang mở: phụ đề nhường chỗ
     screen: null          // on-screen subtitle reader (ytBatDauDocChuTrenHinh) while it runs
@@ -1147,9 +1148,13 @@ function ytAdShowing() {
 function ytBatDauDongBo() {
     ytDungDongBo();
 
+    // A pending frame may already be queued when stop runs. A new session can
+    // reuse the same video element before that old callback is delivered.
+    const owner = yt.syncOwner = { video: yt.videoEl };
+    const current = () => yt.syncOwner === owner && yt.active && !yt.dead && yt.videoEl === owner.video;
     let lastMissingCue = -1;
     const capNhat = () => {
-        if (!yt.active) return;
+        if (!current()) return;
 
         const video = yt.videoEl;
         const overlay = yt.overlay;
@@ -1191,26 +1196,26 @@ function ytBatDauDongBo() {
         ytVePhuDe(overlay, viCue, enText, { dim: !viCue && needsTranslation });
     };
 
-    if (yt.videoEl && typeof yt.videoEl.requestVideoFrameCallback === "function") {
+    if (owner.video && typeof owner.video.requestVideoFrameCallback === "function") {
         const vong = () => {
-            if (!yt.active) return;
+            if (!current()) return;
             capNhat();
-            yt.vfcId = yt.videoEl.requestVideoFrameCallback(vong);
+            if (current()) yt.vfcId = owner.video.requestVideoFrameCallback(vong);
         };
-        yt.vfcId = yt.videoEl.requestVideoFrameCallback(vong);
+        yt.vfcId = owner.video.requestVideoFrameCallback(vong);
         // Audio can advance between video frames, including while the voice drains after EOF.
         const vongCham = () => {
-            if (!yt.active) return;
+            if (!current()) return;
             const dubbing = window.CST_DUB?.dub?.enabled;
-            if (yt.videoEl && (yt.videoEl.paused || dubbing)) capNhat();
-            yt.rafId = setTimeout(vongCham, dubbing ? 100 : 250);
+            if (owner.video.paused || dubbing) capNhat();
+            if (current()) yt.rafId = setTimeout(vongCham, dubbing ? 100 : 250);
         };
         yt.rafId = setTimeout(vongCham, 250);
     } else {
         const vong = () => {
-            if (!yt.active) return;
+            if (!current()) return;
             capNhat();
-            yt.rafId = requestAnimationFrame(vong);
+            if (current()) yt.rafId = requestAnimationFrame(vong);
         };
         yt.rafId = requestAnimationFrame(vong);
     }
@@ -1219,9 +1224,11 @@ function ytBatDauDongBo() {
     if (yt.videoEl) {
         const video = yt.videoEl;
         const datLai = () => {
-            if (!yt.active || yt.videoEl !== video) return;
+            if (!current()) return;
             yt.renderKey = "";
             yt.lastSpokenVi = null;
+            // Ads can seek and change playback rate on the same video element.
+            if (ytAdShowing()) return;
             // Khi tua, kích hoạt dịch khẩn cấp ngay tại thời điểm mới
             if (yt.videoEl) {
                 const seekIdx = ytCueTaiHoacSau(yt.videoEl.currentTime);
@@ -1238,14 +1245,16 @@ function ytBatDauDongBo() {
 }
 
 function ytDungDongBo() {
+    const video = yt.syncOwner?.video || yt.videoEl;
+    yt.syncOwner = null;
     yt.unbindVideo?.();
     yt.unbindVideo = null;
-    if (yt.rafId) {
+    if (yt.rafId != null) {
         if (yt.vfcId != null) clearTimeout(yt.rafId);
         else if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(yt.rafId);
     }
-    if (yt.vfcId && yt.videoEl && typeof yt.videoEl.cancelVideoFrameCallback === "function") {
-        yt.videoEl.cancelVideoFrameCallback(yt.vfcId);
+    if (yt.vfcId != null && typeof video?.cancelVideoFrameCallback === "function") {
+        video.cancelVideoFrameCallback(yt.vfcId);
     }
     yt.rafId = null;
     yt.vfcId = null;

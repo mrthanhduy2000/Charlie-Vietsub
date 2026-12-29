@@ -2197,7 +2197,7 @@ const CS_GEN = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 const CS_BTN = `.cst-cs-btn[data-cst-gen="${CS_GEN}"]`;
 const CS_OVERLAY = `.cst-cs-overlay[data-cst-gen="${CS_GEN}"]`;
-const cs = { viCues: [], origCues: [], renderKey: "", raf: 0, timer: 0, styleKey: "", panelOpen: false, menuOpen: false };
+const cs = { viCues: [], origCues: [], renderKey: "", raf: null, timer: null, renderOwner: null, styleKey: "", panelOpen: false, menuOpen: false };
 
 // The render loop runs every frame and asks where the video and the player box are. Finding them
 // walks the video's ancestors and measures every control-bar button (and, on generic pages, every
@@ -2564,25 +2564,27 @@ function csRender() {
 // requestAnimationFrame) falls back to a plain 100 ms timer.
 function csStartRender() {
     csOverlay();
-    if (cs.raf || cs.timer) return;
+    if (cs.renderOwner) return;
+    const owner = cs.renderOwner = {};
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : null;
+    const tick = () => {
+        if (cs.renderOwner !== owner) return;
+        csRender();
+        if (raf && cs.renderOwner === owner) cs.raf = raf(tick);
+    };
     if (!raf) {
-        cs.timer = setInterval(csRender, 100);
+        cs.timer = setInterval(tick, 100);
         return;
     }
-    const tick = () => {
-        if (!cs.raf) return;
-        csRender();
-        cs.raf = raf(tick);
-    };
     cs.raf = raf(tick);
 }
 
 function csStopRender() {
-    if (cs.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(cs.raf);
-    if (cs.timer) clearInterval(cs.timer);
-    cs.timer = 0;
-    cs.raf = 0;
+    cs.renderOwner = null;
+    if (cs.raf != null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(cs.raf);
+    if (cs.timer != null) clearInterval(cs.timer);
+    cs.timer = null;
+    cs.raf = null;
     cs.renderKey = "";
     const ov = document.querySelector(CS_OVERLAY);
     if (ov) ov.remove();
