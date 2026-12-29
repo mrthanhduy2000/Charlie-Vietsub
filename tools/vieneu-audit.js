@@ -7,7 +7,7 @@ const { createInterface } = require("node:readline");
 const { bgEnv } = require("../tests/bg-env");
 const AUDIO = require("../dub-audio");
 const { LOCAL_TTS } = require("../cost-policy");
-const base = path.join(__dirname, "../tests/harness/lab-data");
+const { passed, readAudit } = require("./vieneu-ledger");
 
 function sweepOrder(tracks) {
     // Start with a dense short sample from each voiced track, then fill the tracks in rounds.
@@ -74,8 +74,8 @@ async function localClient() {
 }
 
 function summary(tracks, data) {
-    const rows = tracks.filter(t => t.length), ok = p => data.get(p.key)?.seconds > 0 && data.get(p.key).cache;
-    const results = [...data.values()].filter(r => r.seconds > 0 && r.cache);
+    const rows = tracks.filter(t => t.length), ok = p => passed(data.get(p.key));
+    const results = [...data.values()].filter(passed);
     const sum = k => results.reduce((n, r) => n + r[k], 0);
     const rtf = results.map(r => r.ms / (r.seconds * 1000)).sort((a,b) => a-b);
     const n = rtf.length;
@@ -91,32 +91,45 @@ function summary(tracks, data) {
         realtime: rtf.filter(v => v < 1).length, cache: results.filter(r=>r.cache).length };
 }
 
-async function main() {
-    const { id, tracks } = JSON.parse(fs.readFileSync(path.join(base, "vieneu-input.json")));
-    const order = sweepOrder(tracks);
-    if (!order.length || !/^[a-f0-9]{64}$/.test(id)) throw Error("Invalid corpus");
-    const file = path.join(base, "vieneu-" + id + ".jsonl");
-    const data = new Map();
-    if (fs.existsSync(file)) for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-        if (!line) continue;
-        try { const item = JSON.parse(line); data.set(item.key, item); } catch { /* interrupted last record */ }
+function pendingRequests(tracks, data) {
+    const todo = new Map();
+    for (const p of sweepOrder(tracks)) {
+        if (!todo.has(p.key) && !passed(data.get(p.key))) todo.set(p.key, p);
     }
-    console.log(summary(tracks, data));
-    if (process.argv.includes("--status")) return;
+    // Retry failed recordings first on resume, without reordering regular probes.
+    return [...todo.values()].sort((a,b) => Number(data.has(b.key)) - Number(data.has(a.key)));
+}
+
+// The isolated test backend holds its disk tier in memory. Reclaim that tier
+// after comparing bytes, including before a retry of a malformed recording.
+async function reclaimBatch(worker, count, failed) {
+    if (!failed && count % 64) return;
+    const cleared = await worker.send({ action: "cacheClear", which: "audio" });
+    if (!cleared.ok || cleared.audio?.count !== 0) throw Error("Cannot reset the isolated audit cache");
+}
+
+async function main() {
+    const audit = readAudit();
+    const state = summary(audit.tracks, audit.data);
+    console.log({ ...state, attempts: audit.attempts, rejected: audit.rejected });
+    const full = process.argv.includes("--full");
+    if (process.argv.includes("--status") || state.validated === state.required ||
+        (!full && state.covered === state.speech && !state.failed)) return;
     const client = await localClient();
     const worker = bgEnv(client.fetch, {}, { paidTts: false });
     try {
         const health = await worker.send({ action: "localTtsStatus" });
         if (!health.running) throw Error("No local voice");
         console.log("Ready", health.backend, health.model);
-        const limit = process.argv.includes("--full") ? Infinity : tracks.filter(t => t.length).length;
+        // Re-read after VieNeu holds the writer lock. No two processes may accept
+        // the same missing work, even when both had read an older checkpoint.
+        const { tracks, data, file } = readAudit();
+        if (file !== audit.file) throw Error("Inputs changed during startup");
         let count = 0, consecutive = 0;
-        const attempted = new Set();
-        for (const p of order) {
-            const passed = x => data.get(x.key)?.seconds > 0 && data.get(x.key).cache;
-            if (attempted.has(p.key) || passed(p)) continue;
-            if (limit !== Infinity && tracks.every(t => !t.length || t.some(passed))) break;
-            attempted.add(p.key);
+        const queue = pendingRequests(tracks, data);
+        const retries = new Set();
+        for (const p of queue) {
+            if (!full && !data.has(p.key) && tracks.every(t => !t.length || t.some(x => passed(data.get(x.key))))) break;
             const request = { ...p, action: "synthesizeSpeech", engine: "vieneu", parts: [{ key: p.key, weight: 1 }] };
             const result = await worker.send(request);
             const row = { key: p.key };
@@ -139,12 +152,18 @@ async function main() {
             count++;
             if (count <= 3 || count % 20 === 0 || row.error) console.log(JSON.stringify({ count, last: row.error || "ok", ...summary(tracks,data) }));
             if (consecutive === 4) throw Error("Four failures in sequence");
+            await reclaimBatch(worker, count, row.error);
+            if (full && row.error && !retries.has(p.key)) {
+                // A busy interval should not govern the entire audit. Recheck once later.
+                retries.add(p.key);
+                queue.push(p);
+            }
         }
         const end = summary(tracks, data);
         console.log(end);
         if (end.covered !== end.speech || end.failed || end.measured !== end.cache ||
-            (limit === Infinity && end.validated !== end.required)) process.exitCode = 1;
+            (full && end.validated !== end.required)) process.exitCode = 1;
     } finally { client.close(); }
 }
 if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1; });
-module.exports = { summary, sweepOrder, signalCheck };
+module.exports = { summary, sweepOrder, signalCheck, pendingRequests, reclaimBatch };

@@ -1,11 +1,20 @@
 """Local-only speech audit using an installed VieNeu app, without an HTTP listener."""
 import asyncio
 import base64
+import fcntl
 import json
 import logging
 import os
 import sys
 from pathlib import Path
+
+# The OS releases this lock even after a crash. Acquire before loading ONNX.
+lock_file = Path(__file__).resolve().parents[1] / "tests" / "harness" / "lab-data" / "vieneu-writer.lock"
+writer_lock = lock_file.open("a")
+try:
+    fcntl.flock(writer_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit("A local VieNeu audit is already running.")
 
 out = sys.stdout
 sys.stdout = sys.stderr

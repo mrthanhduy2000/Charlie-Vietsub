@@ -28,7 +28,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         tab.addEventListener("click", () => selectPanel(tab.dataset.tab, false));
         tab.addEventListener("keydown", e => {
             const last = navTabs.length - 1;
-            const to = { ArrowRight: i === last ? 0 : i + 1, ArrowLeft: i === 0 ? last : i - 1, Home: 0, End: last }[e.key];
+            const next = i === last ? 0 : i + 1, previous = i === 0 ? last : i - 1;
+            const to = { ArrowRight: next, ArrowLeft: previous, ArrowDown: next, ArrowUp: previous, Home: 0, End: last }[e.key];
             if (to === undefined) return;
             e.preventDefault();
             selectPanel(navTabs[to].dataset.tab, true);
@@ -39,6 +40,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
 
     // ========================================================
+    // Popup shortcuts target known settings tabs only.
+    const requestedTab = window.location?.hash?.slice(1);
+    if (requestedTab && [...navTabs].some(t => t.dataset.tab === requestedTab)) selectPanel(requestedTab, true);
+
     // 2. KIỂU PHỤ ĐỀ (dùng chung subtitle-style.js với trang video)
     // ========================================================
     const S = window.CST_STYLE;
@@ -46,6 +51,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const defaultSubStyle = { ...S.DEFAULT_STYLE };
 
     const $ = id => document.getElementById(id);
+    const statusEl = $("saveStatus");
     const subModeSingle = $("subModeSingle");
     const subModeDual = $("subModeDual");
     const previewBox = $("previewBox");
@@ -553,49 +559,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     refreshModelStatus();
 
     // ---- Bộ nhớ đệm ----
-    const fmtMB = b => (b / 1048576 < 0.1 ? `${Math.round(b / 1024)} KB` : b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${(b / 1048576).toFixed(1)} MB`);
-    async function showCacheStats(res) {
-        const r = res || await bgSend({ action: "cacheStats" });
-        const trEl = document.getElementById("cacheTr"), auEl = document.getElementById("cacheAudio");
-        if (!r?.ok) {
-            if (trEl) trEl.textContent = "Chưa đọc được dữ liệu. Hãy mở cài đặt từ tiện ích và thử lại.";
-            if (auEl) auEl.textContent = "";
-            return;
-        }
-        if (trEl) trEl.textContent = !r.tr ? "Chưa đọc được kho bản dịch." : `${fmtMB(r.tr.bytes + (r.local ? r.local.bytes : 0))} · ${r.tr.count} đoạn (tối đa ${fmtMB(r.tr.maxBytes)})`;
-        // ~61 MB of voice for a 13-minute video (background.js AUDIO_CACHE_MAX_BYTES)
-        if (auEl) auEl.textContent = !r.audio ? "Chưa đọc được kho âm thanh." : `${fmtMB(r.audio.bytes)} · ${r.audio.count} đoạn audio, khoảng ${Math.round(r.audio.bytes / 64e6)} video (tối đa ${fmtMB(r.audio.maxBytes)})`;
-        // Saved videos and how many are new since the last quality review (background.js REVIEW_MARK)
-        const v = r.videos, vidEl = document.getElementById("cacheVideos"), revEl = document.getElementById("cacheReview");
-        if (!v) return;
-        if (vidEl) vidEl.textContent = `${v.count} / ${v.max} video · khoảng ${fmtMB(v.bytes)}. Video thứ ${v.max + 1} sẽ thay video cũ nhất.`;
-        if (revEl) {
-            const day = new Date(v.until).toLocaleDateString("vi-VN");
-            const range = v.fresh > 1 ? ` (số ${v.reviewed + 1} đến ${v.reviewed + v.fresh})` : v.fresh === 1 ? ` (số ${v.reviewed + 1})` : "";
-            revEl.textContent = `Đã rà soát video số 1 đến ${v.reviewed}, tới ngày ${day} (còn lưu ${v.count - v.fresh}). Video mới chưa rà soát: ${v.fresh} / ${v.max}${range}.` +
-                (v.fresh >= v.max ? " Kho đã đầy, hãy rà soát trước khi lưu thêm." : "");
-        }
-    }
-    const clearCache = which => async () => {
-        const label = { tr: "bản dịch", audio: "audio", all: "toàn bộ bộ nhớ đệm" }[which];
-        if (!confirm(`Xóa ${label} đã lưu? Lần xem sau sẽ phải gọi Gemini lại cho những nội dung này.`)) return;
-        const r = await bgSend({ action: "cacheClear", which });
-        if (!r?.ok) return flashStatus(`⚠ Chưa xóa được ${label}. Hãy thử lại.`);
-        showCacheStats(r);
-        flashStatus(`✓ Đã xóa ${label}.`);
-    };
-    document.getElementById("clearTrCache")?.addEventListener("click", clearCache("tr"));
-    document.getElementById("clearAudioCache")?.addEventListener("click", clearCache("audio"));
-    document.getElementById("clearAllCache")?.addEventListener("click", clearCache("all"));
-    // Only the saved videos the last quality review covered; the new batch stays
-    document.getElementById("clearReviewedVideos")?.addEventListener("click", async () => {
-        if (!confirm("Xóa bản dịch của những video đã được rà soát? Video mới chưa rà soát được giữ nguyên. Xem lại một video đã xóa sẽ phải dịch lại (tốn phí Gemini).")) return;
-        const r = await bgSend({ action: "cacheClear", which: "reviewed" });
-        if (!r?.ok) return flashStatus("⚠ Chưa xóa được video đã rà soát. Hãy thử lại.");
-        showCacheStats(r);
-        flashStatus(`✓ Đã xóa ${(r && r.removed) || 0} video đã rà soát.`);
-    });
-    try { showCacheStats(); } catch (e) { /* ngoài extension */ }
+    bindCachePanel($, bgSend, flashStatus);
 
     if (optUseAiBox) optUseAiBox.checked = savedAi.useAi !== false;
     if (geminiKeyInput) geminiKeyInput.value = savedAi.geminiApiKey || "";
@@ -1148,9 +1112,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         try { if (HW && running) may = await HW.readMachine(); } catch { /* Optional device details. */ }
         if (currentCheck !== voiceCheck) return !!vieneuRunning;
         const mayTa = may && HW.describeMachine(may) ? ` Máy: ${HW.describeMachine(may)}.` : "";
-        const tocChamLai = HW && HW.sustainableRate(rtf) ? ` Phát video ở tốc độ ${String(HW.sustainableRate(rtf)).replace(".", ",")}× thì giọng theo kịp.` : "";
+        const tocChamLai = HW && HW.sustainableRate(rtf) ? ` Thử phát video ở ${String(HW.sustainableRate(rtf)).replace(".", ",")}× nếu giọng bị trễ.` : "";
         const speedReliable = r.samples == null || r.samples >= 4;
-        const tocDo = rtf && !speedReliable ? `<br>Đang đo tốc độ tạo giọng ổn định (${r.samples}/4 lượt). Thời gian chờ hàng đợi không được tính là tốc độ sinh giọng.` : rtf ? `<br>Tốc độ tạo giọng đo được: <b>${rtf.toFixed(2)}</b> (tạo 1 giây lời nói mất ${rtf.toFixed(2)} giây).${mayTa} ${rtf < 0.4 ? "Tốt." : rtf < 0.8 ? "Hơi chậm, giọng vẫn kịp." : "Các lượt sinh giọng gần đây đang chậm. Cần kiểm tra tải máy chủ và hàng đợi trước khi kết luận nguyên nhân." + tocChamLai}` : "";
+        const tocDo = rtf && !speedReliable ? `<br>Đang đo tốc độ tạo giọng ổn định (${r.samples}/4 lượt). Thời gian chờ hàng đợi không được tính là tốc độ sinh giọng.` : rtf ? `<br>Tốc độ tạo giọng đo được: <b>${rtf.toFixed(2)}</b> (tạo 1 giây lời nói mất ${rtf.toFixed(2)} giây).${mayTa} ${rtf < 0.4 ? "Tốt." : rtf < 0.8 ? "Đoạn nhiều lời vẫn có thể trễ." : "Các lượt sinh giọng gần đây đang chậm. Cần kiểm tra tải máy chủ và hàng đợi trước khi kết luận nguyên nhân." + tocChamLai}` : "";
         localStatusEl.innerHTML = running
             ? `<div class="cst-note-title">✓ Máy chủ VieNeu đang chạy trên máy này (${r.model === LOCAL.model ? LOCAL.modelLabel : esc(r.model || "không rõ model")})</div><div class="cst-note-body">Miễn phí, chạy trên máy này, lời thoại không gửi ra ngoài.${tocDo}</div>`
             : `<div class="cst-note-title">Máy chủ VieNeu chưa sẵn sàng</div><div class="cst-note-body">${autostartSteps()}</div>`;
@@ -1213,6 +1177,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (gVoice2Sel) gVoice2Sel.value = dubSaved.dubGeminiVoice2;
     const maxRateSel = document.getElementById("dubMaxRate");
     if (maxRateSel) maxRateSel.value = String(Number(dubSaved.dubMaxRate) || 0);
+    const showRateHelp = () => {
+        const el = $("rateHelp");
+        if (!el) return;
+        const cap = Number(maxRateSel?.value);
+        const message = costModeSel?.value === "subtitles"
+            ? "Chế độ Chỉ phụ đề đang tắt lồng tiếng. Bạn có thể đổi chế độ ở mục Dịch & AI."
+            : cap > 0
+                ? `Giọng tự điều chỉnh đến tối đa ${String(cap).replace(".", ",")}×. Câu dài có thể trễ để đọc đủ lời.`
+                : "Giọng tự điều chỉnh nhịp theo từng câu để đọc đủ lời. Chọn mức thấp hơn nếu bạn muốn nghe chậm hơn.";
+        if (el.textContent !== message) el.textContent = message;
+    };
+    maxRateSel?.addEventListener("change", showRateHelp);
+    costModeSel?.addEventListener("change", showRateHelp);
+    showRateHelp();
     if (ttsModelInput) {
         ttsModelInput.value = dubSaved.dubTtsModel || "";
         ttsModelInput.placeholder = COST.DEFAULT_MODELS.tts;
@@ -1234,8 +1212,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ========================================================
     // 6. LƯU TẤT CẢ CÀI ĐẶT
     // ========================================================
-    const statusEl = document.getElementById("saveStatus");
-
     function flashStatus(msg) {
         if (!statusEl) return;
         statusEl.textContent = msg;
@@ -1722,6 +1698,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         populateStyleInputs();
         renderMoneyControls();
         showModeDesc();
+        showRateHelp();
         capNhatHienThi();
         veNhanLongTieng();
         renderReadiness();
@@ -1915,4 +1892,85 @@ function bindVoicePreview({
         } catch { failed(); }
         finally { if (live()) testBtn.disabled = false; }
     });
+}
+
+// Local video snapshots and IndexedDB segments have different units and eviction rules.
+function bindCachePanel(get, send, flash) {
+    const actions = {
+        clearTrCache: { which: "tr", label: "bản dịch", question: "Xóa các đoạn dịch, bản lưu video, tiến độ và thuật ngữ đã học? Giọng đọc và thuật ngữ riêng được giữ lại. Xem lại có thể phát sinh phí Gemini." },
+        clearAudioCache: { which: "audio", label: "giọng đọc", question: "Xóa giọng đọc đã lưu? Bản dịch và tiến độ vẫn còn. VieNeu sẽ tạo lại giọng trên máy khi cần." },
+        clearReviewedVideos: { which: "reviewed", label: "bản lưu đã rà soát", question: "Chỉ xóa bản lưu YouTube thuộc đợt đã rà soát? Bản lưu mới, các đoạn dịch dùng lại và giọng đọc vẫn còn." },
+        clearAllCache: { which: "all", label: "bộ nhớ đệm", question: "Xóa bản dịch, tiến độ, thuật ngữ đã học và giọng đọc? Cài đặt, thuật ngữ riêng và lịch sử chi phí vẫn còn. Xem lại có thể phát sinh phí Gemini." }
+    };
+    const controls = [...Object.keys(actions), "cacheRefresh"].map(get).filter(Boolean);
+    const message = get("cacheMessage"), grid = get("cacheGrid");
+    const format = n => n.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
+    const bytes = n => n >= 1024 ** 3 ? `${format(n / 1024 ** 3)} GB`
+        : n >= 1024 ** 2 ? `${format(n / 1024 ** 2)} MB`
+        : n >= 1024 ? `${format(n / 1024)} KB` : `${n} B`;
+    const valid = x => Number.isFinite(x) && x >= 0;
+    const text = (id, value) => { const el = get(id); if (el) el.textContent = value; };
+    const say = (line, error = false) => {
+        if (!message) return;
+        message.dataset.state = error ? "error" : "info";
+        message.textContent = line;
+    };
+    function showStore(id, store) {
+        const meter = get(id + "Meter");
+        const ok = valid(store?.bytes) && valid(store?.count);
+        const capped = ok && valid(store.maxBytes) && store.maxBytes > 0;
+        const size = ok ? bytes(store.bytes) : "";
+        text(id, ok ? `${format(store.count)} đoạn · ${size}${capped ? " / " + bytes(store.maxBytes) : ""}` : "Chưa đọc được dung lượng.");
+        if (meter) {
+            meter.hidden = !capped;
+            if (capped) {
+                meter.max = store.maxBytes;
+                meter.value = Math.min(store.bytes, store.maxBytes);
+                meter.setAttribute("aria-valuetext", `${size} trên ${bytes(store.maxBytes)}`);
+            }
+        }
+        return ok;
+    }
+    function render(stats) {
+        const tr = showStore("cacheTr", stats?.tr);
+        const audio = showStore("cacheAudio", stats?.audio);
+        const local = stats?.local, v = stats?.videos;
+        const videos = valid(v?.count) && valid(v?.max) && valid(v?.fresh);
+        text("cacheLocal", valid(local?.bytes) ? `Khoảng ${bytes(local.bytes)} · gồm cả thuật ngữ đã học` : "Chưa đọc được dung lượng.");
+        text("cacheVideos", videos ? `${v.count} / ${v.max} video đã lưu` : "Chưa đọc được số video.");
+        text("cacheReview", videos ? `Video mới chưa rà soát: ${v.fresh} / ${v.max}.` : "");
+        return tr && audio && videos && valid(local?.bytes) && !stats?.partial;
+    }
+    let busy = false;
+    async function run(id) {
+        if (busy) return;
+        const action = actions[id];
+        if (action && !confirm(action.question)) return;
+        busy = true;
+        // Leave the focused control in the tab order during the request.
+        for (const btn of controls) btn.setAttribute("aria-disabled", "true");
+        grid?.setAttribute("aria-busy", "true");
+        if (id) say(action ? "Đang xóa…" : "Đang đọc dung lượng…");
+        try {
+            const response = await send(action ? { action: "cacheClear", which: action.which } : { action: "cacheStats" });
+            if (!response?.ok) throw Error("Cache operation failed");
+            const complete = render(response);
+            const done = action?.which === "reviewed" ? `Đã xóa ${response.removed || 0} bản lưu đã rà soát.`
+                : action ? `Đã xóa ${action.label}.` : id ? "Đã cập nhật số liệu." : "";
+            const partial = "Chưa đọc đủ số liệu. Hãy thử làm mới.";
+            say(complete ? done : action ? done + " " + partial : partial, !complete);
+            if (action) flash("✓ " + done);
+        } catch {
+            render(null);
+            const error = action ? `Chưa xóa được ${action.label}. Hãy làm mới số liệu rồi thử lại.` : "Chưa đọc được dữ liệu. Hãy thử làm mới.";
+            say(error, true);
+            if (action) flash("⚠ " + error);
+        } finally {
+            for (const btn of controls) btn.setAttribute("aria-disabled", "false");
+            grid?.setAttribute("aria-busy", "false");
+            busy = false;
+        }
+    }
+    for (const btn of controls) btn.addEventListener("click", () => run(btn.id));
+    return run();
 }

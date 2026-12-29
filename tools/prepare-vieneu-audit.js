@@ -55,6 +55,12 @@ async function main() {
     }
     if (!tracks.length) throw Error("No inputs");
     const payload = JSON.stringify(tracks);
+    if (process.argv.includes("--check")) {
+        const existing = JSON.parse(fs.readFileSync(target, "utf8"));
+        if (JSON.stringify(existing.tracks) !== payload) throw Error("Voice requests changed since this audit was prepared");
+        console.log("All input requests, audio keys and timings match the pending audit.");
+        return;
+    }
     const hash = createHash("sha256").update(payload);
     for (const name of ["background.js", "cost-policy.js", "dub-audio.js", "tools/vieneu-asgi.py"]) {
         hash.update(fs.readFileSync(path.join(__dirname, "..", name)));
@@ -68,4 +74,4 @@ async function main() {
         takes: tracks.flat().length, unique: new Set(tracks.flat().map(t => t.key)).size }));
 }
 if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1; });
-module.exports = { planTrack };
+module.exports = { planTrack, list };

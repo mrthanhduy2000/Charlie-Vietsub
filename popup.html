@@ -44,16 +44,16 @@
                     </svg>
                     Cài đặt
                 </button>
-                <span class="brand-badge" title="Cập nhật lúc 00:31 30/12/2026">v3.3.5</span>
+                <span class="brand-badge" title="Cập nhật lúc 01:20 30/12/2026">v3.3.6</span>
             </div>
         </header>
 
         <!-- What the page in front of you is doing right now: filled from the page's getStatus reply -->
-        <section class="now-card anim-entry" id="nowCard" style="--delay: 0.05s;" aria-live="polite" hidden>
-            <div class="now-kicker"><span>Đang xem</span><span class="now-site" id="nowSite"></span></div>
+        <section class="now-card anim-entry" id="nowCard" style="--delay: 0.05s;" aria-label="Trạng thái video" hidden>
+            <div class="now-kicker"><span id="nowState" role="status">Đang xem</span><span class="now-site" id="nowSite"></span></div>
             <p class="now-title" id="nowTitle"></p>
             <div class="now-progress" id="nowProgress" hidden>
-                <div class="now-bar"><i id="nowBar"></i></div>
+                <div class="now-bar" id="nowMeter" role="progressbar" aria-label="Tiến độ dịch" aria-valuemin="0" aria-valuemax="100"><i id="nowBar"></i></div>
                 <span class="now-count" id="nowCount"></span>
             </div>
             <p class="now-voice" id="nowVoice" hidden></p>
@@ -79,7 +79,7 @@
                     <span class="setting-desc">Thêm câu gốc để đối chiếu</span>
                 </div>
                 <div class="switch-box">
-                    <input type="checkbox" id="dualMode">
+                    <input type="checkbox" id="dualMode" aria-controls="subOptionsWrapper">
                     <span class="switch-track"></span>
                 </div>
             </label>
@@ -88,7 +88,7 @@
             <div class="sub-options-wrapper" id="subOptionsWrapper">
                 <!-- Sub Option: Original First -->
                 <label class="setting-row sub-option" for="originalFirst">
-                    <div class="sub-tree-indicator"></div>
+                    <div class="sub-tree-indicator" aria-hidden="true"></div>
                     <div class="setting-icon-box sub-icon">
                         <!-- Reorder / Swap Icon SVG -->
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -97,8 +97,8 @@
                         </svg>
                     </div>
                     <div class="setting-label-wrap">
-                        <span class="setting-title">Tiếng Anh ở trên</span>
-                        <span class="setting-desc">Đảo thứ tự câu gốc lên trước tiếng Việt</span>
+                        <span class="setting-title">Câu gốc ở trên</span>
+                        <span class="setting-desc">Đặt tiếng Việt ở dòng dưới</span>
                     </div>
                     <div class="switch-box">
                         <input type="checkbox" id="originalFirst">
@@ -119,7 +119,7 @@
                 </div>
                 <div class="setting-label-wrap">
                     <span class="setting-title">Lồng tiếng Việt</span>
-                    <span class="setting-desc">Đọc bản dịch, hạ nhỏ tiếng gốc</span>
+                    <span class="setting-desc" id="dubModeHint">Đọc bản dịch, hạ nhỏ tiếng gốc</span>
                 </div>
                 <div class="switch-box">
                     <input type="checkbox" id="dubbingMode">

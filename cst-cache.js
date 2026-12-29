@@ -20,6 +20,25 @@
 
     const DB_NAME = "cst-cache";
     const DB_VERSION = 1;
+    // One policy for the extension's reusable data. Changing a size or lifetime
+    // must not change the content keys, schema or quality of a saved translation.
+    const policy = Object.freeze({
+        translationBytes: 30 * 1024 * 1024,
+        translationEntries: 400,
+        audioBytes: 3 * 1024 * 1024 * 1024,
+        audioEntries: 24,
+        pageAudioBytes: 16 * 1024 * 1024,
+        pageAudioEntries: 40,
+        audioResetKey: "cstAudioReset",
+        translationResetKey: "cstTranslationReset",
+        termsAge: 60 * 864e5,
+        courseEntries: 200,
+        videoBytes: 64 * 1024 * 1024,
+        progressAge: 30 * 864e5,
+        progressEntries: 20,
+        progressBytes: 16 * 1024 * 1024,
+        progressRecordBytes: 2 * 1024 * 1024
+    });
     const READ_TIMEOUT_MS = 1500;     // tra kho chậm hơn mức này: coi như trượt, gọi API luôn
     const WRITE_TIMEOUT_MS = 3000;    // ghi / thống kê / xóa treo quá mức này: bỏ qua
 
@@ -115,7 +134,7 @@
                 return run([store + "_meta"], "readwrite", async tx => {
                     const ms = tx.objectStore(store + "_meta");
                     const m = await req(ms.get(key));
-                    if (m) { m.t = t; ms.put(m); }
+                    if (m && t > m.t) { m.t = t; ms.put(m); }
                 });
             },
             async del(store, keys) {
@@ -145,7 +164,7 @@
         return {
             async get(s, k) { const st = m(s); return st.meta.has(k) ? { meta: { ...st.meta.get(k) }, value: st.v.get(k) } : null; },
             async put(s, k, value, meta) { const st = m(s); st.v.set(k, value); st.meta.set(k, { ...meta, k }); },
-            async touch(s, k, t) { const st = m(s); if (st.meta.has(k)) st.meta.get(k).t = t; },
+            async touch(s, k, t) { const meta = m(s).meta.get(k); if (meta && t > meta.t) meta.t = t; },
             async del(s, keys) { const st = m(s); for (const k of keys) { st.v.delete(k); st.meta.delete(k); } },
             async listMeta(s) { return [...m(s).meta.values()].map(x => ({ ...x })).sort((a, b) => a.t - b.t); },
             async clear(s) { data.delete(s); }
@@ -167,11 +186,13 @@
             this.totals = null;            // { bytes, count } (tính lười)
             this.touchQueue = new Map();
             this.readers = new Map();
+            this.deleting = new Map();
+            this.clearing = 0;
             this.mutationChain = Promise.resolve();
         }
 
         l1Get(key) {
-            if (!this.mem.has(key)) return undefined;
+            if (this.clearing || this.deleting.has(key) || !this.mem.has(key)) return undefined;
             const v = this.mem.get(key);
             this.mem.delete(key);
             this.mem.set(key, v);
@@ -179,6 +200,7 @@
         }
 
         l1Set(key, value) {
+            if (this.clearing || this.deleting.has(key)) return;
             this.mem.delete(key);
             this.mem.set(key, value);
             while (this.mem.size > this.memEntries) this.mem.delete(this.mem.keys().next().value);
@@ -191,13 +213,20 @@
         }
 
         async get(key) {
+            if (this.clearing || this.deleting.has(key)) { this.stats.miss++; return null; }
             const hit = this.l1Get(key);
             if (hit !== undefined) { this.stats.l1++; this.scheduleTouch(key); return hit; }
             // Retain a ticket only while a read is pending. A mutation retires every
             // outstanding read of this key without invalidating other keys.
-            const ticket = this.readers.get(key) || { count: 0 };
+            const pending = this.readers.get(key);
+            if (pending) return pending.result;
+            const ticket = {};
             this.readers.set(key, ticket);
-            ticket.count++;
+            ticket.result = this.readOnce(key, ticket);
+            return ticket.result;
+        }
+
+        async readOnce(key, ticket) {
             let rec = null;
             try { rec = await withTimeout(this.b.get(this.store, key), READ_TIMEOUT_MS); } catch (e) { rec = null; this.stats.errors++; }
             if (this.readers.get(key) !== ticket) {
@@ -207,7 +236,7 @@
                 this.stats.miss++;
                 return null;
             }
-            if (--ticket.count === 0) this.readers.delete(key);
+            this.readers.delete(key);
             if (!rec || !rec.meta || rec.meta.v !== this.version) {
                 this.stats.miss++;
                 // Bản ghi phiên bản cũ: xóa cho gọn (không bắt người gọi chờ)
@@ -235,6 +264,7 @@
         }
 
         async flushTouches() {
+            clearTimeout(this.touchTimer);
             this.touchTimer = null;
             const q = [...this.touchQueue];
             this.touchQueue.clear();
@@ -307,6 +337,12 @@
 
         async evictNow() {
             const list = await this.b.listMeta(this.store);
+            // A hot item may have been read since the last two-second touch flush.
+            // Respect its pending access before choosing any eviction victims.
+            if (this.touchQueue.size) {
+                const age = m => Math.max(m.t || 0, this.touchQueue.get(m.k) || 0);
+                list.sort((a,b) => age(a) - age(b));
+            }
             const target = this.maxBytes * 0.85;
             let bytes = list.reduce((a, m) => a + (m.size || 0), 0);
             const victims = [];
@@ -340,19 +376,34 @@
 
         // Xóa đúng các khóa cho trước (ví dụ audio của MỘT video); trả về số mục đã xóa khỏi kho bền
         async remove(keys, { strict = false } = {}) {
-            try { return await withTimeout(this.mutate(() => this.removeNow(keys, strict)), WRITE_TIMEOUT_MS); }
+            // Stop serving old rows at the call boundary, even while earlier
+            // writes are still queued. Keep the fence until the real commit.
+            const want = new Set(keys || []);
+            if (!want.size) return 0;
+            for (const key of want) {
+                this.deleting.set(key, (this.deleting.get(key) || 0) + 1);
+                this.invalidate(key);
+            }
+            const run = this.mutate(async () => {
+                try { return await this.removeNow(want, strict); }
+                finally {
+                    for (const key of want) {
+                        const left = this.deleting.get(key) - 1;
+                        if (left) this.deleting.set(key, left);
+                        else this.deleting.delete(key);
+                    }
+                }
+            });
+            try { return await withTimeout(run, WRITE_TIMEOUT_MS); }
             catch (e) { this.stats.errors++; if (strict) throw e; return 0; }
         }
 
-        async removeNow(keys, strict) {
-            const want = new Set(keys || []);
-            for (const k of want) this.invalidate(k);
+        async removeNow(want, strict) {
             let n = 0;
             try {
                 const list = await this.b.listMeta(this.store);
                 const hit = list.filter(m => want.has(m.k));
                 if (hit.length) await this.b.del(this.store, hit.map(m => m.k));
-                for (const k of want) this.invalidate(k);
                 n = hit.length;
                 // the scan gave the whole store: totals without another one (BACKLOG 12, 1.9.4)
                 const left = list.filter(m => !want.has(m.k));
@@ -362,17 +413,16 @@
         }
 
         async clear({ strict = false } = {}) {
+            this.clearing++;
+            this.mem.clear();
+            this.readers.clear();
+            this.touchQueue.clear();
+            clearTimeout(this.touchTimer);
+            this.touchTimer = null;
             try {
                 await withTimeout(this.mutate(async () => {
-                    const reset = () => {
-                        this.mem.clear();
-                        this.readers.clear();
-                        this.touchQueue.clear();
-                        this.totals = null;
-                    };
-                    reset();
-                    await this.b.clear(this.store);
-                    reset();
+                    try { await this.b.clear(this.store); }
+                    finally { this.totals = null; this.clearing--; }
                 }), WRITE_TIMEOUT_MS);
             } catch (e) { this.stats.errors++; if (strict) throw e; }
         }
@@ -382,12 +432,12 @@
         const backend = opts.backend || (typeof indexedDB !== "undefined" ? idbBackend(["tr", "audio"]) : memoryBackend());
         return {
             backend,
-            tr: new TieredCache(backend, "tr", { version: opts.trVersion || 1, maxBytes: opts.trMaxBytes || 30 * 1024 * 1024, memEntries: 400, now: opts.now }),
-            audio: new TieredCache(backend, "audio", { version: opts.audioVersion || 1, maxBytes: opts.audioMaxBytes || 200 * 1024 * 1024, memEntries: 24, now: opts.now })
+            tr: new TieredCache(backend, "tr", { version: opts.trVersion || 1, maxBytes: opts.trMaxBytes || policy.translationBytes, memEntries: policy.translationEntries, now: opts.now }),
+            audio: new TieredCache(backend, "audio", { version: opts.audioVersion || 1, maxBytes: opts.audioMaxBytes || policy.audioBytes, memEntries: policy.audioEntries, now: opts.now })
         };
     }
 
-    const api = { hashKey, normalizeText, sizeOf, TieredCache, memoryBackend, idbBackend, createCaches };
+    const api = { policy, hashKey, normalizeText, sizeOf, TieredCache, memoryBackend, idbBackend, createCaches };
     if (typeof module === "object" && module.exports) module.exports = api;
     if (root) root.CST_CACHE = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

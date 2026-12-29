@@ -127,6 +127,60 @@ macaroni and cheese|nui phô mai
 winter melon tea|trà bí đao
 winter melon juice|nước bí đao
 `);
+    // Use existing domains so the selected domain set remains stable across updates.
+    // ROAS measures revenue relative to ad spend, not profit after expenses.
+    add("marketing", null, `
+return on ad spend|tỷ suất doanh thu trên chi phí quảng cáo
+conversion lag|độ trễ ghi nhận chuyển đổi
+click-through conversion window|khoảng thời gian ghi nhận chuyển đổi sau lượt nhấp
+view-through conversion window|khoảng thời gian ghi nhận chuyển đổi sau lượt hiển thị
+engaged-view conversion window|khoảng thời gian ghi nhận chuyển đổi sau lượt xem có tương tác
+post-click attribution|phân bổ sau lượt nhấp
+conversion lift study|nghiên cứu mức tăng chuyển đổi
+incrementality test|thử nghiệm đo mức tăng thêm
+geo holdout test|thử nghiệm đối chứng theo khu vực
+holdout group|nhóm đối chứng
+brand lift study|nghiên cứu mức tăng chỉ số thương hiệu
+audience signal|tín hiệu đối tượng
+search term report|báo cáo cụm từ tìm kiếm
+target impression share|tỷ lệ hiển thị mục tiêu
+auction insights report|báo cáo thông tin chi tiết về phiên đấu giá
+ad rank threshold|ngưỡng xếp hạng quảng cáo
+value-based bidding|đặt giá thầu dựa trên giá trị
+campaign experiment|thử nghiệm chiến dịch
+optimized targeting|nhắm mục tiêu được tối ưu hóa
+contextual targeting|nhắm mục tiêu theo ngữ cảnh
+conversion adjustment|điều chỉnh lượt chuyển đổi
+conversion action set|nhóm hành động chuyển đổi
+enhanced conversions for leads|lượt chuyển đổi nâng cao cho khách hàng tiềm năng
+average conversion value|giá trị chuyển đổi trung bình
+assisted conversion|lượt chuyển đổi có đóng góp hỗ trợ
+first-click attribution|phân bổ theo lượt nhấp đầu tiên
+cross-channel attribution|phân bổ trên nhiều kênh
+customer acquisition payback period|thời gian hoàn vốn thu hút khách hàng
+creative fatigue|hiện tượng nhàm chán mẫu quảng cáo
+frequency cap|giới hạn tần suất
+audience overlap|mức độ trùng lặp đối tượng
+ad recall lift|mức tăng khả năng nhớ quảng cáo
+consent mode|chế độ đồng ý
+`);
+    add("health", null, `
+time under tension|thời gian cơ chịu tải
+repetitions in reserve|số lần lặp còn có thể thực hiện
+training volume|khối lượng tập luyện
+sleep fragmentation|giấc ngủ bị gián đoạn
+`);
+    add("academic", null, `
+quasi-experimental design|thiết kế bán thực nghiệm
+counterfactual outcome|kết quả phản thực
+treatment effect|tác động của can thiệp
+selection bias|sai lệch chọn mẫu
+sampling error|sai số chọn mẫu
+nonresponse bias|sai lệch do không phản hồi
+interrater reliability|độ tin cậy giữa những người đánh giá
+observational study|nghiên cứu quan sát
+causal inference|suy luận nhân quả
+`);
     const api = { CST_GLOSSARY_EXTRA_ADD: add, CST_GLOSSARY_EXTRA_REPORT: report };
     if (blocks) api.CST_GLOSSARY_EXTRA_FLUSH = flush;
     if (root) Object.assign(root, api);

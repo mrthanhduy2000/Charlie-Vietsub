@@ -11,6 +11,7 @@ node tools/regress.js                  # ignored review archive and synthetic pl
 node tools/regress.js --with-chrome    # also read enabled Chrome profile video records in memory
 node tools/regress.js --both --progress  # both baselines, reusing archive-only simulations in this run
 # Add --save --review to inspect changes, then type save to accept both local baselines.
+# Add --pace to see simulated first movement separately from scheduled starts.
 ```
 
 `.github/workflows/test.yml` checks Node 22 on every push to main and every pull request.
@@ -37,6 +38,14 @@ baseline. A missing video, scenario or numeric result is a failure. Only explici
 `--videos-only` skips scenarios. Save with `--save` after checking the changes. A partial run
 cannot replace a full baseline. Never commit either baseline or any Chrome record.
 
+### Voice timing
+
+`tools/pace-metrics.js` measures the first movement of each simulated player. Count
+starts more than half a second late, those over two seconds late, and early starts
+separately. Use only positive lag for the sum and percentiles. Count absolute rate
+changes over 0.10 and 0.15 between takes with under 800 ms of projected silence.
+The separate regression field `late` measures scheduling, before simulated decoder delay.
+
 ### Local waveform checks
 
 On a development Mac with the offline VieNeu installation and its Python environment,
@@ -50,12 +59,25 @@ this directory to a release, a public issue or a share. Use only one writer at a
   legitimately produce no spoken text. This is a smoke test only.
 - `node tools/vieneu-audit.js --full` visits all tracks in rounds. This can take many
   hours. Rerun the same command to resume after interruption or retry failed keys.
-  Regenerate the inputs whenever the worker, audio policy or shaping code changes.
+  A lock stops concurrent writers. Each valid key needs complete timing and a cache
+  match. A failed request is retried once after the main sweep. The isolated memory
+  backend is cleared every 64 attempts and on errors. User storage is never cleared.
+- `node tools/prepare-vieneu-audit.js --with-chrome --check` recomputes and compares all
+  requests, timings, and keys without overwriting the ledger. When changing voice output
+  or shaping code, generate fresh inputs outside an active run, even if keys match.
 - `node tools/vieneu-audit.js --status` reads the local checkpoint without starting VieNeu.
   Count complete tracks separately from sampled tracks. Repeated identical provider
   keys need one synthesis and one byte-for-byte replay. Generation seconds exclude
   processing, retries and waiting. Median RTF uses processed duration, while warm raw
   RTF uses total raw duration and omits cold or exceptionally slow calls.
+
+- `node tools/vieneu-replay.js --with-chrome --require-complete` feeds measured WAV
+  durations and generation times into the scheduler. It pins pause variants and models
+  150 ms of request overhead plus a busy decoder. The strict run fails on pending tracks.
+  Omit the last flag for a partial report on complete tracks only. Do not substitute
+  synthetic durations or compare these totals directly with a synthetic baseline.
+  Repeat with `--warm` to simulate a complete worker cache at the start of each
+  video. That diagnostic must observe every onset without a single generation.
 
 The harness uses the real local ASGI application without a network listener, the actual
 worker and an isolated memory cache. It checks format, signal, clipping, unusually short
@@ -67,6 +89,11 @@ through the speakers. The regression counter for late starts uses the simulated 
 
 | File | ~Tests | Covers |
 |---|---|---|
+| `cache-consistency.test.js` | 10 | Shared limits, invalidation, stale reads and write ordering. |
+| `dub-handoff.test.js` | 5 | Handoff wakeups, rate changes and cancellation. |
+| `legacy-article.test.js` | 2 | Duplicate articles versus legitimate repetition. |
+| `playback-controls.test.js` | 7 | Keyboard access, voice state and storage scope. |
+| `vieneu-replay.test.js` | 4 | Isolated cache cleanup, ledger validation and measured timing. |
 | `audio-refresh.test.js` | 1 | Isolate single-key deletion from current and future voice generation. |
 | `dub-lookahead.test.js` | 8 | Use measured adjacent speech while respecting pauses, voices and rate caps. |
 | `share-output.test.js` | 4 | Reject unsafe packaging destinations and preserve user changes. |
@@ -144,7 +171,7 @@ through the speakers. The regression counter for late starts uses the simulated 
 | `regress.test.js` | 4 | Detect missing metrics and incomplete video coverage, deduplicate synthetic Chrome records. |
 | `review.test.js` | 3 | 2.4.7: the slid-run realignment run inside the real `content.js` (`translateWindow`: realigned before the quality check, no refine) and `youtube.js` (`ytGanBanDich` over a window seam, cues redrawn); the review tools' contracts (`REVIEW_MARK` pattern, `tools/regress.js` `compare`) |
 | `glossary-speech.test.js` | 6 | 2.6.0 glossary bridge into the voice, in its own process because it loads the glossary into `dub-speech.js`: kept names tagged English, Vietnamese names and `VI_CAPS` codes untouched, `&` -> and, initials, no stale `GLOSSARY_SAY` entry |
-| `glossary.test.js` | 27 | `glossary.js` data and the protect -> restore round trip in `content.js`: settled renderings, plurals, sentence-start capitals, user rules, groups added after a saved list |
+| `glossary.test.js` | 28 | `glossary.js` data and the protect -> restore round trip in `content.js`: settled renderings, plurals, sentence-start capitals, user rules, groups added after a saved list |
 
 ## The two harnesses that make offline testing possible
 

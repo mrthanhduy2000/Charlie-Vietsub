@@ -1,39 +1,38 @@
-# Handoff for 3.3.5 (lanes A/B/C/D)
+# Handoff for 3.3.6 (lanes A/B/C/D)
 
 ## Implementation
-- In full-speech mode only, measuredCeiling anticipates accumulated lag over contiguous
-  rendered takes. Missing audio, pending translations or a break stop the forecast.
-  A short recording can constrain extra speed, never authorize it. Preserve every word,
-  the user's rate limit, joined-sentence pacing and the auto model default.
-- Recreating one audio key retires the matching in-flight request. Old completions must
-  neither populate the cache nor remove the replacement flight. Test single-key deletion.
-- Preview waits for actual playback, observes the speed cap and handles missing voices
-  or a failing speech API. Vietnamese fallback is opt-in.
-- Reset subtitle callbacks across session boundaries including zero-valued handles.
-  Ignore advertising seeks. Avoid repairing valid loanwords and proper names.
-- Share packaging validates old contents before writing. Keep unknown and linked entries
-  intact. Do not include settings exports, environment files or private test data.
-- The local speech audit records full provider requests and tests real offline synthesis,
-  processing, WAV signal and byte-identical replay in an isolated cache. See TESTING.md.
-- Bound the warm timeout using the median of recent synthesis speeds. Only a timed-out
-  request gets a longer second attempt. Preserve the cold allowance and cancellation.
+- CST_CACHE.policy centralizes budgets, lifetimes and invalidation names. See CACHE.md.
+  Fence obsolete in-flight reads, writes and page audio. Never change a stored key,
+  schema or user data just to invalidate a memory copy. Cross-store resets are not atomic.
+- In full-speech mode, wake ready audio at existing cue boundaries, cancel stale timers
+  and count measured startup against a bounded part of the intended rest. Keep natural
+  rate transitions, the user cap, all words and the default auto model.
+- The popup follows post-translation audio and ignores cancelled retries. Settings
+  separate store sizes and deletion scopes. Test both themes and reduced motion.
+- Extend existing domain terms without evicting translations. Flag high-confidence
+  duplicate articles for repair when a user revisits a stale translation.
 
 ## Open validation
-- Finish the local full speech run. The smoke pass is only sample coverage. Resume with
-  node tools/vieneu-audit.js --full when no other writer is active. Check --status first.
-  A local ASGI render measures neither Chrome speaker onset nor word-level correctness.
-- Check real playback, billing, dense speech and perceived onset. Catching up earlier
-  may increase silence when following audio is unavailable. Inspect pauses separately.
-- Blind listening, pitch, accents, speaker attribution outside edited news and false comma
+- A full local waveform run is in progress. Check node tools/vieneu-audit.js --status.
+  Confirm node tools/prepare-vieneu-audit.js --with-chrome --check before resuming.
+  Only use node tools/vieneu-audit.js --full if the previous writer stopped.
+  Keep private inputs and metrics in ignored lab-data. Do not regenerate live inputs.
+- When complete, run node tools/vieneu-replay.js --with-chrome --require-complete
+  and repeat with --warm. Keep measured audio, simulated playback and actual Chrome
+  listening separate. See TESTING.md. Only count valid timing and cache matches.
+- Check real playback, billing, dense speech and first audible onset. Catching up
+  earlier can lengthen pauses waiting for data. Listen for pace changes and pitch.
+- Blind listening, accents, speaker attribution outside edited news and false comma
   insertions still need review. Separate perceived pauses from written punctuation.
-- Check new ASR against original audio, especially source-language discrepancies, incomplete
+- Check ASR against original audio, especially source-language discrepancies, incomplete
   documentary captions, semantic omissions, causality, conditions, names and pronouns.
 - Improve human labels for domain, word sense and language coverage beyond English.
-- Continue checking native fullscreen, overlay fade, sparse subtitles, TED embed and hold,
-  macOS update installation, old UI notes and sidebar wording.
+- Continue checking native fullscreen, overlay fade, sparse subtitles, TED embed and
+  hold, macOS update installation, old UI notes and sidebar wording.
 
 ## Release
-- Use node tools/regress.js --both --progress --save --review to inspect both comparisons
-  before approving local baselines. Keep all personal data and measurements out of Git.
-- Verify the current main commit and manifest before integration. Never force-push.
-  Reload the existing unpacked extension in place. Do not uninstall or duplicate it.
+- Use node tools/regress.js --both --progress --save --review --pace. Inspect both
+  comparisons before approving local baselines. Never publish inputs or measurements.
+- Verify remote main, manifest and working file hashes. The local Git metadata may lag
+  when this checkout is read-only under .git. Never force-push, reset or discard files.
+- Reload the existing unpacked extension in place. Do not uninstall or duplicate it.

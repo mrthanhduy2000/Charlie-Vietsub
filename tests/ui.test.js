@@ -85,9 +85,13 @@ test("nút trên thanh điều khiển YouTube: báo trạng thái bật/tắt; 
 
 // Thẻ thông báo dựng bằng DOM thật của trang: phải hiện trong trình phát, đọc được bằng
 // trình đọc màn hình, có nút thao tác, và TỰ ẩn (không chặn người xem như alert)
-test("thông báo nhỏ: hiện trong trình phát, có role=status, nút thao tác chạy đúng, tự ẩn", async () => {
+test("thông báo nhỏ: hiện trong trình phát, có role=status, nút thao tác chạy đúng, tự ẩn", () => {
     const dom = miniDom();
     const sb = loadContent(dom);
+    const { Clock } = require("./dub-sim.js");
+    const clock = new Clock();
+    sb.setTimeout = clock.setTimeout.bind(clock);
+    sb.clearTimeout = clock.clear.bind(clock);
     let bam = 0;
     const box = sb.CST_UI.toast("Máy chủ giọng chưa chạy", { warn: true, actionLabel: "Thử lại", onAction: () => bam++, ms: 30 });
     assert.ok(box, "không dựng được thẻ thông báo");
@@ -101,9 +105,15 @@ test("thông báo nhỏ: hiện trong trình phát, có role=status, nút thao t
     assert.equal(box.parent, null, "bấm xong phải đóng thông báo");
     // Thông báo thứ hai không chồng lên thông báo cũ
     sb.CST_UI.toast("Một", { ms: 30 });
-    sb.CST_UI.toast("Hai", { ms: 30 });
+    const latest = sb.CST_UI.toast("Hai", { ms: 30 });
     assert.equal(dom.doc.querySelectorAll(".cst-toast").length, 1);
-    await new Promise(r => setTimeout(r, 400));
+    clock.advance(29);
+    assert.equal(latest.style.opacity, "1");
+    clock.advance(1);
+    assert.equal(latest.style.opacity, "0");
+    clock.advance(299);
+    assert.ok(latest.parent);
+    clock.advance(1);
     assert.equal(dom.doc.querySelectorAll(".cst-toast").length, 0, "thông báo phải tự ẩn");
 });
 

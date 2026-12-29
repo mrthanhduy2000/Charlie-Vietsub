@@ -143,7 +143,7 @@ const YT_CACHE_CU = "ytcache";
 // 2026-09-30), so 100 videos are ~15 MB. storage.local alone holds 10 MB: the manifest asks for
 // "unlimitedStorage". The byte cap is only a guard against a runaway store.
 const YT_CACHE_TOI_DA = 100;
-const YT_CACHE_MAX_BYTES = 64 * 1048576;
+const YT_CACHE_MAX_BYTES = window.CST_CACHE?.policy?.videoBytes ?? 64 * 1048576;
 // UTF-8 bytes of a stored value, near enough: Vietnamese text is 1.15 bytes a character (measured)
 const ytCacheBytes = v => Math.round(JSON.stringify(v).length * 1.15);
 // Videos this page knows are in the per-video cache (read from it, or saved once already). Saving
@@ -165,8 +165,10 @@ function ytSaveProgress() {
 async function ytDocCache(videoId) {
     if (!videoId) return null;
     try {
+        const revision = translationCacheRevision;
         const key = YT_CACHE_PREFIX + videoId;
         const kq = await chrome.storage.local.get(key);
+        if (revision !== translationCacheRevision) return null;
         const data = kq[key];
         if (!savedTranslationMatches(data) || !Array.isArray(data.vi) || !Array.isArray(data.cues)) return null;
         const repair = data.aligned ? null : ytLegacyRepair(data);
@@ -219,6 +221,7 @@ async function ytGhiCache(videoId) {
     try {
         const r = x => Math.round(x * 1000) / 1000;
         const key = YT_CACHE_PREFIX + videoId;
+        const revision = translationCacheRevision;
         const restartedAt = yt.session?.restartedAt || 0;
         // Freeze the whole result before waiting for another tab to finish saving.
         const snapshot = {
@@ -252,6 +255,7 @@ async function ytGhiCache(videoId) {
         };
         const save = async () => {
             const previous = (await chrome.storage.local.get(key))[key];
+            if (revision !== translationCacheRevision) return false;
             const next = snapshot[key];
             if (previous && supersededVideoSave(previous, next) && previous.src === next.src &&
                 previous.sourceTrack?.languageCode === next.sourceTrack?.languageCode &&
@@ -262,7 +266,7 @@ async function ytGhiCache(videoId) {
         };
         const saved = await (typeof navigator !== "undefined" && navigator.locks?.request
             ? navigator.locks.request("cst-ytcache:" + key, save) : save());
-        if (!saved) return;
+        if (!saved || revision !== translationCacheRevision) return;
         removeVideoProgress(VIDEO_PROGRESS_PREFIX + "yt_" + videoId, restartedAt);
         // only a save that adds a video sweeps (see ytStoredVideos)
         if (!ytStoredVideos.has(videoId)) {
@@ -287,18 +291,20 @@ function ytNoteSaveSkip(videoId, why, n) {
 // Giu lai cac video gan day nhat, xoa bot cai cu va toan bo cache phien ban cu
 async function ytDonCache() {
     try {
+        const revision = translationCacheRevision;
         const tatCa = await chrome.storage.local.get(null);
+        if (revision !== translationCacheRevision) return;
         const cu = Object.keys(tatCa).filter(k => k.startsWith(YT_CACHE_CU) && !k.startsWith(YT_CACHE_PREFIX));
         // Terms unused for 60 days go, and so does an empty list: none is written since 2.3.1, and
         // 43 of the user's 51 lists were left empty from before (a missing list reads the same).
         // So does a channel list from before the stamp (content.js YT_TERMS_STAMP, 2.3.8)
         const ctxCu = Object.keys(tatCa).filter(k => k.startsWith("ctxterms_") &&
-            (Date.now() - ((tatCa[k] || {}).luc || 0) > 60 * 864e5 || !((tatCa[k] || {}).terms || []).length ||
+            (!tatCa[k]?.terms?.length ||
                 !termsListUsable(k, tatCa[k])));
         cu.push(...ctxCu);
         if (cu.length) await chrome.storage.local.remove(cu);
         const keys = Object.keys(tatCa).filter(k => k.startsWith(YT_CACHE_PREFIX));
-        keys.sort((a, b) => (tatCa[a].luc || 0) - (tatCa[b].luc || 0));
+        keys.sort((a, b) => (tatCa[a]?.luc || 0) - (tatCa[b]?.luc || 0));
         // oldest first, until both the count and the bytes fit; the newest video always stays
         let bytes = keys.reduce((n, k) => n + ytCacheBytes(tatCa[k]), 0);
         const xoa = [];
@@ -306,7 +312,7 @@ async function ytDonCache() {
             bytes -= ytCacheBytes(tatCa[keys[xoa.length]]);
             xoa.push(keys[xoa.length]);
         }
-        if (xoa.length) await chrome.storage.local.remove(xoa);
+        if (xoa.length && revision === translationCacheRevision) await chrome.storage.local.remove(xoa);
     } catch (e) { /* bo qua */ }
 }
 
@@ -1725,6 +1731,7 @@ async function ytBatDauDich(opts = {}) {
         }
 
         // Xem lai video da dich thi lay ngay tu bo nho dem
+        const revision = translationCacheRevision;
         let cache = await ytDocCache(yt.currentVideoId);
         if (stale()) return false;
         if (opts.retranslate) cache = null;
@@ -1738,6 +1745,7 @@ async function ytBatDauDich(opts = {}) {
         }
         const record = cache ? await readProgressRecord(ytProgressKey(), ytProgressScope()) : undefined;
         if (stale()) return false;
+        if (revision !== translationCacheRevision) cache = null;
         // A partial restart supersedes the previous translation, but can still reuse
         // its source captions when the saved sentence boundaries match exactly.
         const restarted = cache && newerRestart(record, cache);
@@ -1858,7 +1866,7 @@ async function ytBatDauDich(opts = {}) {
             session.noCache = !!opts.retranslate;
             session.startedAt = startedAt;
             if (opts.retranslate) session.restartedAt = startedAt;
-            session.stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode };
+            session.stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode, cacheRevision: session.cacheRevision };
         }
 
         const checkpoint = opts.retranslate ? null : await readVideoProgress(ytProgressKey(), groups, ytProgressScope(), session, record);
@@ -2622,6 +2630,17 @@ async function ytKhoiDong() {
     // Lắng nghe thay đổi tùy chọn trực tiếp từ options page
     try {
         chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === "local") {
+                if (changes[window.CST_CACHE?.policy?.translationResetKey ?? "cstTranslationReset"]) {
+                    ytStoredVideos.clear();
+                    clearTimeout(yt.refineSaveTimer);
+                }
+                // Reviewed or evicted copies can disappear in another tab.
+                for (const key of Object.keys(changes)) {
+                    if (key.startsWith(YT_CACHE_PREFIX) && changes[key].newValue == null)
+                        ytStoredVideos.delete(key.slice(YT_CACHE_PREFIX.length));
+                }
+            }
             if (area === "sync") {
                 if (changes.subStyle) {
                     ytSubStyle = ytChuanHoaKieu({ ...ytSubStyle, ...changes.subStyle.newValue });

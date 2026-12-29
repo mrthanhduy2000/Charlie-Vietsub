@@ -27,15 +27,25 @@ test("popup: chips are built with textContent, never innerHTML", () => {
 });
 
 test("popup: chip text colours pass WCAG AA on their chip backgrounds in both themes", () => {
-    assert.ok(ratio("#2E7D32", "#E8F5E9") >= 4.5, "ok chip, light");
-    assert.ok(ratio("#B3281A", "#FDF2F2") >= 4.5, "todo chip, light");
-    assert.ok(ratio("#81C784", "#1B2E1D") >= 4.5, "ok chip, dark");
-    assert.ok(ratio("#F28B8B", "#3A1D1D") >= 4.5, "todo chip, dark");
+    const css = R("theme-colors.css");
+    for (const selector of [':root:not([data-theme="dark"])', ':root:not([data-theme="light"])', ':root[data-theme="dark"]']) {
+        const rules = css.split(selector)[1]?.split("}")[0];
+        assert.ok(rules, selector);
+        const tokens = Object.fromEntries(Array.from(rules.matchAll(/--tc-([\w-]+):\s*(#[a-f0-9]{6});/gi), m => [m[1], m[2]]));
+        for (const name of ["success", "warning"]) {
+            const contrast = ratio(tokens[name], tokens[name + "-bg"]);
+            assert.ok(contrast >= 4.5, selector + " " + name + " contrast " + contrast);
+        }
+    }
 });
 
 test("popup: the chip styles reach the design tokens and respect reduced motion via the shared file", () => {
     const css = R("popup.css");
-    assert.match(css, /\.ready-step\.ok \{ color: var\(--claude-success\)/);
-    assert.match(css, /\.ready-step\.todo \{ color: var\(--claude-warning\)/);
+    const html = R("popup.html");
+    assert.match(html, /href="theme-colors\.css"/);
+    assert.match(html, /href="ui-tokens\.css"/);
+    assert.match(css, /\.ready-step\.ok\s*\{\s*color: var\(--tc-success\);\s*background: var\(--tc-success-bg\)/);
+    assert.match(css, /\.ready-step\.todo\s*\{\s*color: var\(--tc-warning\);\s*background: var\(--tc-warning-bg\)/);
     assert.match(css, /animation: ready-in var\(--cst-dur-base/);
+    assert.match(R("ui-tokens.css"), /@media \(prefers-reduced-motion: reduce\)[\s\S]*animation-duration: 0\.001ms !important/);
 });

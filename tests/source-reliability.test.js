@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const L = require('../lang-detect');
+const { pageEnv } = require('./progress-env');
 const text = 'The researchers explain how the new process works and why people can use the results to improve their work.';
 const cues = (n = 30) => Array.from({ length: n }, (_, i) => ({ start: i * 3, end: i * 3 + 2, text: `${text} Section ${i}.` }));
 const report = (rows, extra = {}) => L.assessSource(rows, { metaLang: 'en', asr: true, ...extra });
@@ -112,15 +113,21 @@ test('generic pages select the best already-loaded structural source without ext
     assert.equal(r.track, b);
 });
 test('cache records keep first-choice identity separate from actual source provenance', async () => {
-    const code = ytSource.slice(ytSource.indexOf('async function ytGhiCache('), ytSource.indexOf('// (2.7.3) A video not saved'));
     for (const known of [true, false]) {
-        let saved;
-        const yt = { srcTrack: 'ko|asr|2', trackInfo: { languageCode: 'en', kind: '', provenanceKnown: known }, groups: [], cues: cues(1), viCues: [{ start: 0, end: 2, lines: ['Dòng dịch'] }] };
-        const write = new Function('state', 'yt', 'chrome', 'YT_CACHE_PREFIX', 'removeVideoProgress', 'VIDEO_PROGRESS_PREFIX', 'ytStoredVideos', code + ';return ytGhiCache;')({ glossaryFp: 'active' }, yt, { storage: { local: { get: async () => ({}), set: async data => { saved = data; } } } }, 'cache_', () => {}, 'progress_', new Set(['id']));
-        await write('id');
-        assert.equal(saved.cache_id.src, 'ko|asr|2');
-        assert.equal(saved.cache_id.glossaryFp, 'active');
-        assert.equal(saved.cache_id.sourceTrack?.languageCode || null, known ? 'en' : null);
+        const page = pageEnv({ youtube: true, files: ['cst-cache.js'] });
+        // Let initial settings load before applying the test glossary.
+        await new Promise(resolve => setImmediate(resolve));
+        page.sandbox.fixture = { srcTrack: 'ko|asr|2', trackInfo: { languageCode: 'en', kind: '', provenanceKnown: known }, groups: [], cues: cues(1), viCues: [{ start: 0, end: 2, lines: ['Dòng dịch'] }] };
+        await page.run("Object.assign(yt, fixture); state.glossaryFp = 'active'; ytGhiCache('id')");
+        const saved = page.store.ytcache4_id;
+        assert.ok(saved);
+        assert.equal(saved.src, 'ko|asr|2');
+        assert.equal(saved.glossaryFp, 'active');
+        assert.equal(saved.sourceTrack?.languageCode || null, known ? 'en' : null);
+        assert.equal(saved.sourceTrack?.kind, known ? '' : undefined);
+        const restored = await page.run("ytDocCache('id')");
+        assert.equal(restored.src, saved.src);
+        assert.deepEqual(restored.sourceTrack, saved.sourceTrack);
     }
 });
 test('a corrupt alternate cannot downgrade a structurally healthy primary via cross-track conflict', async () => {

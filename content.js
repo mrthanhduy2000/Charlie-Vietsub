@@ -548,10 +548,18 @@ function glossaryChoiceFp(saved, enabledGroups) {
     return h.toString(36);
 }
 
+// Page-local generation, never persisted. Clearing the store retires outstanding
+// reads and delayed saves without taking the subtitles off the screen.
+const translationPolicy = window.CST_CACHE?.policy;
+let translationCacheRevision = 0;
+function currentTranslationCache(stamp) {
+    return stamp?.cacheRevision == null || stamp.cacheRevision === translationCacheRevision;
+}
+
 // Legacy complete copies have no settings stamp. Preserve them for the default glossary,
 // but never let them mask an explicit personal glossary or a different grouping mode.
 function savedTranslationMatches(data) {
-    return !!data && (data.glossaryFp == null ? !state.customGlossary : data.glossaryFp === state.glossaryFp) &&
+    return !!data && currentTranslationCache(data) && (data.glossaryFp == null ? !state.customGlossary : data.glossaryFp === state.glossaryFp) &&
         !!data.perCueMode === !!state.perCueMode;
 }
 
@@ -1072,12 +1080,15 @@ function localFixes(translations, sources) {
 // Each later video of the channel sent them as [THUẬT NGỮ ĐÃ THỐNG NHẤT] and saved the list again,
 // so it never aged out. An everyday video learns no terms now (ContextSession.wantsTerms).
 const YT_TERMS_STAMP = 2;
-const termsListUsable = (key, list) => !!list && (!/^ctxterms_yt_/.test(key) || list.v === YT_TERMS_STAMP);
+const termsListUsable = (key, list) => !!list && Number.isFinite(list.luc) &&
+    Date.now() - list.luc <= (translationPolicy?.termsAge ?? 60 * 864e5) &&
+    (!/^ctxterms_yt_/.test(key) || list.v === YT_TERMS_STAMP);
 let termSaveTimer = null;
 function saveSessionTermsSoon(session) {
-    if (!session || !session.storageKey) return;
+    if (!session || !session.storageKey || !currentTranslationCache(session)) return;
     clearTimeout(termSaveTimer);
     termSaveTimer = setTimeout(() => {
+        if (!currentTranslationCache(session)) return;
         // An everyday video learns no terms; 43 of 51 real keys were an empty list, one per channel
         try { const terms = session.exportTerms(); if (terms.length) chrome.storage.local.set({ [session.storageKey]: { luc: Date.now(), v: YT_TERMS_STAMP, terms } }); } catch (e) { /* bo qua */ }
     }, 1500);
@@ -1087,11 +1098,12 @@ async function createContextSession(meta, storageKey) {
     const C = window.CST_CONTEXT;
     if (!C) return null;
     const session = new C.ContextSession(meta);
+    session.cacheRevision = translationCacheRevision;
     session.storageKey = storageKey ? `ctxterms_${storageKey}`.slice(0, 120) : "";
     if (session.storageKey) {
         try {
             const kq = await chrome.storage.local.get(session.storageKey);
-            if (kq && termsListUsable(session.storageKey, kq[session.storageKey])) session.importTerms(kq[session.storageKey].terms);
+            if (kq && currentTranslationCache(session) && termsListUsable(session.storageKey, kq[session.storageKey])) session.importTerms(kq[session.storageKey].terms);
         } catch (e) { /* bo qua */ }
     }
     return session;
@@ -1757,7 +1769,9 @@ function progressSource(groups) {
     return JSON.stringify(groups.map(g => [g.start, g.end, g.text]));
 }
 function queueVideoProgress(request) {
-    const next = videoProgressQueue.then(() => sendMessageAsync({ action: "videoProgress", ...request }));
+    const revision = translationCacheRevision;
+    const next = videoProgressQueue.then(() => revision === translationCacheRevision &&
+        sendMessageAsync({ action: "videoProgress", ...request }));
     videoProgressQueue = next.catch(() => {});
     return next.then(r => !!r?.ok).catch(() => false);
 }
@@ -1778,10 +1792,11 @@ function checkedLegacyRows(vi, sourceAt) {
     return checked;
 }
 async function readProgressRecord(key, scope) {
+    const revision = translationCacheRevision;
     try {
         const data = (await chrome.storage.local.get(key))[key];
-        if (!data || data.version !== 1 || data.scope !== scope || typeof data.source !== "string" ||
-            !Number.isFinite(data.luc) || Date.now() - data.luc > 30 * 864e5 || !Array.isArray(data.vi) ||
+        if (revision !== translationCacheRevision || !data || data.version !== 1 || data.scope !== scope || typeof data.source !== "string" ||
+            !Number.isFinite(data.luc) || Date.now() - data.luc > (translationPolicy?.progressAge ?? 30 * 864e5) || !Array.isArray(data.vi) ||
             data.vi.some(v => typeof v !== "string") || !data.vi.some(Boolean) ||
             (data.perCueMode != null && data.perCueMode !== !!state.perCueMode)) return null;
         return data;
@@ -1801,7 +1816,7 @@ function supersededVideoSave(previous, next) {
 async function readVideoProgress(key, groups, scope, session, record) {
     try {
         const data = record === undefined ? await readProgressRecord(key, scope) : record;
-        if (!data || data.source !== progressSource(groups) || data.vi.length !== groups.length) return null;
+        if (!currentTranslationCache(session) || !data || data.source !== progressSource(groups) || data.vi.length !== groups.length) return null;
         const vi = data.aligned ? data.vi : checkedLegacyRows(data.vi, i => groups[i].text);
         if (!vi.some(Boolean)) return null;
         // The rest of an explicit restart still bypasses older paid units after a reload.
@@ -1826,7 +1841,7 @@ function removeVideoProgress(key, restartedAt = 0) {
 
 const CS_SAVE_PREFIX = "cscache1_";
 const CS_SAVE_INDEX = "cscacheIdx";          // [[key, luc]], oldest first: the sweep never reads all of storage
-const CS_SAVE_MAX = 200;
+const CS_SAVE_MAX = translationPolicy?.courseEntries ?? 200;
 
 function csSaveKey() {
     const path = String(location.pathname || "/").replace(/\/+$/, "") || "/";
@@ -1851,8 +1866,10 @@ function csWeakAnswer(r, idxs, groups) {
 }
 
 async function csReadSaved(key, groups) {
+    const revision = translationCacheRevision;
     try {
         const got = await chrome.storage.local.get(key);
+        if (revision !== translationCacheRevision) return null;
         const data = got && got[key];
         if (!savedTranslationMatches(data) || data.fp !== csFingerprint(groups) || !Array.isArray(data.vi) ||
             data.vi.length !== groups.length || data.vi.some(v => typeof v !== "string" || !v.trim())) return null;
@@ -1870,7 +1887,8 @@ async function csReadSaved(key, groups) {
 let csSaveQueue = Promise.resolve();
 function csWriteSaved(key, groups, translations, restartedAt = 0, startedAt = Date.now()) {
     const stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode, restartedAt, startedAt };
-    const run = () => csWriteSavedNow(key, groups, translations, stamp);
+    const revision = translationCacheRevision;
+    const run = () => csWriteSavedNow(key, groups, translations, stamp, revision);
     const locked = () => (typeof navigator !== "undefined" && navigator.locks && navigator.locks.request
         ? navigator.locks.request("cst-cscache-index", run) : run());
     const next = csSaveQueue.then(locked, locked);
@@ -1878,17 +1896,22 @@ function csWriteSaved(key, groups, translations, restartedAt = 0, startedAt = Da
     return next;
 }
 
-async function csWriteSavedNow(key, groups, translations, stamp) {
+async function csWriteSavedNow(key, groups, translations, stamp, revision = translationCacheRevision) {
+    if (typeof key !== "string" || !key.startsWith(CS_SAVE_PREFIX) || revision !== translationCacheRevision) return false;
     if (groups.some((g, gi) => String(g.text || "").trim() && !String(translations[gi] || "").trim())) return false;
     try {
         const luc = Date.now();
         const got = await chrome.storage.local.get([CS_SAVE_INDEX, key]);
+        if (revision !== translationCacheRevision) return false;
         const fp = csFingerprint(groups);
         if (supersededVideoSave(got[key], stamp) && got[key].fp === fp) return false;
-        const index = (Array.isArray(got && got[CS_SAVE_INDEX]) ? got[CS_SAVE_INDEX] : []).filter(e => e && e[0] !== key);
+        // A malformed index must never make an unrelated setting an eviction candidate.
+        const index = (Array.isArray(got?.[CS_SAVE_INDEX]) ? got[CS_SAVE_INDEX] : []).filter(e =>
+            Array.isArray(e) && typeof e[0] === "string" && e[0].startsWith(CS_SAVE_PREFIX) && e[0] !== key && Number.isFinite(e[1]));
         index.push([key, luc]);
         const drop = index.splice(0, Math.max(0, index.length - CS_SAVE_MAX)).map(e => e[0]);
         await chrome.storage.local.set({ [key]: { luc, ...stamp, aligned: true, fp, vi: translations.slice() }, [CS_SAVE_INDEX]: index });
+        if (revision !== translationCacheRevision) return false;
         if (drop.length) await chrome.storage.local.remove(drop);
         return true;
     } catch (e) {
@@ -2007,7 +2030,7 @@ async function translateTrackSite(opts = {}) {
     session.isCurrent = alive;
     session.noCache = !!opts.retranslate;
     if (opts.retranslate) session.restartedAt = startedAt;
-    const stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode };
+    const stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode, cacheRevision: session.cacheRevision };
     state.contextSession = session;
     state.groupTotal = groups.length;
     console.log(`Linh vuc nhan dien: ${session.domain.primary}${session.domain.secondary ? " + " + session.domain.secondary : ""}`);
@@ -3134,6 +3157,10 @@ async function init() {
     // Lắng nghe thay đổi cài đặt từ options để cập nhật ngay
     try {
         chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === "local" && changes[translationPolicy?.translationResetKey ?? "cstTranslationReset"]) {
+                translationCacheRevision++;
+                clearTimeout(termSaveTimer);
+            }
             if (area === "sync") {
                 if (changes.subStyle) {
                     // subStyle.mode is only a mirror: dualMode decides (CST_STYLE.resolveDual)

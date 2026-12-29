@@ -21,6 +21,7 @@ const path = require("path");
 const REPO = path.join(__dirname, "..");
 const BR = require("./batch-review.js");
 const SIM = require("./playback-sim.js");
+const { timingStats, aggregateTiming } = require("./pace-metrics.js");
 
 const ARCHIVE = path.join(REPO, "review-archive");
 const BASELINE = path.join(ARCHIVE, "baseline.json");
@@ -69,10 +70,11 @@ async function measure(opts = {}) {
             videos[row.video] = reused;
             continue;
         }
-        const sim = await BR.simulate(file, { latency: "busy", snapshot });
+        const sim = await BR.simulate(file, { latency: "busy", snapshot, keepStarted: !!opts.timing });
         if (!row.groups || !sim || VIDEO_SIM.some(k => !k.startsWith("rate") && !Number.isFinite(sim[k]))) {
             throw Error("Incomplete video simulation for " + row.video);
         }
+        if (opts.timing) opts.timing.push(timingStats(sim.started));
         videos[row.video] = { ...pick(row, ["minutes", "groups", ...BR.TEXT_COLS]), ...pick(sim, VIDEO_SIM) };
         if (!snapshot) opts.shared?.set(file, videos[row.video]);
         if (opts.progress) opts.progress(++count);
@@ -140,7 +142,9 @@ async function main() {
     if (save && videosOnly) throw Error("Refusing to discard scenario coverage in a partial baseline");
     const progress = process.argv.includes("--progress") ? n => { if (n % 10 === 0) console.log(n + " videos measured"); } : null;
     const shared = both ? new Map() : null;
-    const now = await measure({ withChrome, videosOnly, progress, shared });
+    const timing = process.argv.includes("--pace") ? [] : null;
+    const now = await measure({ withChrome, videosOnly, progress, shared, timing });
+    if (timing) console.log("Simulated onset and rate metrics", JSON.stringify(aggregateTiming(timing)));
     const runs = [[destination, now]];
     if (both) runs.push([BASELINE, await measure({ videosOnly, shared, scenarios: now.scenarios })]);
     const checked = runs.map(([file, result]) => checkRun(file, result, save, videosOnly));

@@ -107,8 +107,11 @@ function run(engineMod, sc) {
             m.serverRuns++;
             f.sent = clock.now();
             // the grown pauses are added after generation: they cost the server nothing
-            const dur = audioSecs(f.speak) + (f.grown || 0);
-            const gen = f.gen = (OVERHEAD + (dur - (f.grown || 0)) * rtf()) * 1000;
+            const measurement = sc.recordings?.get(f.key);
+            if (sc.recordings && !measurement) { m.missingRecording = true; return; }
+            const dur = measurement ? measurement.seconds : audioSecs(f.speak) + (f.grown || 0);
+            const gen = f.gen = measurement ? measurement.ms + OVERHEAD * 1000
+                : (OVERHEAD + (dur - (f.grown || 0)) * rtf()) * 1000;
             f.finish = () => {
                 if (running !== f) return;
                 running = null;
@@ -169,6 +172,20 @@ function run(engineMod, sc) {
         return { ok: true };
     };
     const provider = createVieneuProvider({ sendMessage }, { localVoice: "Mỹ Duyên" });
+    if (sc.recordings) {
+        // Replay the submitted pause choices at each cue. Do not infer durations
+        // for unrecorded keys, even if the text happens to be the same.
+        const byStart = new Map(sc.track.map(p => [p.start, p]));
+        const keyFor = provider.audioKey.bind(provider);
+        provider.audioKey = async plan => {
+            const p = byStart.get(plan.start);
+            if (p && p.end === plan.end) {
+                plan.tightPauses = !!p.maxPause;
+                plan.slackPauses = p.slack || 0;
+            }
+            return keyFor(plan);
+        };
+    }
     // sc.unique: the lecture repeats its 22 sentences, so past the first loop every line is a store
     // hit and costs the server nothing. A new video has no such luck: key each line by its place too
     if (sc.unique) { const ak = provider.audioKey.bind(provider); provider.audioKey = async p => (await ak(p)) + ":" + Math.round(p.start * 10); }
@@ -280,6 +297,10 @@ function run(engineMod, sc) {
                 if (s.do === "rate") video.playbackRate = s.v;
             }
             clock.advance(25, st => { video.step(st); audios.forEach(a => a.step(st)); });
+            if (m.missingRecording) {
+                eng.stop();
+                throw Error("Replay requested a take outside the measured set");
+            }
             observe();
             await new Promise(r => setImmediate(r));
         }
@@ -291,6 +312,10 @@ function run(engineMod, sc) {
         // delivery gap: the next line was due (subtitle start passed, rest after the previous line
         // over) but no voice started. The rest the engine means to keep is not counted.
         const st = eng.stats.started;
+        if (sc.recordings && (st.length !== sc.track.length || st.some((x,i) => x.due !== sc.track[i].start) ||
+            sc.track.some(p => !m.playedKeys.has(p.key)) || [...m.generatedKeys.keys()].some(k=>!sc.recordings.has(k)))) {
+            throw Error("Recorded timeline and played timeline differ");
+        }
         let gapSum = 0, gapN = 0, gapMax = 0;
         for (let i = 1; i < st.length; i++) {
             const a = st[i - 1], b = st[i];

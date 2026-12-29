@@ -69,6 +69,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // 2. Smooth Accordion Sub-options Transition
     function updateSubOptions(animate = true) {
         const isDual = dualModeBox.checked;
+        subOptionsWrapper.setAttribute?.("aria-hidden", String(!isDual));
         if (isDual) {
             subOptionsWrapper.classList.add("expanded");
         } else {
@@ -133,7 +134,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
             if (changes.originalFirst) origFirstBox.checked = !!changes.originalFirst.newValue;
             if (changes.dubEnabled) dubbingBox.checked = changes.dubEnabled.newValue !== false;
-            if (changes.dubEnabled || changes.geminiApiKey || changes.useAi || changes.dubSystemFallback || changes.costMode) veSanSang();
+            if (changes.dubEnabled || changes.geminiApiKey || changes.useAi || changes.dubSystemFallback || changes.costMode || changes.dubMaxRate) veSanSang();
         });
     } catch (e) { /* ngoài tiện ích */ }
 
@@ -153,18 +154,30 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!card) return false;
         if (!st || !(st.active || st.busy || (st.dub && st.dub.on))) { card.hidden = true; return false; }
         const $ = id => document.getElementById(id);
-        $("nowSite").textContent = st.site === "youtube" ? "YouTube" : st.site === "coursera" ? "Coursera" : (st.host || "Trang video");
-        $("nowTitle").textContent = st.title || "";
+        // A refresh must not re-announce the same state or interrupt title selection.
+        const setText = (id, value) => {
+            const el = $(id);
+            if (el && el.textContent !== value) el.textContent = value;
+        };
+        setText("nowSite", st.site === "youtube" ? "YouTube" : st.site === "coursera" ? "Coursera" : (st.host || "Trang video"));
+        setText("nowTitle", st.title || "");
         $("nowTitle").hidden = !st.title;
-        const hasProgress = st.tong > 0 && (st.active || st.busy);
+        const total = Number.isSafeInteger(st.tong) && st.tong > 0 ? st.tong : 0;
+        const done = Number.isSafeInteger(st.xong) ? Math.max(0, Math.min(total, st.xong)) : 0;
+        const hasProgress = total > 0 && (st.active || st.busy);
+        setText("nowState", hasProgress && done < total ? "Đang dịch"
+            : st.busy && !total ? "Đang lấy phụ đề" : st.active ? "Đã bật phụ đề" : "Đang lồng tiếng");
         $("nowProgress").hidden = !hasProgress;
         if (hasProgress) {
-            const pct = Math.round(st.xong / st.tong * 100);
+            const pct = Math.floor(done / total * 100);
+            const meter = $("nowMeter");
+            meter?.setAttribute?.("aria-valuenow", String(pct));
+            meter?.setAttribute?.("aria-valuetext", `${done} trên ${total} đoạn, ${pct}%`);
             $("nowBar").style.width = `${pct}%`;
-            $("nowCount").textContent = st.xong >= st.tong ? "Đã dịch xong" : `Đã dịch ${st.xong}/${st.tong} đoạn`;
+            setText("nowCount", done === total ? "Đã dịch xong" : `Đã dịch ${done}/${total} đoạn`);
         }
         const voice = st.dub && st.dub.on ? (st.dub.health || (st.dub.voice ? `Giọng ${st.dub.voice}` : "Đang lồng tiếng")) : "";
-        $("nowVoice").textContent = voice;
+        setText("nowVoice", voice);
         $("nowVoice").hidden = !voice;
         $("nowVoice").classList.toggle("warn", !!(st.dub && st.dub.warn));
         card.hidden = false;
@@ -202,13 +215,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     let progressSeq = 0;
-    const isMoving = x => !!x && (x.busy || (x.active && x.tong > 0 && x.xong < x.tong));
+    const isTranslating = x => x.busy || (x.active && x.tong > 0 && x.xong < x.tong);
+    // Cached subtitles can be ready before the first spoken word. Keep showing
+    // fresh voice status while the popup is visible, even after translation ends.
+    const isMoving = x => !!x && (isTranslating(x) ||
+        (document.visibilityState === "visible" && (x.dub?.on || (x.active && dubbingBox.checked))));
     function pollPageProgress(tab, initial) {
         const seq = ++progressSeq;
         (async (cur) => {
             for (let i = 0; i < 300 && seq === progressSeq && isMoving(cur); i++) {
-                await new Promise(r => setTimeout(r, 1000));
-                if (seq !== progressSeq) return;
+                await new Promise(r => setTimeout(r, isTranslating(cur) ? 1000 : 2000));
+                if (seq !== progressSeq || document.hidden) return;
                 cur = await docTrangThaiTrang(tab);
                 if (seq !== progressSeq) return;
                 veTrangThai(cur);
@@ -223,9 +240,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (tab.url.includes("coursera.org")) noun = "bài giảng";
             setIdleLabel(`Bắt đầu dịch ${noun}`);
             if (tab.url.includes("coursera.org")) {
-                liveStatusText.textContent = "Coursera bài giảng";
+                liveStatusText.textContent = "Bài giảng Coursera";
             } else if (tab.url.includes("youtube.com")) {
-                liveStatusText.textContent = "YouTube video";
+                liveStatusText.textContent = "Video YouTube";
                 isYoutubeWatch = /\/(watch|shorts|embed|live)\b/.test(tab.url);
                 const fb = document.getElementById("forgetAudio");
                 if (fb) fb.hidden = !isYoutubeWatch;
@@ -271,7 +288,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     try { chrome.runtime.sendMessage({ action: "costStats" }, r => { if (!chrome.runtime.lastError) renderCostToday(r); }); } catch (e) { /* ngoài tiện ích */ }
 
     // 7. Open Options Page (Multi-tier resilient fallback)
-    function openOptionsPageSafely() {
+    function openOptionsPageSafely(section) {
+        if (section && chrome.tabs?.create) {
+            try {
+                const pending = chrome.tabs.create({ url: chrome.runtime.getURL("options.html#" + section) });
+                pending?.catch?.(() => openOptionsPageSafely());
+                return;
+            } catch { /* Fall back to the regular settings page. */ }
+        }
         try {
             if (chrome.runtime && chrome.runtime.openOptionsPage) {
                 chrome.runtime.openOptionsPage(() => {
@@ -293,7 +317,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
-    if (costEl) costEl.addEventListener("click", () => openOptionsPageSafely());
+    if (costEl) costEl.addEventListener("click", () => openOptionsPageSafely("tab-data"));
 
     // The viewer's own shortcuts (shortcuts.js), or a pointer to where they are set: none exists
     // out of the box
@@ -325,6 +349,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // A stale popup or double click must not turn translation back on.
     const stopBtn = document.getElementById("stopBtn");
+    let commandSeq = 0;
     if (stopBtn) stopBtn.addEventListener("click", async () => {
         if (stopBtn.disabled) return;
         stopBtn.disabled = true;
@@ -332,10 +357,14 @@ document.addEventListener("DOMContentLoaded", async () => {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
             const r = tab && tab.id ? await chrome.tabs.sendMessage(tab.id, { method: "phimTat", command: "bat-tat-phu-de", onlyOff: true }) : null;
             if (r && r.ok && r.on === false) {
+                const token = ++commandSeq;
                 progressSeq++;
                 stopBtn.hidden = true;
+                translateBtn.classList.remove("is-success", "is-translating");
                 setIdleLabel(`Bắt đầu dịch ${noun}`);
+                translateBtn.focus?.();
                 const st = await docTrangThaiTrang(tab);
+                if (token !== commandSeq) return;
                 veTrangThai(st || { active: false, busy: false, dub: { on: false } });
                 showStatus("Đã tắt phụ đề tiếng Việt.", "success");
             } else showStatus("Chưa tắt được: dùng menu trên video.", "error");
@@ -361,17 +390,24 @@ document.addEventListener("DOMContentLoaded", async () => {
             }));
             strip.hidden = chips.length === 0;
         };
-        const show = (text, fixLabel) => {
+        const show = (text, fixLabel, section = "tab-gemini") => {
             if (seq !== readySeq) return;
             document.getElementById("readyText").textContent = text;
             const fix = document.getElementById("readyFix");
             fix.textContent = fixLabel;
-            fix.onclick = () => openOptionsPageSafely();
+            fix.onclick = () => openOptionsPageSafely(section);
             box.hidden = false;
         };
         try {
-            const ai = await chrome.storage.sync.get({ geminiApiKey: "", useAi: true, dubSystemFallback: true, costMode: "balanced" });
+            const ai = await chrome.storage.sync.get({ geminiApiKey: "", useAi: true, dubSystemFallback: true, costMode: "balanced", dubMaxRate: 0 });
             if (seq !== readySeq) return;
+            const modeHint = document.getElementById("dubModeHint");
+            const cap = Number(ai.dubMaxRate);
+            if (modeHint) modeHint.textContent = ai.costMode === "subtitles"
+                ? "Chế độ Chỉ phụ đề đang tắt giọng đọc"
+                : !dubbingBox.checked ? "Đọc bản dịch, hạ nhỏ tiếng gốc"
+                : cap >= 1.1 && cap <= 1.5 ? `Đọc đủ lời · Tối đa ${String(cap).replace(".", ",")}×`
+                : "Đọc đủ lời · Tốc độ tự động";
             const hasKey = !!String(ai.geminiApiKey || "").trim();
             if (ai.useAi === false) chips.push({ state: "off", label: "Google Dịch" });
             else if (hasKey) chips.push({ state: "off", label: "Gemini có khóa, chưa kiểm tra" });
@@ -379,6 +415,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             paint();
             const needKey = ai.useAi !== false && !hasKey;
             if (needKey) show("Chưa có khóa Gemini. Tiện ích sẽ thử Google Dịch, sau đó là MyMemory nếu cần.", "Thêm khóa");
+            else if (dubbingBox.checked && ai.costMode === "subtitles") {
+                show("Để nghe giọng đọc, hãy đổi chế độ Chỉ phụ đề trong mục Dịch & AI.", "Đổi chế độ");
+            }
             if (dubbingBox.checked && ai.costMode !== "subtitles") {
                 if (pageStatus?.dub?.on && pageStatus.dub.live) {
                     chips.push({ state: "ok", label: "Đang dùng giọng trình duyệt" });
@@ -397,7 +436,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     paint();
                     if (!needKey) show(ai.dubSystemFallback !== false
                         ? "VieNeu chưa chạy. Nếu có giọng tiếng Việt, trình duyệt sẽ đọc thay."
-                        : "Giọng VieNeu chưa chạy, lồng tiếng sẽ chờ máy chủ.", "Cách bật");
+                        : "Giọng VieNeu chưa chạy, lồng tiếng sẽ chờ máy chủ.", "Cách bật", "tab-dubbing");
                 });
             }
         } catch (e) { /* ngoài tiện ích */ }
@@ -434,12 +473,15 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     const forgetBtn = document.getElementById("forgetAudio");
     if (forgetBtn) forgetBtn.addEventListener("click", async () => {
+        if (forgetBtn.disabled) return;
+        forgetBtn.disabled = true;
         try {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
             const r = tab && tab.id ? await chrome.tabs.sendMessage(tab.id, { method: "forgetVideoAudio" }) : null;
             if (r && r.ok) showStatus(`Đã xóa ${r.removed} đoạn audio đã lưu của video này, đang tạo lại.`, "success");
             else showStatus((r && r.error) || "Chưa bật lồng tiếng trên tab này.", "error");
         } catch (e) { showStatus("Chưa bật lồng tiếng trên tab này.", "error"); }
+        finally { forgetBtn.disabled = false; }
     });
 
     const headerSettingsBtn = document.getElementById("headerSettingsBtn");
@@ -467,10 +509,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     let sendingTranslation = false;
     translateBtn.addEventListener("click", async () => {
         // Lock before querying the tab. A double click must not start another paid translation.
-        if (sendingTranslation || translateBtn.classList.contains("is-success")) return;
+        if (sendingTranslation || stopBtn?.disabled || translateBtn.classList.contains("is-success")) return;
+        const token = ++commandSeq;
         sendingTranslation = true;
+        translateBtn.setAttribute?.("aria-busy", "true");
         try {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+            if (token !== commandSeq) return;
             // Any http(s) page: clicking here grants activeTab, which is what lets the scripts be
             // injected into a site the manifest does not list (docs/SUBTITLE.md, generic video pages)
             if (!tab || !/^https?:/.test(tab.url || "")) {
@@ -492,9 +537,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             };
 
             let reply;
+            if (token !== commandSeq) return;
             try {
                 reply = await chrome.tabs.sendMessage(tab.id, payload);
             } catch (err) {
+                if (token !== commandSeq) return;
                 // Script injection fallback
                 if (tab.url.includes("youtube.com")) {
                     try {
@@ -508,14 +555,17 @@ document.addEventListener("DOMContentLoaded", async () => {
                 // Every file of the manifest's isolated-world group, in its order (a short hand-kept
                 // list once left out the subtitle style and the scheduler: CST_STYLE / ytSettings
                 // errors, no subtitles and no voice). The manifest always has that group.
+                if (token !== commandSeq) return;
                 const iso = chrome.runtime.getManifest().content_scripts.find(g => g.world !== "MAIN" && (g.js || []).includes("content.js"));
                 await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: iso.js });
+                if (token !== commandSeq) return;
                 reply = await chrome.tabs.sendMessage(tab.id, payload);
             }
 
             // The page answered that it did not start: say so instead of "Đã kích hoạt phụ đề!".
             // "failed": the reason is already on the video (no captions, a Vietnamese video, ...);
             // "busy": this video is being translated right now (a second click while it loads)
+            if (token !== commandSeq) return;
             const status = reply && reply.status;
             if (status !== "success" && status !== "ok") {
                 translateBtn.classList.remove("is-translating");
@@ -525,6 +575,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 else if (status === "failed") showStatus(reply.message || "Chưa bắt đầu dịch được: xem thông báo trên video.", "error");
                 else showStatus("Trang chưa xác nhận đã bật phụ đề. Hãy thử lại.", "error");
                 const latest = await docTrangThaiTrang(tab);
+                if (token !== commandSeq) return;
                 veTrangThai(latest);
                 pollPageProgress(tab, latest);
                 return;
@@ -537,21 +588,26 @@ document.addEventListener("DOMContentLoaded", async () => {
             btnLabel.textContent = "Đã kích hoạt phụ đề!";
             showStatus("Đang xử lý. Xem thanh tiến trình trên video.", "success");
             docTrangThaiTrang(tab).then(s => {
-                if (!s) return;
+                if (!s || token !== commandSeq) return;
                 veTrangThai(s);
                 pollPageProgress(tab, s);
             });
 
             setTimeout(() => {
+                if (token !== commandSeq) return;
                 translateBtn.classList.remove("is-success");
                 btnLabel.textContent = idleLabel;
             }, 2600);
 
         } catch (error) {
+            if (token !== commandSeq) return;
             console.error("Lỗi khi kích hoạt:", error);
             translateBtn.classList.remove("is-translating");
             btnLabel.textContent = idleLabel;
             showStatus(activationError(error), "error");
-        } finally { sendingTranslation = false; }
+        } finally {
+            sendingTranslation = false;
+            translateBtn.setAttribute?.("aria-busy", "false");
+        }
     });
 });

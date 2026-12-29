@@ -991,11 +991,21 @@
         return [...retry].sort((a, b) => a - b);
     }
 
+    // Flag a duplicated determiner only with both source and target evidence.
+    // A repeat in a score, date, numeric expression or quoted ASR stutter is
+    // ambiguous. Request a fresh translation, never remove a word in place.
+    function repeatedArticle(src, vi) {
+        if (!/(?<![\p{L}\p{N}])một\s+một\s+(?:ngày|tuần|tháng|năm|lần|chiếc|cái|bài|cuốn|quyển|nhóm|phần|đoạn|tấm|bức|chuyến|người)(?![\p{L}\p{N}])/iu.test(vi)) return false;
+        if (!/\b(?:an?|another)\b/i.test(src) || /\b(?:one|first|1)\b|\b(an?|another)\s+\1\b/i.test(src)) return false;
+        return !/(?:từng|mỗi|tháng|số|mùng|tỉ số|tỷ số|tỉ lệ|tỷ lệ|điểm số|từng người|đối đầu|trận đấu)\s+(?:\p{L}+\s+){0,3}một\s+một(?!\p{L})/iu.test(vi);
+    }
+
     // Older records may contain a rejected draft or a local sound caption in a speech slot.
     // Do not re-bill ambiguous short ASR fragments or a source that already contains a note.
     function legacyConflict(src, vi) {
         if (soundNoteLine(vi)?.vi && !String(src).match(NOTE_RE) && /\p{L}+\s+\p{L}+/u.test(src)) return true;
-        return truncatedClause(src, vi) || assessPreservation(src, vi).issues.some(issue => issue.critical);
+        return repeatedArticle(src, vi) || truncatedClause(src, vi) ||
+            assessPreservation(src, vi).issues.some(issue => issue.critical);
     }
     const api = { assess, assessWindow, assessPreservation, legacyConflict, legacyShiftedRows, factualAnchors, CALQUES, englishLeftovers, vre, trimContextLeak, fixRepeatedHeads, soundNoteLine, fixSoundNotes, misalignedItems, pickRefined, realignSentences };
     if (typeof module === "object" && module.exports) module.exports = api;

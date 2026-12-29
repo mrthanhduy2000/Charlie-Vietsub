@@ -454,13 +454,9 @@ const AUDIO_CACHE_VERSION = 1;
 // The code is "[[__T0__]]"; models also write "[__T0__]", "[[T0]]", "[[_T0_]]", "[[**T0**]]", full-width brackets
 const PLACEHOLDER_RE = /[\[【「]{1,3}\s*(?:\\?[_*]){0,3}\s*T\s*(\d+)\s*(?:\\?[_*]){0,3}\s*[\]】」]{1,3}/gi;
 
-// The dubbing audio store: 3 GB (2.4.0, was 200 MB), the user's own ceiling. One second of voice is
-// 96 KB (48 kHz, 16 bit, mono) and the voice speaks 0.85 s per second of video (8,353 s over 9,845 s
-// on 2026-09-30), so a 13-minute video is ~61 MB: 200 MB held 3 videos, 3 GB holds ~50 (100 would
-// need ~6 GB). Least recently used goes first (cst-cache.js evict).
-const AUDIO_CACHE_MAX_BYTES = 3 * 1024 * 1024 * 1024;
+const cachePolicy = globalThis.CST_CACHE?.policy;
 const caches = (typeof CST_CACHE !== "undefined")
-    ? CST_CACHE.createCaches({ trVersion: TR_PROMPT_VERSION, audioVersion: AUDIO_CACHE_VERSION, audioMaxBytes: AUDIO_CACHE_MAX_BYTES })
+    ? CST_CACHE.createCaches({ trVersion: TR_PROMPT_VERSION, audioVersion: AUDIO_CACHE_VERSION })
     : null;
 
 // Làm sạch đầu ra của mô hình nhưng GIỮ các mã giữ chỗ có thật trong đầu vào
@@ -1295,9 +1291,13 @@ function base64ToBytesBg(b64) {
 // Đọc từ kho: đủ MỌI đoạn thì trả luôn (không gọi TTS), thiếu thì null
 // Reads run together (1.8.8): each waits up to 1.5 s on a slow IndexedDB, one after another they
 // added up. Order of the reply follows parts.
+function usableAudio(rec) {
+    return !!rec && ArrayBuffer.isView(rec.wav) && rec.wav.BYTES_PER_ELEMENT === 1 && rec.wav.length > 0 &&
+        Number.isFinite(rec.duration) && rec.duration > 0 && Number.isFinite(rec.sampleRate) && rec.sampleRate > 0;
+}
 async function cachedParts(parts) {
     const recs = await Promise.all(parts.map(p => caches.audio.get(p.key).catch(() => null)));
-    if (recs.some(rec => !rec || !rec.wav)) return null;
+    if (!recs.every(usableAudio)) return null;
     return parts.map((p, i) => ({ key: p.key, wav: recs[i].wav, duration: recs[i].duration, sampleRate: recs[i].sampleRate }));
 }
 
@@ -1338,14 +1338,25 @@ const activeAudioKeys = new Map();
 function currentAudioPart(req, key) {
     return req.audioEpoch === audioEpoch && req.audioRevisions.get(key) === activeAudioKeys.get(key)?.revision;
 }
-async function handleSynthesizeSpeech(req) {
+function claimAudioKey(req, key) {
+    if (req.audioRevisions.has(key)) return;
+    const active = activeAudioKeys.get(key) || { revision: 0, readers: 0 };
+    active.readers++;
+    activeAudioKeys.set(key, active);
+    req.audioRevisions.set(key, active.revision);
+}
+async function withAudioRead(req, run) {
     const audioRevisions = new Map();
-    try { return await runSpeechRequest({ ...req, audioEpoch, audioRevisions }); }
+    try { return await run({ ...req, audioEpoch, audioRevisions }); }
     finally {
         for (const key of audioRevisions.keys()) {
             if (--activeAudioKeys.get(key).readers === 0) activeAudioKeys.delete(key);
         }
     }
+}
+
+function handleSynthesizeSpeech(req) {
+    return withAudioRead(req, runSpeechRequest);
 }
 
 async function runSpeechRequest(req) {
@@ -1354,13 +1365,7 @@ async function runSpeechRequest(req) {
     const problem = ttsRequestProblem(req);
     if (problem) return { ok: false, errorType: "invalid", error: `Yêu cầu tạo giọng không hợp lệ (${problem})` };
     const parts = caches && AUDIO && Array.isArray(req.parts) && req.parts.length ? req.parts : null;
-    if (parts) for (const { key } of parts) {
-        if (req.audioRevisions.has(key)) continue;
-        const active = activeAudioKeys.get(key) || { revision: 0, readers: 0 };
-        active.readers++;
-        activeAudioKeys.set(key, active);
-        req.audioRevisions.set(key, active.revision);
-    }
+    if (parts) for (const { key } of parts) claimAudioKey(req, key);
     const engine = req.engine === LOCAL.id ? LOCAL.id : "gemini";
     // Paid voice switched off (cost-policy PAID_TTS): never call Gemini TTS, from any page
     if (engine !== LOCAL.id && !COST.PAID_TTS) return { ok: false, errorType: "disabled", error: "Giọng Gemini trả phí đã tắt, chỉ dùng giọng VieNeu" };
@@ -1396,6 +1401,7 @@ async function runSpeechRequest(req) {
             // Kho audio: đủ mọi đoạn thì trả luôn, không gọi TTS
             if (parts) {
                 const hit = await cachedParts(parts);
+                if (!parts.every(p => currentAudioPart(req, p.key))) return ttsAborted();
                 if (hit) { track(metaOf(req), { hitsAudio: parts.length, avoided: 1 }); return partsReply(hit, { fromCache: true }); }
             }
             return engine === LOCAL.id ? synthesizeLocal(req, text, parts, controller.signal) : synthesize(req, text, parts, controller.signal);
@@ -1798,6 +1804,12 @@ async function synthesizeLocalOnce(req, text, parts, signal, queuedAt = Date.now
 }
 
 // Xóa audio đã lưu của MỘT video (trang gửi danh sách khóa audio của các đoạn trong video đó)
+let resetSeq = 0;
+// A worker can sleep or restart. Send a unique, content-free signal on the
+// shared storage event bus to retire old page copies without a tab permission.
+function notifyCacheReset(name) {
+    return progressStorage("set", { [name]: workerRun + "/" + ++resetSeq });
+}
 async function handleAudioCacheDelete(req) {
     if (!caches) return { ok: true, removed: 0 };
     // keys checked like the reads (1.9.1): a non-array threw inside the handler, over-long or repeated
@@ -1811,18 +1823,23 @@ async function handleAudioCacheDelete(req) {
         if (active) active.revision++;
     }
     const removed = await caches.audio.remove(keys, { strict: true });
+    if (keys.length) await notifyCacheReset(cachePolicy.audioResetKey);
     return { ok: true, removed };
 }
 
-async function handleAudioCacheGet(req) {
+function handleAudioCacheGet(req) {
+    return withAudioRead(req, readAudioBatch);
+}
+async function readAudioBatch(req) {
     if (!caches) return { ok: true, hits: {} };
-    const hits = {};
+    const hits = Object.create(null);
     // Validated and read together: a page lookup of 8 keys on a wedged store took 8 x 1.5 s
-    const keys = [...new Set((Array.isArray(req.keys) ? req.keys : []).filter(k => typeof k === "string" && k.length > 0 && k.length <= 256))].slice(0, 12);
+    const keys = [...new Set((Array.isArray(req.keys) ? req.keys : []).filter(k => typeof k === "string" && k.length > 0 && k.length <= TTS_KEY_MAX))].slice(0, TTS_MAX_PARTS);
+    for (const key of keys) claimAudioKey(req, key);
     const recs = await Promise.all(keys.map(k => caches.audio.get(k).catch(() => null)));
     keys.forEach((k, i) => {
         const rec = recs[i];
-        if (rec && rec.wav && rec.wav.length) hits[k] = { wav: bytesToBase64(rec.wav), duration: rec.duration, sampleRate: rec.sampleRate };
+        if (currentAudioPart(req, k) && usableAudio(rec)) hits[k] = { wav: bytesToBase64(rec.wav), duration: rec.duration, sampleRate: rec.sampleRate };
     });
     const n = Object.keys(hits).length;
     if (n) track(metaOf(req), { hitsAudio: n, avoided: n });
@@ -1839,19 +1856,20 @@ const REVIEW_MARK = { until: 1791127534084, videos: 45 };      // 2026-10-05, th
 const YT_SAVED_MAX = 100;
 async function localCacheBytes() {
     const all = await progressStorage("get", null);
-    let bytes = 0, count = 0;
+    let bytes = 0;
+    const keys = [];
     const videos = { count: 0, bytes: 0, fresh: 0, max: YT_SAVED_MAX, reviewed: REVIEW_MARK.videos, until: REVIEW_MARK.until };
     for (const [k, v] of Object.entries(all)) {
         if (!/^ytcache|^cscache|^ctxterms_|^cstprogress/.test(k)) continue;
         const chars = JSON.stringify(v).length;
         bytes += chars * 2;
-        count++;
+        keys.push(k);
         if (!/^ytcache4_/.test(k)) continue;
         videos.count++;
         videos.bytes += Math.round(chars * 1.15);              // UTF-8, as youtube.js ytCacheBytes
         if (((v && v.luc) || 0) > REVIEW_MARK.until) videos.fresh++;
     }
-    return { bytes, count, videos, keys: Object.keys(all).filter(k => /^ytcache|^cscache|^ctxterms_|^cstprogress/.test(k)) };
+    return { bytes, count: keys.length, videos, keys };
 }
 
 async function handleCacheStats() {
@@ -1863,7 +1881,10 @@ async function handleCacheStats() {
 }
 
 async function handleCacheClear(req) {
-    const which = req.which || "all";
+    const which = req.which;
+    if (!["audio", "tr", "reviewed", "all"].includes(which)) {
+        return { ok: false, errorType: "invalid", error: "Chưa chọn đúng bộ nhớ đệm cần xóa." };
+    }
     // "reviewed" (2.4.1): only the saved videos the last review already covered, so that the store
     // holds the new batch alone. Their audio stays (keyed by text, not by video) and ages out.
     if (which === "reviewed") {
@@ -1881,17 +1902,22 @@ async function handleCacheClear(req) {
     }
     if (caches && (which === "audio" || which === "all")) {
         audioEpoch++;
-        clears.push(caches.audio.clear({ strict: true }));
+        clears.push(caches.audio.clear({ strict: true }).then(() => notifyCacheReset(cachePolicy.audioResetKey)));
     }
-    await Promise.all(clears);
     if (which === "tr" || which === "all") {
+        // Reserve the checkpoint queue immediately. Saves after this request
+        // must not disappear because the IndexedDB clear happened to be slow.
         const clear = videoProgressWrites.then(async () => {
             const local = await localCacheBytes();
             if (local.keys.length) await progressStorage("remove", local.keys);
+            await notifyCacheReset(cachePolicy.translationResetKey);
         });
         videoProgressWrites = clear.catch(() => {});
-        await clear;
+        clears.push(clear);
     }
+    const results = await Promise.allSettled(clears);
+    const error = results.find(r => r.status === "rejected");
+    if (error) throw error.reason;
     return handleCacheStats();
 }
 
@@ -2448,7 +2474,6 @@ async function handleEnsureYtBridge(req, sender) {
 // One worker queue owns the shared checkpoint index across all sites and tabs.
 const VIDEO_PROGRESS_PREFIX = "cstprogress1_";
 const VIDEO_PROGRESS_INDEX = "cstprogressIndex";
-const VIDEO_PROGRESS_MAX_BYTES = 16 * 1024 * 1024;
 let videoProgressWrites = Promise.resolve();
 function progressStorage(method, value) {
     return new Promise((resolve, reject) => chrome.storage.local[method](value, result => {
@@ -2461,7 +2486,7 @@ async function handleVideoProgress(req) {
     if (typeof key !== "string" || !key.startsWith(VIDEO_PROGRESS_PREFIX) || key.length > 500) throw new Error("Khóa tiến độ không hợp lệ");
     if (!req.remove && (!record || record.version !== 1 || typeof record.source !== "string" ||
         typeof record.scope !== "string" || !Array.isArray(record.vi) || !record.vi.length ||
-        record.vi.some(v => typeof v !== "string") || JSON.stringify(record).length * 2 > 2 * 1024 * 1024)) {
+        record.vi.some(v => typeof v !== "string") || JSON.stringify(record).length * 2 > cachePolicy.progressRecordBytes)) {
         throw new Error("Tiến độ không hợp lệ hoặc quá lớn");
     }
     const run = videoProgressWrites.then(async () => {
@@ -2473,7 +2498,9 @@ async function handleVideoProgress(req) {
         if (restarted != null && (!Number.isSafeInteger(restarted) || restarted < 0)) {
             return { ok: false, error: "Mốc thời gian dịch lại không hợp lệ" };
         }
-        const sameSource = !req.remove && old?.version === 1 && old.scope === record.scope && old.source === record.source;
+        const sameSource = !req.remove && old?.version === 1 && old.scope === record.scope &&
+            old.source === record.source && !!old.perCueMode === !!record.perCueMode &&
+            Number.isFinite(old.luc) && Date.now() - old.luc <= cachePolicy.progressAge;
         if ((req.remove || sameSource) && (old?.restartedAt || 0) > (restarted || 0)) return { ok: true, stale: true };
         if (req.remove) {
             await progressStorage("remove", key);
@@ -2488,12 +2515,12 @@ async function handleVideoProgress(req) {
             record.vi = record.vi.map((v, i) => v || (typeof old.vi[i] === "string" ? old.vi[i] : ""));
         }
         const bytes = JSON.stringify(record).length * 2;
-        if (bytes > 2 * 1024 * 1024) return { ok: false, error: "Tiến độ quá lớn" };
+        if (bytes > cachePolicy.progressRecordBytes) return { ok: false, error: "Tiến độ quá lớn" };
         index.push([key, record.luc, bytes]);
         index.sort((a, b) => a[1] - b[1]);
         let total = index.reduce((n, e) => n + (Number(e[2]) || 0), 0);
         const drop = [];
-        while (index.length > 1 && (index.length > 20 || total > VIDEO_PROGRESS_MAX_BYTES || index[0][1] < Date.now() - 30 * 864e5)) {
+        while (index.length > 1 && (index.length > cachePolicy.progressEntries || total > cachePolicy.progressBytes || index[0][1] < Date.now() - cachePolicy.progressAge)) {
             const e = index.shift(); total -= Number(e[2]) || 0; drop.push(e[0]);
         }
         await progressStorage("set", { [key]: record, [VIDEO_PROGRESS_INDEX]: index });

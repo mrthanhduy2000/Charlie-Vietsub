@@ -4,6 +4,20 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.3.6", luc: "30/12/2026", ten: "Đồng bộ bộ nhớ đệm giữa các thẻ và 3 cải tiến khác",
+            y: [
+                "Khi xóa âm thanh hoặc bản dịch, các thẻ đang mở nhận thông báo để bỏ bản cũ trong bộ nhớ. Câu đang phát ở thẻ khác vẫn tiếp tục.",
+                "Khi nhiều yêu cầu cùng cần một bản ghi, tiện ích chỉ đọc kho một lần. Tiến độ mới được giữ lại khi thao tác xóa bản dịch trước đó còn đang hoàn tất.",
+                "Khi tiếp tục dịch, tiện ích bỏ qua tiến độ quá 30 ngày hoặc có cách chia câu khác, tránh ghép nhầm câu cũ vào bản dịch mới.",
+                "Bổ sung thuật ngữ quảng cáo, nghiên cứu và thể dục. Sửa cách dịch ROAS để phân biệt doanh thu với lợi nhuận, giữ ưu tiên cho từ điển riêng của bạn.",
+                "Nhận ra lỗi lặp từ chỉ số lượng trong bản dịch cũ và yêu cầu dịch lại câu bị lỗi khi cần.",
+                "Xem nhịp đọc và trạng thái giọng ngay cả sau khi dịch xong. Chọn giới hạn tốc độ bên cạnh giọng chính.",
+                "Xem dung lượng riêng của từng kho, làm mới số liệu và biết dữ liệu nào sẽ bị xóa trước khi xác nhận.",
+                "Giảm thời gian chờ giữa các câu bằng cách tính phần khởi động âm thanh đã đo được vào nhịp nghỉ. Giọng đọc chuyển tốc độ nhẹ hơn khi vẫn theo kịp lời gốc.",
+                "Khi tua hoặc bật lại, bộ hẹn giờ cũ không còn can thiệp vào câu mới. Lồng tiếng vẫn giữ đủ lời và tuân theo tốc độ tối đa bạn đã chọn."
+            ]
+        },
+        {
             v: "3.3.5", luc: "30/12/2026", ten: "Giảm trễ khi lồng tiếng các câu nối tiếp",
             y: [
                 "Tiện ích đo thời lượng những câu đã tạo giọng và điều chỉnh nhịp sớm khi sắp nói không kịp. Giữ nguyên lời thoại và giới hạn tốc độ của bạn.",

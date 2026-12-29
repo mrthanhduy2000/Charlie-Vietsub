@@ -41,13 +41,20 @@
     // in the page, on top of the engine's own copies of what is playing. 16 MB is ~170 s of speech;
     // anything older comes back from the service worker's store.
     const audioL1 = new Map();
-    const AUDIO_L1_MAX = 40;
-    const AUDIO_L1_BYTES = 16 * 1024 * 1024;
-    let audioL1Bytes = 0;
+    const policy = window.CST_CACHE?.policy;
+    const AUDIO_L1_MAX = policy?.pageAudioEntries ?? 40;
+    const AUDIO_L1_BYTES = policy?.pageAudioBytes ?? 16 * 1024 * 1024;
+    let audioL1Bytes = 0, audioRevision = 0;
     const recBytes = rec => (rec && rec.wav && rec.wav.byteLength) || 0;
+    function forgetPageCache() {
+        audioRevision++;
+        audioL1.clear();
+        audioL1Bytes = 0;
+    }
     function l1Put(key, rec) {
         if (audioL1.has(key)) audioL1Bytes -= recBytes(audioL1.get(key));
         audioL1.delete(key);
+        if (!recBytes(rec) || recBytes(rec) > AUDIO_L1_BYTES) return;
         audioL1.set(key, rec);
         audioL1Bytes += recBytes(rec);
         while (audioL1.size > AUDIO_L1_MAX || (audioL1Bytes > AUDIO_L1_BYTES && audioL1.size > 1)) {
@@ -58,7 +65,9 @@
     }
     let startSeq = 0;
     const audioCache = {
+        get revision() { return audioRevision; },
         async get(keys) {
+            const revision = audioRevision;
             const out = {};
             const miss = [];
             // a hit moves to the newest end (1.8.9): a take replayed on every rewind was otherwise
@@ -66,8 +75,11 @@
             for (const k of keys) { if (audioL1.has(k)) { out[k] = audioL1.get(k); l1Put(k, out[k]); } else miss.push(k); }
             if (miss.length) {
                 const r = await sendMessage({ action: "audioCacheGet", keys: miss });
+                if (revision !== audioRevision) return {};
                 const hits = r && r.hits && typeof r.hits === "object" ? r.hits : {};
                 for (const k of miss) {
+                    // A fresh synthesis can finish while the store lookup is pending.
+                    if (audioL1.has(k)) { out[k] = audioL1.get(k); continue; }
                     const h = hits[k];
                     if (!h || typeof h.wav !== "string" || !h.wav) continue;
                     // one corrupt record is a miss for its line; it used to throw away every hit
@@ -81,8 +93,8 @@
             }
             return out;
         },
-        put(key, rec) {
-            l1Put(key, rec);
+        put(key, rec, revision = audioRevision) {
+            if (revision === audioRevision) l1Put(key, rec);
         }
     };
 
@@ -91,9 +103,12 @@
         const eng = dub.engine;
         if (!eng) return { ok: false, error: "Video này chưa bật lồng tiếng" };
         const keys = await eng.audioKeysForVideo();
-        keys.forEach(k => { if (audioL1.has(k)) { audioL1Bytes -= recBytes(audioL1.get(k)); audioL1.delete(k); } });
         const r = await sendMessage({ action: "audioCacheDelete", keys });
-        eng.forgetRendered();
+        if (r?.ok) {
+            // Do not depend on the relative order of storage events and replies.
+            forgetPageCache();
+            if (dub.engine === eng) eng.forgetRendered();
+        }
         return { ok: !!(r && r.ok), removed: (r && r.removed) || 0 };
     }
 
@@ -433,6 +448,9 @@
     // Cài đặt đổi (trang tùy chọn tự lưu): áp dụng ngay khi đang lồng tiếng
     try {
         chrome.storage.onChanged.addListener((changes, area) => {
+            // The same audio key can be shared by multiple videos and tabs.
+            // Retire reusable copies only. Never interrupt another tab's playback.
+            if (area === "local" && changes[policy?.audioResetKey ?? "cstAudioReset"]) forgetPageCache();
             if (area !== "sync" || !dub.engine) return;
             const e = dub.engine;
             if (changes.dubDuck) e.settings.duck = level(changes.dubDuck.newValue, 0.2);

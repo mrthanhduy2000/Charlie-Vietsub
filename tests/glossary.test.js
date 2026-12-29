@@ -132,6 +132,24 @@ test("food, drink and digestion phrases match as a whole without breaking brande
     assert.ok(!sb.protectGlossary("a Mac and a cheese sandwich").terms.includes("nui phô mai"));
 });
 
+test("ad measurement, training and research terms keep their meaning and longest match", async () => {
+    const sb = loadContent();
+    await sb.loadGlossary();
+    for (const [phrase, expected] of [
+        ["return on ad spend", "tỷ suất doanh thu trên chi phí quảng cáo"],
+        ["incremental return on ad spend", "tỷ suất doanh thu tăng thêm trên chi phí quảng cáo"],
+        ["ROAS", "ROAS"], ["time under tension", "thời gian cơ chịu tải"],
+        ["audience signals", "tín hiệu đối tượng"], ["selection bias", "sai lệch chọn mẫu"],
+        ["conversion lag", "độ trễ ghi nhận chuyển đổi"], ["frequency cap", "giới hạn tần suất"],
+        ["cross-channel attribution", "phân bổ trên nhiều kênh"],
+        ["quasi-experimental design", "thiết kế bán thực nghiệm"]
+    ]) assert.deepEqual([...sb.protectGlossary(phrase).terms], [expected], phrase);
+    const custom = loadContent({ userKeep: "time under tension", userNormalize: "return on ad spend => ROAS" });
+    await custom.loadGlossary();
+    assert.deepEqual([...custom.protectGlossary("return on ad spend and time under tension").terms],
+        ["ROAS", "time under tension"]);
+});
+
 test("custom preferences win over curated food and nutrition terms", async () => {
     const sb = loadContent({ userKeep: "winter melon tea\ndigestive enzymes", userNormalize: "digestive enzyme => men tiêu hóa\ndigestive system => bộ máy tiêu hóa" });
     await sb.loadGlossary();

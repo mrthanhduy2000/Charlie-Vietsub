@@ -36,7 +36,10 @@
         paragraphBeam: 8,
         onsetAllowance: 0.15,     // media seconds reserved for the following take to start
         decodeRestCredit: 0.04,  // part of a due take's natural rest is already spent starting its prepared decoder
+        nearCueWake: 0.12,        // arm at most one wake for a nearby prepared sentence
+        minWakeMs: 10,            // wall-clock floor when the media clock is quantized
         shortTransition: 0.4,     // carry the previous take's pace over a short audible rest
+        steadyTransitionRatio: 1.10,
         transitionRateRatio: 1.14,
         medTransitionRatio: 1.145,
         startTolerance: 0.04,     // bắt đầu cụm sớm tối đa (giây media)
@@ -819,8 +822,7 @@
             this.lookupSeq = (this.lookupSeq || 0) + 1; this.busyLookup = false;
             this.d.clearInterval(this.timer);
             // the wake-up for the next line: left pending, a restart before it fired could not set its own
-            if (this.gapTimer != null && this.d.clearTimeout) this.d.clearTimeout(this.gapTimer);
-            this.gapTimer = null;
+            this.cancelSpeechWake();
             const v = this.d.video;
             v.removeEventListener("volumechange", this.onVolume);
             v.removeEventListener("seeking", this.onSeek);
@@ -1355,6 +1357,8 @@
                 if (el) this.releaseAudio(r);
                 const done = this.planById.get(S.id);
                 this.lastSpeechEnd = t;
+                const record = S.startRecord;
+                this.lastOnset = record?.playbackStart != null ? Math.max(0, record.playbackStart - record.t) : 0;
                 this.lastSpeechJoined = !!(done && done.continuesNext);
                 this.lastSpeechGap = gapAfter(done, done ? this.plans[this.plans.indexOf(done) + 1] : null);
                 if (r && r.paragraphRest != null) this.lastSpeechGap = r.paragraphRest;
@@ -1366,6 +1370,7 @@
                 return;
             }
             const { p, r, offset, lag } = next;
+            this.cancelSpeechWake();
             this.meterStart(p, t, lag);
             const rate = this.chooseRate(p, r, t, offset, lag);
             // prev*: what was spoken before, given back if this take turns out unplayable (onPlayFailed)
@@ -1823,7 +1828,10 @@
                 // sounding after its predicted end, and added pauses can reset the forecast's pace.
                 if (this.lastRate && this.lastSpeechEnd != null && prevPlan && this.lastSpokenId === prevPlan.id) {
                     const actualRest = t - this.lastSpeechEnd;
-                    const ratio = actualRest <= SYNC.shortTransition ? SYNC.transitionRateRatio
+                    // Keep close on-time handoffs gentle. A real overrun may still
+                    // use the existing catch-up step inside the user's speed cap.
+                    const shortRatio = !overruns && lag <= SYNC.startTolerance ? SYNC.steadyTransitionRatio : SYNC.transitionRateRatio;
+                    const ratio = actualRest <= SYNC.shortTransition ? shortRatio
                         : (recent && actualRest < SYNC.rateMemory && lag <= SYNC.lagBoostAt ? SYNC.medTransitionRatio : 0);
                     if (ratio) {
                         rate = Math.min(rate, this.lastRate * ratio);
@@ -1922,6 +1930,45 @@
             }
         }
 
+        cancelSpeechWake() {
+            if (this.gapTimer != null && this.d.clearTimeout) this.d.clearTimeout(this.gapTimer);
+            this.gapTimer = null;
+            this.gapWake = null;
+        }
+
+        wakeForSpeech(wait) {
+            if (!(wait > 0) || !this.d.setTimeout || this.gapTimer != null) return;
+            const wake = () => {
+                // A seek or restart can reuse even a zero-valued timer handle.
+                if (this.gapWake !== wake) return;
+                this.gapTimer = null;
+                this.gapWake = null;
+                if (this.running) this.tick();
+            };
+            this.gapWake = wake;
+            const ms = wait * 1000 / Math.max(0.25, this.d.video.playbackRate || 1);
+            this.gapTimer = this.d.setTimeout(wake, Math.max(SYNC.minWakeMs, ms));
+        }
+
+        // Both ducking and actual dispatch use the same audible boundary.
+        speechRest(next) {
+            const rest = this.lastSpeechGap ?? (this.lastSpeechJoined ? SYNC.joinGap : SYNC.sentenceGap);
+            if (!next || this.lastSpeechEnd == null || !(rest > 0)) return rest;
+            const prepared = this.keepsSpeech() && this.rendered.get(next.id)?.el;
+            const backlog = this.lastSpeechEnd - next.start;
+            const delay = backlog + rest + SYNC.onsetAllowance;
+            if (backlog > SYNC.lagBoostAt || (prepared && delay > SYNC.lateStart)) {
+                return Math.max(0, Math.min(rest, SYNC.lagRest) - (prepared ? SYNC.decodeRestCredit : 0));
+            }
+            // Even before a backlog builds, a warm decoder spends part of the
+            // pause starting. Credit only observed startup, never a whole breath.
+            if (prepared && delay > 0 && this.lastOnset > 0) {
+                const credit = Math.min(SYNC.decodeRestCredit, this.lastOnset);
+                return Math.min(rest, Math.max(SYNC.lagRest - SYNC.decodeRestCredit, rest - credit));
+            }
+            return rest;
+        }
+
         // Câu tiếp theo trong hàng đợi lời nói
         nextSpeech(t) {
             const tol = SYNC.startTolerance;
@@ -1977,26 +2024,9 @@
                 }
                 return { p, r, offset, lag: this.keepsSpeech() ? Math.max(0, t - Math.max(entry, p.start)) : 0 };
             }
-            // Câu trước vừa nói xong (đang trễ, câu sau đã tới giờ): nghỉ một nhịp như người thật
-            let restAfter = this.lastSpeechGap != null ? this.lastSpeechGap : (this.lastSpeechJoined ? SYNC.joinGap : SYNC.sentenceGap);
-            if (this.lastSpeechEnd != null && restAfter > 0) {
-                const q = this.plans[this.planAt(this.lastSpokenStart + 1e-6) + 1];
-                const prepared = q && this.keepsSpeech() && this.rendered.get(q.id)?.el;
-                const backlog = q ? this.lastSpeechEnd - q.start : 0;
-                // The listener hears both the scheduled rest and decoder startup. Avoid paying
-                // for a full rest first when an already prepared successor would start late.
-                if (backlog > SYNC.lagBoostAt ||
-                    (prepared && backlog + restAfter + SYNC.onsetAllowance > SYNC.lateStart)) {
-                    restAfter = Math.min(restAfter, SYNC.lagRest);
-                    if (prepared) {
-                        restAfter = Math.max(0, restAfter - SYNC.decodeRestCredit);
-                    }
-                }
-            }
+            const restAfter = this.speechRest(this.plans[this.planAt(this.lastSpokenStart + 1e-6) + 1]);
             if (this.lastSpeechEnd != null && t < this.lastSpeechEnd + restAfter) {
-                // Hẹn đúng lúc hết nhịp nghỉ (không chờ vòng đếm giờ kế, có thể tới 1 giây khi cửa sổ bị che)
-                const wait = this.lastSpeechEnd + restAfter - t;
-                if (this.d.setTimeout && !this.gapTimer) this.gapTimer = this.d.setTimeout(() => { this.gapTimer = null; if (this.running) this.tick(); }, Math.max(10, wait * 1000 / Math.max(0.25, this.d.video.playbackRate || 1)));
+                this.wakeForSpeech(this.lastSpeechEnd + restAfter - t);
                 return null;
             }
             const prev = this.lastSpokenId ? this.planById.get(this.lastSpokenId) : null;
@@ -2007,14 +2037,20 @@
                     // nói tiếp luôn (sớm tối đa chainLead) thay vì im giữa câu chờ phụ đề
                     const chainable = prev && prev.continuesNext && this.plans[this.plans.indexOf(prev) + 1] === p &&
                         this.lastSpeechEnd != null && this.rendered.has(p.id);
-                    if (!chainable) return null;
+                    if (!chainable) {
+                        // Wake at the existing entry boundary instead of letting a
+                        // polling interval become extra silence. tick rechecks it.
+                        const wait = p.start - tol - t;
+                        if (wait <= SYNC.nearCueWake && this.keepsSpeech() && this.rendered.has(p.id)) this.wakeForSpeech(wait);
+                        return null;
+                    }
                     if (p.start - t > SYNC.chainLead) {
                         // Giọng đã đi trước phụ đề nhiều: nghỉ lấy hơi ngắn, nói tiếp khi còn sớm đúng chainLead
                         // (không để độ sớm cộng dồn qua cả chuỗi đoạn)
-                        const wait = p.start - SYNC.chainLead - t;
-                        if (this.d.setTimeout && !this.gapTimer) this.gapTimer = this.d.setTimeout(() => { this.gapTimer = null; if (this.running) this.tick(); }, Math.max(10, wait * 1000 / Math.max(0.25, this.d.video.playbackRate || 1)));
+                        this.wakeForSpeech(p.start - SYNC.chainLead - t);
                         return null;
                     }
+                    if (this.pendingTranslationBefore(p)) return null;
                     this.stats.chained = (this.stats.chained || 0) + 1;
                     return { p, r: this.rendered.get(p.id), offset: 0, lag: t - p.start };
                 }
@@ -2721,6 +2757,7 @@
 
         async renderBatch(batch) {
             const session = this.session(), token = session.token();
+            const cacheRevision = this.d.audioCache?.revision;
             const leases = new Map(batch.map(p => [p.id, session.lease(p, this.provider)]));
             const jobId = `tts${++this.jobSeq}_${Date.now()}`;
             batch.forEach(p => this.pending.set(p.id, jobId));
@@ -2776,7 +2813,7 @@
                     // the fallback mid-flight stored the old voice's take under the new voice's key)
                     if (this.d.audioCache && provider.audioKey) {
                         const key = o.audioKey || p.audioKey || await provider.audioKey(p);
-                        this.d.audioCache.put(key, { wav: o.wav, duration: o.duration, sampleRate: o.sampleRate });
+                        this.d.audioCache.put(key, { wav: o.wav, duration: o.duration, sampleRate: o.sampleRate }, cacheRevision);
                     }
                     if (!this.running || !session.accepts(leases.get(o.planId), this.provider)) continue;
                     if (this.audioLength(o.wav, o.duration) === Number(o.duration)) {
@@ -3007,6 +3044,8 @@
         }
 
         hardReset(reason) {
+            this.cancelSpeechWake();
+            this.lastOnset = 0;
             const resumeQueue = this.session().transition("reset", { reason, time: this.d.video.currentTime || 0,
                 ended: this.d.video.ended, paused: this.d.video.paused, adSourceTime: this.adSourceTime,
                 adResumeWithin: SYNC.adResumeWithin, live: this.live });
@@ -3151,7 +3190,7 @@
             }
             const prev = end != null && this.lastSpokenId ? this.planById.get(this.lastSpokenId) : null;
             const chain = !!(prev && prev.continuesNext && this.plans[this.plans.indexOf(prev) + 1] === q);
-            const rest = this.lastSpeechGap != null ? this.lastSpeechGap : (this.lastSpeechJoined ? SYNC.joinGap : SYNC.sentenceGap);
+            const rest = this.speechRest(q);
             return { end, at: Math.max(end != null ? end + rest : -Infinity, q.start - (chain ? SYNC.chainLead : SYNC.startTolerance)) };
         }
 

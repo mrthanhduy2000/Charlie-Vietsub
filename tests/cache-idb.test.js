@@ -147,13 +147,15 @@ test("late reads cannot undo a write, removal or clear, and unrelated reads surv
         let wake;
         const gate = new Promise(resolve => { wake = resolve; });
         const get = backend.get.bind(backend);
-        let remaining = 3;
+        let holdReads = true;
         backend.get = async (...args) => {
             const row = get(...args);
-            if (remaining-- > 0) await gate;
+            if (holdReads) await gate;
             return row;
         };
         const reads = [cache.get("key"), cache.get("key"), cache.get("other")];
+        // Concurrent lookups can share one read. Let the mutation inspect its own row.
+        holdReads = false;
         if (action === "clear") await cache.clear();
         else if (action === "remove") await cache.remove(["key"]);
         else await cache.set("key", "new");
