@@ -19,6 +19,19 @@ test("MyMemory quota notice is not used as a translation", async () => {
 test("MyMemory real translation still works", async () => {
     const r = await bgEnv(server(mm("Xin chào.", 200)), {}, { timeScale: 0.01 }).send(REQ);
     assert.deepEqual(r.translations, ["Xin chào."]);
+    assert.equal(r.engine, "mymemory");
+    assert.deepEqual(Array.from(r.providers), ["mymemory"]);
+});
+
+test("MyMemory respects the track language and reports temporary repair separately", async () => {
+    let url;
+    const E = bgEnv(async u => {
+        if (u.includes("mymemory")) { url = u; return mm("Chào bạn.", 200); }
+        return { ok: false, status: 403, json: async () => ({}) };
+    }, { geminiApiKey: "fixture" }, { timeScale: 0.01 });
+    const result = await E.send({ ...REQ, sourceLang: "fr-FR", sentences: ["Bonjour."] });
+    assert.match(url, /langpair=fr\|vi/);
+    assert.equal(result.engine, "mymemory_fallback");
 });
 
 test("MyMemory echoing a non-English source back is not a translation", async () => {

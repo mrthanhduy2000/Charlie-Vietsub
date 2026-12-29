@@ -160,7 +160,7 @@ test("a body of events with no text is a blank track: tried after other tracks, 
     assert.ok(at > 0);
     const block = src.slice(at, at + 400);
     assert.doesNotMatch(block.slice(0, block.indexOf("return false")), /emptyCaptionsFor/, "no retry for a blank track");
-    assert.match(src, /const better = await ytFindUsableTrack\(track, cues, info\.tracks/, "a blank track gives way to another one first");
+    assert.match(src, /const better = !repair && await ytFindUsableTrack\(track, cues, info\.tracks/, "a blank track gives way to another one first");
 });
 
 function loadFindUsableTrack(src) {

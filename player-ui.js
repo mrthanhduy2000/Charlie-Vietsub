@@ -115,7 +115,11 @@
     border:1px solid var(--cst-border); border-radius:16px; box-shadow:var(--cst-shadow);
     color:var(--cst-text); font:13px/1.45 var(--cst-sans); z-index:62; user-select:text; }
 .cst-tr-panel * { box-sizing:border-box; }
+.cst-tr-panel [hidden] { display:none !important; }
 .cst-tr-head { display:flex; align-items:center; gap:8px; }
+.cst-tr-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.cst-tr-actions .cst-tr-act { flex:1 1 auto; min-width:0; }
+.cst-tr-follow[aria-pressed="true"] { background:var(--cst-accent-soft); border-color:var(--cst-accent); }
 .cst-tr-title { flex:1; font-family:var(--cst-serif); font-size:15px; font-weight:500; letter-spacing:-.2px; }
 .cst-tr-act { flex-shrink:0; padding:5px 10px; border-radius:8px; border:1px solid var(--cst-border);
     background:var(--cst-soft); color:var(--cst-text); font:inherit; font-size:12px; font-weight:500; cursor:pointer;
@@ -142,6 +146,9 @@
 .cst-tr-panel .cst-tr-time { width:40px; padding-top:2px; font-size:11px; letter-spacing:.3px; }
 .cst-tr-panel .cst-tr-vi { font-size:13.5px; line-height:1.55; }
 .cst-tr-panel .cst-tr-en { font-family:var(--cst-serif); font-style:italic; font-size:12.5px; line-height:1.45; }
+.cst-tr-panel .cst-tr-term { align-items:center; overflow-wrap:anywhere; }
+.cst-tr-confidence { font-size:11px; color:var(--cst-muted); white-space:nowrap; }
+.cst-tr-help { line-height:1.45; margin-top:0; }
 .cst-tr-row { position:relative; }
 .cst-tr-empty { padding:14px 4px; font-size:12.5px; color:var(--cst-text-2); text-align:center; }
 /* ---- Sections: a serif title and a hairline, like a chapter heading in a book ---- */

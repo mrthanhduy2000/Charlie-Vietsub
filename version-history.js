@@ -4,6 +4,27 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.3.3", luc: "29/12/2026", ten: "Phụ đề, lồng tiếng và thuật ngữ theo bài học",
+            y: [
+                "Sửa lỗi bản hiệu đính bị loại vẫn ghi đè bản dịch và ghi chú âm thanh thay mất câu thoại khi xem lại. Kiểm tra thêm đơn vị nghìn, triệu, tỷ, dấu âm và giới hạn so sánh.",
+                "Giọng hệ thống tiếp tục đọc sau khi tua. Phụ đề theo sát cụm đang đọc khi lời dịch được cập nhật. Giọng đọc không tự bật lại sau khi tắt và có cảnh báo khi các câu sắp tới có thể bị trễ.",
+                "Thử lại câu còn thiếu đang chặn giọng đọc, bỏ qua phản hồi cũ khi chuyển video và giữ nguyên phụ đề khi chuyển mục trong cùng bài. Nút Dịch lại yêu cầu bản mới cho video đang mở và có thể phát sinh phí.",
+                "Bản chép lời cập nhật khi câu được sửa, cho chép câu song ngữ, tìm thuật ngữ và theo dõi vị trí đang xem. Bổ sung 206 cụm về marketing, học tập, phân tích dữ liệu, kinh doanh và đời sống.",
+                "Sửa lỗi phụ đề trên một số bài có nhiều bản ngữ, khi quay lại bài đã xem, khi video tạm dừng và khi nguồn phát chia thành nhiều đoạn.",
+                "Tệp sao lưu mặc định bỏ qua khóa Gemini. Nhập tệp có khóa trống giữ nguyên khóa cũ. Lưu đúng các nhóm thuật ngữ đã tắt và báo lỗi nếu chưa lưu được.",
+                "Không tự bỏ giới hạn khi đang nhập ngân sách. Ngừng hiệu đính khi chạm ngưỡng và cho phép dừng gọi Gemini theo chi phí ước tính của ngày hoặc video.",
+                "Hoãn xử lý từ điển lớn trên các trang YouTube chưa phát video. Xóa đủ bộ nhớ giọng đọc của cả video dài và hiển thị rõ nguồn dịch dự phòng."
+            ]
+        },
+        {
+            v: "3.3.2", luc: "12/12/2026", ten: "Phụ đề bám lời đọc và lượt người nói",
+            y: [
+                "Trên YouTube và Coursera, phụ đề tiếng Việt đi theo đoạn giọng đang phát. Ở chế độ song ngữ, câu gốc đi cùng đoạn dịch. Các cụm ngắn đọc liền được giữ cùng nhau.",
+                "Nhận thêm lượt thoại có tên tiếng Việt hoặc gạch đầu dòng. VieNeu dùng thời điểm đổi người nói có căn cứ từ phụ đề gốc, kể cả khi lượt đổi nằm giữa một dòng.",
+                "Bớt ngắt giữa chủ ngữ ngắn và khoảng số, trước cụm thời gian đi liền hành động và trong lời nói lại có điều kiện ngắn."
+            ]
+        },
+        {
             v: "3.3.1", luc: "11/12/2026", ten: "Ngắt nhịp theo lời nói tiếng Việt thực tế",
             y: [
                 "VieNeu tìm chỗ lấy hơi sau lời chào hoặc cụm dẫn có giới hạn rõ, và tại ranh giới mệnh đề thời gian dài.",

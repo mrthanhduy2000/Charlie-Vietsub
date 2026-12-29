@@ -37,8 +37,9 @@ next = next.replace(/^## Source \((\d+) files, ~([\d,]+) lines\)/m, (h, nFiles, 
 
 // MAP.md tests heading and the npm test file count
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-const npmFiles = (pkg.scripts.test.match(/tests\/[\w.-]+\.test\.js/g) || []);
 const testJs = fs.readdirSync(path.join(ROOT, "tests")).filter(f => f.endsWith(".js"));
+const npmFiles = pkg.scripts.test.includes("tests/*.test.js") ? testJs.filter(f => f.endsWith(".test.js")).map(f => "tests/" + f)
+    : (pkg.scripts.test.match(/tests\/[\w.-]+\.test\.js/g) || []);
 const testLines = testJs.reduce((a, f) => a + lines("tests/" + f), 0);
 next = next.replace(/^## Tests and tooling \(`tests\/\*\.js`: (\d+) files, ~([\d,]+) lines\)/m, h => {
     const want = `## Tests and tooling (\`tests/*.js\`: ${testJs.length} files, ~${(Math.round(testLines / 100) * 100).toLocaleString("en-US")} lines)`;

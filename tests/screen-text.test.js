@@ -24,6 +24,55 @@ function band(w, h, bg, rects = [], fg = 240) {
 // A row of thin letter strokes from x0, the way caption letters look at the measuring width
 const letters = (x0, n, y = 20, gap = 4) => Array.from({ length: n }, (_, k) => [x0 + k * gap, y, 2, 9]);
 
+test("a paused seek settles twice, shares pending recognition and then stops sampling", async () => {
+    const video = { currentTime: 2, videoWidth: 1280, videoHeight: 720, paused: true, readyState: 1 };
+    const shown = [], reads = [];
+    let tick, samples = 0, strokes = letters(100, 40);
+    const context = {
+        setTimeout(fn) { tick = fn; return 1; },
+        clearTimeout() { tick = null; },
+        document: { createElement() {
+            return { toDataURL: () => "data:image/jpeg;base64,AA==", getContext: () => ({
+                drawImage() {},
+                getImageData(x, y, w, h) { samples++; return { data: band(w, h, 30, strokes) }; }
+            }) };
+        } }
+    };
+    require("node:vm").runInNewContext(R("screen-text.js"), context);
+    const reader = context.CST_SCREEN.createReader({
+        video, read: () => new Promise(resolve => reads.push(resolve)), show: x => shown.push(x)
+    });
+    assert.equal(samples, 0);
+    video.readyState = 4;
+    tick();
+    assert.equal(reads.length, 0);
+    tick();
+    assert.equal(reads.length, 1);
+    for (let i = 0; i < 20; i++) tick();
+    assert.equal(samples, 2);
+    video.seeking = true;
+    tick();
+    video.seeking = false;
+    reader.reset();
+    tick(); tick();
+    assert.equal(samples, 4, "reset at the same timestamp still checks the decoded frame");
+    assert.equal(reads.length, 1);
+    reads[0]({ text: "first" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(shown.at(-1).text, "first");
+    video.currentTime = 20;
+    strokes = letters(300, 30, 60);
+    reader.reset();
+    tick(); tick(); tick();
+    assert.equal(reads.length, 2);
+    assert.equal(samples, 6);
+    reader.stop();
+    reads[1]({ text: "late" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(shown.at(-1), null, "a stopped reader cannot paint a late answer");
+    assert.equal(tick, null);
+});
+
 test("screen text: light letters on a dark box are text, a smooth bright area and a dark frame are not", () => {
     const w = 480, h = 60;
     const caption = S.textMask(band(w, h, 30, letters(100, 60)), w, h);

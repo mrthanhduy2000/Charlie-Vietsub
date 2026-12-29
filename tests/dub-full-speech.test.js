@@ -140,6 +140,20 @@ test('backlog catch-up uses rate headroom only when the next take is ready', () 
     e.settings.maxRate = 1.2;
     assert.equal(e.paceLimits(p, p.start + 3, 3).lagCeiling, 1.2);
 });
+test('dense speech forecasts a delay only during the active paragraph without changing the rate cap', () => {
+    const { engine: e } = env({ maxRate: 1.1 });
+    const [p, next] = e.plans;
+    const take = { duration: next.start - p.start + 5 };
+    e.rendered.set(p.id, take);
+    e.rendered.set(next.id, { duration: 2 });
+    const rate = e.paragraphRate(p, take, p.start, 0, 1, { floor: 1, ceiling: 1.1 });
+    assert.ok(rate <= 1.1);
+    e.speech = { id: p.id };
+    assert.ok(e.health(p.start).forecastLag > 1);
+    e.speech = null;
+    assert.equal(e.health(p.start).forecastLag, null);
+});
+
 test('live fallback reads every phrase in order even when the source clock is far ahead', () => {
     const {engine:e}=env(); const spoken=[],callbacks=[];
     e.provider={caps:{live:true},voiceModel:PLAN.DEFAULT_VOICE_MODEL,speak(text,opts,cb){spoken.push(text);callbacks.push(cb);return{cancel(){}}}};

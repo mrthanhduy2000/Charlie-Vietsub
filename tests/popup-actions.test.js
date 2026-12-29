@@ -225,3 +225,93 @@ test("starting translation from an idle popup begins live progress polling, and 
     assert.equal(P.el("nowCard").hidden, true, "stopping subtitles hides the stale nowCard");
     assert.equal(P.el("btnLabel").textContent, "Bắt đầu dịch video");
 });
+
+test("the popup requests a new translation only for an active page and rejects missing responses", async () => {
+    for (const active of [false, true]) {
+        let request;
+        const p = popup({
+            url: "https://www.coursera.org/learn/demo/lecture/example",
+            tabMessage: async (id, msg) => {
+                if (msg.method === "getStatus") return { site: "coursera", active, busy: false };
+                request = msg;
+                return undefined;
+            }
+        });
+        await p.run();
+        await p.el("translateBtn").handlers.click();
+        assert.equal(request.retranslate, active);
+        assert.match(p.el("status").textContent, /chưa xác nhận/);
+        assert.equal(p.el("translateBtn").classList.contains("is-success"), false);
+    }
+});
+
+test("a double click sends only one retranslation request", async () => {
+    let requests = 0;
+    const p = popup({ tabMessage: async (id, msg) => {
+        if (msg.method === "getStatus") return { active: true };
+        requests++;
+        return { status: "success" };
+    } });
+    await p.run();
+    const btn = p.el("translateBtn");
+    assert.match(btn.title, /chi phí/);
+    await Promise.all([btn.handlers.click(), btn.handlers.click()]);
+    await btn.handlers.click();
+    assert.equal(requests, 1);
+});
+
+test("diagnostics copy only allowlisted fields on click without further page or worker calls", async () => {
+    const secret = "private.example/AIzaSECRET";
+    const status = {
+        site: "youtube", active: true, busy: false, xong: 5, tong: 5,
+        title: secret, url: secret, host: secret, text: secret, geminiApiKey: secret,
+        dub: { on: true, provider: "vieneu", health: secret, voice: secret, reason: secret, error: secret, warn: true }
+    };
+    const writes = [];
+    let calls = 0;
+    const p = popup({ tabMessage: async () => { calls++; return status; } });
+    p.sandbox.chrome.runtime.getManifest = () => ({ version: "3.3.3" });
+    p.sandbox.chrome.runtime.sendMessage = (m, cb) => { calls++; cb({ ok: false }); };
+    p.sandbox.navigator = { clipboard: { writeText: async text => writes.push(text) } };
+    await p.run();
+    await tick();
+    const btn = p.el("copyDiagnostics");
+    assert.equal(btn.hidden, false);
+    assert.equal(writes.length, 0);
+    const before = calls;
+    await btn.handlers.click();
+    assert.equal(calls, before);
+    assert.deepEqual(JSON.parse(writes[0]), {
+        version: "3.3.3", site: "youtube", active: true, busy: false, translated: 5, total: 5,
+        dub: { on: true, provider: "vieneu", live: false, fallback: false, warning: true, budgetBlocked: false }
+    });
+    status.site = status.xong = status.dub.provider = secret;
+    await btn.handlers.click();
+    assert.ok(writes.every(text => !text.includes(secret)));
+    p.sandbox.navigator.clipboard.writeText = async () => { throw new Error(secret); };
+    await btn.handlers.click();
+    assert.match(p.el("status").textContent, /Chưa chép được/);
+    assert.ok(!p.el("status").textContent.includes(secret));
+    const idle = popup();
+    await idle.run();
+    assert.equal(idle.el("copyDiagnostics").hidden, true);
+});
+
+test("popup readiness distinguishes stored keys, system speech, possible fallback and disabled voice", async () => {
+    for (const mode of ["live", "fallback", "wait", "subtitles"]) {
+        const p = popup({
+            sync: { geminiApiKey: "unverified", dubSystemFallback: mode !== "wait", costMode: mode === "subtitles" ? mode : "balanced" },
+            tabMessage: async () => ({ active: true, dub: { on: mode === "live", live: mode === "live" } })
+        });
+        p.sandbox.chrome.runtime.sendMessage = (m, cb) => cb(m.action === "localTtsStatus" ? { running: false } : {});
+        await p.run();
+        await tick();
+        const labels = p.el("readySteps").kids.map(el => el.textContent).join(" ");
+        assert.match(labels, /chưa kiểm tra/);
+        assert.doesNotMatch(labels, /Gemini sẵn sàng/);
+        if (mode === "live") assert.match(labels, /Đang dùng giọng trình duyệt/);
+        if (mode === "fallback") assert.match(p.el("readyText").textContent, /trình duyệt sẽ đọc thay/);
+        if (mode === "wait") assert.match(p.el("readyText").textContent, /chờ máy chủ/);
+        if (mode === "subtitles") assert.doesNotMatch(labels, /VieNeu/);
+    }
+});

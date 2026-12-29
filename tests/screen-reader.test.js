@@ -90,7 +90,10 @@ test("reader: skip, paused video, missing size and a tainted canvas", async (t) 
         skipping = false;
         env.video.paused = true; env.video.currentTime = 0;
         t.mock.timers.tick(S.SAMPLE_MS);
+        assert.equal(env.draw.length, 1, "first paused sample");
+        t.mock.timers.tick(S.SAMPLE_MS);
         const drawn = env.draw.length;
+        assert.equal(drawn, 3, "a second stability sample and one caption crop");
         t.mock.timers.tick(S.SAMPLE_MS * 3);
         assert.equal(env.draw.length, drawn, "paused at the same time: no new sample");
         env.video.videoWidth = 0;

@@ -74,6 +74,31 @@ test("json3 body: text is joined and squeezed, empty events dropped, overlaps cu
     assert.equal(E.call("ytDocNoiDungPhuDe('')").length, 0);
 });
 
+test("saved groups restore YouTube word timing for explicit turns and accept old source cue triples", async () => {
+    const E = env();
+    const saved = {};
+    E.S.chrome.storage.local.set = async fields => { Object.assign(saved, fields); };
+    E.S.__src = plain(E.call(`ytDocNoiDungPhuDe(${JSON.stringify(json3([
+        { tStartMs: 1000, dDurationMs: 2000, segs: [seg("Take it."), seg(" >> Yes.", 1225)] },
+        { tStartMs: 3000, dDurationMs: 2000, segs: [seg("Just"), seg(" a continuation.", 240)] }
+    ]))})`));
+    E.S.__src.push({ start: 5, end: 7, text: "- One.\n— Two.",
+        words: [{ text: "- One.", t: 5 }, { text: "Two.", t: 6.21 }] });
+    E.call(`ytStoredVideos.add("turned");
+        yt.cues = __src; yt.viCues = [{start: 1, end: 7, text: "Dịch.", lines: ["Dịch."]}];
+        yt.groups = [{start: 1, end: 7, translated: true, viText: "Dịch.", srcCues: yt.cues, viCues: yt.viCues}];`);
+    await E.call('ytGhiCache("turned")');
+    const stored = plain(saved.ytcache4_turned);
+    assert.deepEqual(stored.cues.map(c => c.length), [3, 3, 3]);
+    const packed = stored.g[0][3];
+    assert.deepEqual(packed.map(c => c.length), [4, 3, 4]);
+    E.S.__packed = packed;
+    const restored = plain(E.call("__packed.map(readCachedSourceCue)"));
+    assert.deepEqual(restored[0].words, E.S.__src[0].words);
+    assert.equal(restored[1].words, undefined);
+    assert.deepEqual(restored[2].words, E.S.__src[2].words);
+});
+
 test("display-form block: rows share the block's time by length, up to where the next block starts", () => {
     const E = env();
     E.S.__raw = json3([

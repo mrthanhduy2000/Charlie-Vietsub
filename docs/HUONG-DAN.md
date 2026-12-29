@@ -101,9 +101,12 @@ ai, đừng dán vào ảnh chụp màn hình.** Lộ khóa thì vào AI Studio 
 **Thực đơn nhanh trên video** (bấm nút của tiện ích trên thanh điều khiển): bật/tắt lồng tiếng, chỉnh
 cỡ chữ, chỉnh âm lượng giọng đọc, mở **bản chép lời**.
 
-**Bản chép lời**: danh sách toàn bộ lời thoại cạnh video, bấm vào một dòng để tua tới đó. Bạn có thể
-**sửa tay từng dòng** (bản sửa được nhớ cho lần xem sau, và giọng lồng tiếng sẽ đọc đúng câu bạn đã sửa)
-và **xuất tệp `.srt`**.
+**Bản chép lời** hiển thị bên cạnh video. Bấm một câu để tua, tìm theo từ khóa, chép câu
+song ngữ hoặc xuất tệp `.srt`. Mở **Thuật ngữ** để xem các cặp từ xuất hiện trong bài. Nhãn
+**Nhất quán** cho biết nhiều đoạn đã dùng cùng cách dịch. Hãy đối chiếu lại với ngữ cảnh
+nếu cần dùng thuật ngữ chuyên ngành.
+
+Nút **Dịch lại** yêu cầu bản dịch mới cho video đang mở. Thao tác này có thể tốn phí Gemini.
 
 **Một số điểm đáng biết**
 - Bật **Song ngữ** trong bảng điều khiển để hiện thêm dòng gốc, tiện học ngoại ngữ. Công tắc
@@ -115,13 +118,8 @@ và **xuất tệp `.srt`**.
   Muốn thêm từ riêng: Cài đặt > **Thuật ngữ**. Mỗi dòng một từ để giữ nguyên, hoặc quy tắc
   `từ gốc => bản dịch`.
 
-**Phím tắt** (đổi tại `chrome://extensions/shortcuts`)
-
-| Phím | Việc |
-|---|---|
-| `Alt+S` | Bật/tắt phụ đề |
-| `Alt+D` | Bật/tắt lồng tiếng |
-| `Alt+Shift+V` | Mở bảng điều khiển |
+**Phím tắt** mặc định để trống. Trong Cài đặt, bạn có thể tự gán tổ hợp phím cho phụ đề,
+giọng đọc và bảng điều khiển trên video.
 
 ## 4. Lồng tiếng Việt với VieNeu
 
@@ -180,14 +178,14 @@ Cách giữ chi phí thấp:
 | Chế độ **Cân bằng** (mặc định) | Cân giữa chất lượng và tiền |
 | Chế độ **Tiết kiệm** | Dùng model rẻ hơn, ngữ cảnh gọn hơn |
 | Chế độ **Chỉ phụ đề** | Không làm việc nào ngoài dịch |
-| Đặt **ngân sách theo ngày và theo video** | Hết ngân sách thì chuyển sang Google Dịch miễn phí |
+| Đặt **ngân sách theo ngày và theo video** | Mặc định ngừng hiệu đính khi chạm ngưỡng và chuyển sang dịch miễn phí ở mức gấp đôi ngân sách ngày. Bật giới hạn chặt để dừng gọi Gemini khi chạm một trong hai ngưỡng ước tính |
 | Coursera và video đã dịch | Mở lại không tốn thêm |
 | Video có sẵn phụ đề Việt | Dùng luôn, không gọi Gemini |
 
 Giọng đọc VieNeu chạy trên máy bạn nên **miễn phí**. Nhận ra người nói bằng Gemini (chỉ YouTube, chỉ khi
 phụ đề không ghi tên) tốn khoảng vài chục đồng mỗi video 10 phút.
 
-Cài đặt cho phép hiện tiền theo VNĐ, USD hoặc cả hai.
+Cài đặt hiển thị đồng và USD. Ngân sách là ước tính trong tiện ích. Hóa đơn Google có thể khác. Để bỏ một giới hạn, nhập 0 và rời ô.
 
 ## 7. Cài đặt hay dùng
 
@@ -207,7 +205,7 @@ Mở trang Cài đặt từ bảng điều khiển (bấm biểu tượng tiện
 | Giao diện Sáng / Tối | Trang Cài đặt hoặc bảng điều khiển |
 | Xem bản này khác bản trước ra sao | **Lịch sử phiên bản** |
 
-Mẹo: hãy **sao lưu** trước khi làm gì lớn. Sao lưu chứa khóa API, nên giữ tệp đó như giữ mật khẩu.
+Tệp **sao lưu** mặc định bỏ qua khóa API. Nếu chọn kèm khóa, tệp chứa khóa ở dạng văn bản. Hãy giữ tệp đó như giữ mật khẩu. Tệp thiếu khóa hoặc có khóa trống sẽ giữ nguyên khóa đang dùng.
 
 ## 8. Xử lý sự cố
 
@@ -240,8 +238,7 @@ tính phí theo khóa của bạn (có hạn mức miễn phí của Google tùy
 bạn dùng Google Dịch.
 
 **Dữ liệu của tôi đi đâu?** Lời phụ đề được gửi tới Gemini (Google) bằng khóa của bạn, hoặc tới Google
-Dịch khi tắt AI hay Gemini lỗi. Giọng đọc chạy hoàn toàn trên máy bạn, máy chủ giọng chỉ mở ở
-`127.0.0.1`. Khóa chỉ dùng để gọi Gemini.
+Dịch khi tắt AI hay Gemini lỗi. MyMemory có thể nhận các câu Google Dịch không xử lý được. Gemini có thể nhận tiêu đề, thuật ngữ liên quan và ảnh cắt vùng phụ đề khi đọc chữ trên hình. VieNeu chạy tại `127.0.0.1`. Chrome có thể đồng bộ khóa cùng cài đặt nếu bạn bật đồng bộ tiện ích.
 
 **Vì sao không có trên Chrome Web Store?** Hiện chỉ phát hành qua kho mã nguồn, nên bật tiện ích cần chế độ
 nhà phát triển.

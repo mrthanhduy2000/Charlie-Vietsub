@@ -371,6 +371,55 @@ test("who speaks: the voice changes where a label stands in a translated line, o
     assert.notEqual(v[0][0], v[1][0]);
 });
 
+test("accented speaker labels keep the spelling and follow the timed source turn", () => {
+    const text = "THẢO: Em cứ nghĩ là chị đã đem tất cả mấy cái hộp này đi cất ở đâu đó rồi-- TUẤN: Vâng.";
+    const clipped = {
+        start: 0, end: 9, viText: text, viCues: [{ start: 0, end: 9, text }],
+        srcCues: [
+            { start: 0, end: 2, text: "THẢO: I thought you had put those boxes away--" },
+            { start: 2, end: 9, text: "TUẤN: Right." }
+        ]
+    };
+    const groups = [clipped, S("Giờ thì em hiểu rồi.", 10, 12, "THẢO: Now I understand.")];
+    const turns = PLAN.speakerTurns(groups);
+    assert.equal(turns.source, "names");
+    assert.equal(turns.voices, 2);
+    const result = PLAN.buildDubScript(groups, { joinGroups: true });
+    assert.deepEqual(result.slice(0, 2).map(plan => [plan.start, plan.end, plan.subtitleText]), [
+        [0, 2, "Em cứ nghĩ là chị đã đem tất cả mấy cái hộp này đi cất ở đâu đó rồi--"],
+        [2, 9, "Vâng."]
+    ]);
+    assert.notEqual(result[0].speaker, result[1].speaker);
+    assert.equal(result[2].speaker, result[0].speaker);
+});
+
+test("caption line dashes mark alternating speech but inline dashes do not", () => {
+    const groups = PLAN.groupsFromViCues([
+        { start: 0, end: 3, text: "– Chị thấy thế nào?\n— Em thấy ngon ạ." },
+        { start: 3, end: 6, text: "– Em ăn thêm nhé?\n— Dạ, em cảm ơn ạ." }
+    ]);
+    const turns = PLAN.speakerTurns(groups);
+    assert.equal(turns.source, "marks");
+    assert.equal(turns.anon, 4);
+    assert.equal(PLAN.speakerLines(groups).length, 4);
+    const script = PLAN.buildDubScript(groups, { joinGroups: true });
+    assert.deepEqual(script.map(x => x.speaker), ["S1", "S2", "S1", "S2"]);
+    const inline = PLAN.groupsFromViCues([{ start: 0, end: 3, text: "Hôm nay — nói thật nhé — món này ngon." }]);
+    assert.equal(PLAN.speakerTurns(inline).anon, 0);
+});
+
+test("a timed word supersedes character position for an inline speaker mark", () => {
+    const a = {
+        start: 0, end: 10, text: ">> One. >> Two.",
+        words: [{ text: ">> One.", t: 0 }, { text: ">> Two.", t: 8 }]
+    };
+    const b = { start: 10, end: 13, text: ">> More. >> News." };
+    const groups = [{ srcCues: [a] }, { srcCues: [b] }];
+    const turns = PLAN.speakerTurns(groups);
+    assert.equal(turns.marks[1].t, 8);
+    assert.equal(PLAN.speakerLines(groups).find(line => line.text === ">> Two.").start, 8);
+});
+
 test("script: a news label with who the speaker is is not read; 'NASA, the agency, said:' is", () => {
     const a = group("TAMARA KEITH, Đài Phát thanh Công cộng Quốc gia: Vâng, tôi nghĩ vậy.", [{ start: 0, end: 3, text: "TAMARA KEITH, National Public Radio: Well, I think so." }]);
     const b = group("Cảm ơn. REP. MARIA ELVIRA SALAZAR (R-FL): Đúng vậy.", [{ start: 4, end: 5, text: "Thank you." }, { start: 5, end: 7, text: "REP. MARIA ELVIRA SALAZAR (R-FL): That's right." }]);
@@ -2109,7 +2158,8 @@ test("engine stop: the next-line wake-up timer is cancelled; the page passes cle
 function courseraHoldEnv({ dubEnabled = true, prepareWait = true, playing = false } = {}) {
     const vm = require("node:vm");
     const src = fs.readFileSync(path.join(__dirname, "..", "content.js"), "utf8");
-    const fn = src.slice(src.indexOf("function courseraHoldFirstPlay"), src.indexOf("async function courseraAutoTranslateNow"));
+    const fn = src.slice(src.indexOf("function trackPageKey("), src.indexOf("function watchNavigation(")) +
+        src.slice(src.indexOf("function courseraHoldFirstPlay"), src.indexOf("async function courseraAutoTranslateNow"));
     class HTMLVideoElement { constructor() { this.paused = !playing; this.currentTime = 0; this.parentElement = {}; } }
     const listeners = new Map();
     const holds = [];
@@ -2119,6 +2169,7 @@ function courseraHoldEnv({ dubEnabled = true, prepareWait = true, playing = fals
     const video = new HTMLVideoElement();
     const ctx = {
         state: { dubEnabled, prepareWait }, location: { href: "https://www.coursera.org/learn/x/lecture/a" },
+        getCurrentSite: () => "coursera",
         window: { CST_DUB: api }, HTMLVideoElement,
         document: { addEventListener: (t, f) => listeners.set(t, f), removeEventListener: (t, f) => { if (listeners.get(t) === f) listeners.delete(t); } },
         csVideo: () => video, csPlayerBox: () => ({ box: true }), csAdapterSite: () => null, CS_ADAPTER_HOLD_MS: 15000,

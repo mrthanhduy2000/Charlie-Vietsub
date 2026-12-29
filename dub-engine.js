@@ -29,6 +29,7 @@
 
     const SYNC = {
         tickMs: 50,
+        captionHoldMs: 300,        // bridge only short gaps between spoken phrases
         paragraphHorizon: 6,      // bounded speech paragraph; long source silences end the horizon
         paragraphGap: 2,
         paragraphBeam: 8,
@@ -325,6 +326,7 @@
                 u.volume = Math.max(0, Math.min(1, opts.volume == null ? 1 : opts.volume));
                 let done = false;
                 u.onstart = () => cb.onstart && cb.onstart();
+                u.onboundary = e => { if (!done && cb.onboundary && e.name === "word") cb.onboundary(e.charIndex); };
                 u.onend = () => { if (!done) { done = true; cb.onend && cb.onend(); } };
                 u.onerror = e => { if (!done) { done = true; cb.onerror && cb.onerror(e); } };
                 synth.speak(u);
@@ -596,7 +598,7 @@
     // plainScript before the breathing commas
     function scriptBase(plan) {
         const parts = plan.phrases.map((ph, k) => {
-            let t = ph.text.replace(/¦/g, "").replace(/\[[^\]]*\]|\([^)]*\)|[♪♫*_#]|>>/g, " ").replace(/^\s*[-–]\s+/, "").trim();
+            let t = ph.text.replace(/¦/g, "").replace(/\[[^\]]*\]|\([^)]*\)|[♪♫*_#]|>>/g, " ").replace(/^\s*[-–—]\s+/, "").trim();
             const last = k === plan.phrases.length - 1;
             // Only an opener ("Bây giờ, ...") earns a comma the text does not have. 1.6.7 dropped the
             // comma at the source speaker's pauses: they are mapped onto the Vietnamese by position,
@@ -623,6 +625,40 @@
         return s.replace(/\s*-{2,}\s*/g, (m, at, all) => (/\d/.test(all[at - 1] || "") && /\d/.test(all[at + m.length] || "") ? m : ", "))
             .replace(/\s+,/g, ",").replace(/,(\s*,)+/g, ",").replace(/,\s*([.;:!?…])/g, "$1")
             .replace(/^[\s,]+/, "").replace(/\s+/g, " ").trim();
+    }
+
+    // Buffered providers return an audio take without word timestamps. Use its duration and
+    // syllable distribution, then use a nearby measured stop at a written clause boundary.
+    function captionTrack(plan, duration, stops = []) {
+        const slices = PLAN.captionSlices(plan);
+        const total = slices.reduce((sum, slice) => sum + slice.weight, 0);
+        let weight = 0;
+        let from = 0;
+        return slices.map((slice, i) => {
+            weight += slice.weight;
+            let to = duration * weight / total;
+            if (i < slices.length - 1 && /[,.?!:;…]["”')\]]*$/.test(slice.text)) {
+                const tolerance = Math.min(0.22, (to - from) / 3, (duration - to) / 3);
+                const estimated = to;
+                let distance = tolerance;
+                for (const at of stops) {
+                    const delta = Math.abs(at - estimated);
+                    if (at > from && delta < distance) { distance = delta; to = at; }
+                }
+            }
+            const { start, end, text } = slice;
+            const frame = { from, to, vi: { start, end, text }, key: `${plan.id}|${i}|${start}|${text}` };
+            from = to;
+            return frame;
+        });
+    }
+
+    function captionAt(track, position) {
+        if (!track?.length) return null;
+        const frame = track.find(slice => position < slice.to) || track[track.length - 1];
+        const { from, to, vi, key } = frame;
+        const progress = Math.max(0, Math.min(0.999, (position - from) / Math.max(0.001, to - from)));
+        return { vi, key, sourceTime: vi.start + (vi.end - vi.start) * progress };
     }
 
     // What VieNeu is asked to say: plainScript with its English spans written the way its front end
@@ -719,7 +755,7 @@
             this.running = true;
             const v = this.d.video;
             this.session().transition("start", { time: v.currentTime || 0, sourceId: this.d.sourceId || "", paused: v.paused });
-            this.speech = null; this.live = null; this.lastSpeechEnd = null; this.lastSpeechGap = null; this.lastRate = null; this.lastRateChange = 0;
+            this.speech = null; this.live = null; this.captionHeld = null; this.lastSpeechEnd = null; this.lastSpeechGap = null; this.lastRate = null; this.lastRateChange = 0;
             this.inAd = false; this.adCut = null; this.adResume = null; this.waiting = false;
             this.lastT = null; this.lastAdvance = null; this.lastTickAt = null; this.entryWait = null;
             this.headProbe = null; this.headPinned = false; this.playBlocked = false;
@@ -813,7 +849,7 @@
         pendingTranslationBefore(p) { const session = this.session(); session.observe(this.d.getGroups() || []); return session.translationBefore(p, SYNC.startTolerance); }
         queuedPlan(p) { return this.session().queued(p); }
         sessionSnapshot(t) {
-            return this.session().snapshot({ time: t, speech: this.speech, live: this.live, rendered: this.rendered,
+            return this.session().snapshot({ time: t, speech: this.speech, live: this.live, isLive: !!this.provider.caps.live, rendered: this.rendered,
                 pending: this.pending, failed: this.failed, tolerance: SYNC.startTolerance });
         }
 
@@ -1074,6 +1110,54 @@
             return { p, r, offset, lag: Math.max(0, t - p.start - offset) };
         }
 
+        captionFrame() {
+            const video = this.d.video;
+            if (!this.running || !video || video.seeking || this.inAd || this.playBlocked || this.settings.volume === 0) return null;
+            const now = this.d.now();
+            let frame = null;
+            if (this.provider.caps.live) {
+                const live = this.live;
+                if (live?.speaking && live.wallStart != null) {
+                    const p = live.plan || this.planById.get(live.planId);
+                    if (p?.phrases?.[live.k] && !live.caption) {
+                        const duration = p.phrases.reduce((sum, phrase) => sum + phrase.syl, 0);
+                        const offset = p.phrases.slice(0, live.k).reduce((sum, phrase) => sum + phrase.syl, 0);
+                        live.caption = { track: captionTrack(p, duration), offset, weight: p.phrases[live.k].syl };
+                    }
+                    if (live.caption) {
+                        const { track, offset, weight } = live.caption;
+                        const elapsed = (now - live.wallStart) / 1000 * (video.playbackRate || 1);
+                        const spoken = live.captionWords ?? elapsed / Math.max(0.1, live.predicted) * weight;
+                        frame = captionAt(track, offset + Math.min(weight - 0.001, spoken));
+                    }
+                }
+            } else {
+                const speech = this.speech;
+                const r = speech && this.rendered.get(speech.id);
+                const el = r?.el;
+                if (el && !el.ended && !el.seeking && (!el.paused || video.paused || this.waiting)) {
+                    const position = el.currentTime;
+                    // The render loop can observe movement before the engine's next polling tick.
+                    if (speech.moving || (!el.paused && position > (speech.cuePos ?? speech.offset ?? 0) + SYNC.startMoved)) {
+                        frame = captionAt(r.captionTrack, position);
+                    }
+                }
+            }
+            if (frame) {
+                this.captionHeld = { frame, now, take: this.speech || this.live };
+                return frame;
+            }
+            const held = this.captionHeld;
+            if (!held) return null;
+            if (now - held.now < SYNC.captionHoldMs) return held.frame;
+            // Keep the interrupted take visible, but never resurrect a finished line when
+            // the viewer pauses, or playback buffers, later in a stretch of silence.
+            if ((video.paused && !video.ended || this.waiting) && held.take === (this.speech || this.live) &&
+                (this.speech || (this.live?.cancelled && !this.live.finished))) return held.frame;
+            this.captionHeld = null;
+            return null;
+        }
+
         // ---- Phát trực tiếp theo cụm (Web Speech) ----
         // Mỗi cụm được NEO vào mốc thời gian của nó trong video: nói xong sớm thì
         // chờ (giữ khoảng ngừng tự nhiên), bị trễ thì tăng tốc nhẹ; trễ quá mức
@@ -1087,7 +1171,7 @@
                 L.cancelled = true;
                 L.speaking = false;
                 try { L.handle && L.handle.cancel(); } catch (e) { /* bỏ qua */ }
-                const stuck = this.planById.get(L.planId);
+                const stuck = L.plan || this.planById.get(L.planId);
                 if (!stuck || L.k >= stuck.phrases.length - 1) L.finished = true;
             }
             let idx = this.planAt(t);
@@ -1130,14 +1214,27 @@
             const m = this.provider.voiceModel;
             const baseSpeed = PLAN.speedMultiplier(plan.rate * ph.rateMul, m);
             const rate = PLAN.rateForSpeedup(baseSpeed * boost * videoRate, m);
-            const state = { planId: plan.id, k, speaking: true, finished: false, rate, wallStart: null, sentAt: this.d.now(), predicted: ph.dur / boost, planCal: plan.calibration || 1 };
+            const state = { planId: plan.id, plan, k, speaking: true, finished: false, rate, lag, wallStart: null, sentAt: this.d.now(), predicted: ph.dur / boost, planCal: plan.calibration || 1 };
             const lease = this.session().token(true);
             this.live = state;
+            if (this.keepsSpeech()) {
+                this.lastSpokenStart = plan.start;
+                this.lastSpokenId = plan.id;
+            }
             this.speakingUntilMedia = due + ph.dur + SYNC.duckHold;
             if (k === 0) this.stats.started.push({ id: plan.id, t, due: plan.start, lag });
             try {
                 state.handle = this.provider.speak(ph.text, { rate, pitch: plan.pitch * ph.pitchMul, volume: this.settings.volume, speaker: plan.speaker }, {
-                    onstart: () => { if (this.session().current(lease) && this.live === state) state.wallStart = this.d.now(); },
+                    onstart: () => {
+                        if (!this.session().current(lease) || this.live !== state) return;
+                        state.wallStart = this.d.now();
+                        state.lag = Math.max(lag, this.d.video.currentTime - due);
+                    },
+                    onboundary: index => {
+                        if (Number.isInteger(index) && index > 0 && this.session().current(lease) && this.live === state) {
+                            state.captionWords = PLAN.countSyllables(ph.text.slice(0, index));
+                        }
+                    },
                     onend: () => {
                         if (!this.session().current(lease) || this.live !== state) return;
                         state.speaking = false;
@@ -1495,12 +1592,17 @@
                     // Clause/phrase boundaries keep their existing rests. Only full stops may borrow 60 ms.
                     minRest: !q.continuesNext && next ? Math.min(rest, SYNC.lagRest) : rest });
             }
-            if (items.length < 2) return reference;
+            if (items.length < 2) {
+                this.paragraph = undefined;
+                return reference;
+            }
             const previousChange = (this.lastSpeechEnd != null && t - this.lastSpeechEnd < SYNC.rateMemory) ? (this.lastRateChange || 0) : 0;
             const decision = PLAN.planParagraph(items, { time: t, previousRate: this.lastRate || reference, previousChange,
                 stepUp: SYNC.rateStepUp, stepDown: SYNC.rateStepDown, beam: SYNC.paragraphBeam });
             r.paragraphRest = decision.rest;
-            this.paragraph = { ...decision, id: p.id, predicted: items.filter(x => !this.rendered.has(x.id)).length };
+            const peakLag = Math.max(0, ...decision.path.slice(1).map((step, i) => step.start - items[i + 1].start));
+            this.paragraph = { ...decision, id: p.id, predicted: items.filter(x => !this.rendered.has(x.id)).length,
+                peakLag: Math.round(peakLag * 100) / 100 };
             return decision.rate;
         }
 
@@ -2367,12 +2469,14 @@
             const session = this.sessionSnapshot ? this.sessionSnapshot(t) : null;
             const keepAllSpeech = !!this.settings?.keepAllSpeech;
             const next = keepAllSpeech && this.plans.find(p => this.queuedPlan(p));
-            const unfinished = keepAllSpeech && (this.provider.caps.live ? (!this.live || !this.live.finished || this.plans.indexOf(this.planById.get(this.live.planId)) < this.plans.length - 1) : !!(this.speech || next));
-            const lag = this.speech?.startRecord?.playbackLag ?? (next ? Math.max(0, t - next.start) : 0);
+            const unfinished = keepAllSpeech && !!(this.speech || next || (this.live && !this.live.finished));
+            const lag = this.live?.speaking ? this.live.lag || 0
+                : this.speech?.startRecord?.playbackLag ?? (next ? Math.max(0, t - next.start) : 0);
             return {
                 live: !!this.provider.caps.live,
                 keepAllSpeech, draining: !!(keepAllSpeech && this.d.video.ended && unfinished),
                 session, lag, waitingTranslation: session ? session.wait === "translation" : !!(next && this.pendingTranslationBefore(next)),
+                forecastLag: this.speech && this.paragraph?.id === this.speech.id ? this.paragraph.peakLag : null,
                 ahead: this.provider.caps.live ? 0 : this.bufferedAhead(t),
                 rtf: this.renderRtf == null ? null : this.renderRtf,
                 samples: this.renderSamples,
@@ -2537,19 +2641,24 @@
             // được chọn lúc bắt đầu nói (chooseRate) để nhịp đều giữa các câu
             const stretch = this.baseTempo(p);
             const url = this.d.createObjectURL(wav);
+            const captionStops = [];
+            const stops = this.findStops(wav, duration, captionStops);
             this.rendered.set(p.id, { url, duration, stretch, fit: duration / slot, overflow: duration / stretch - slot,
                 text: p.text, srcText: p.srcText, continuesNext: p.continuesNext, voiceTag: p.voiceTag,
-                stops: this.findStops(wav, duration), slack: this.slackTotal(p) });
+                stops, captionTrack: captionTrack(p, duration, captionStops), slack: this.slackTotal(p) });
         }
 
         // Where the voice resumes after each stop inside the take (seconds), for entryPoint. ~0.5 ms
         // per take; a take that is not a 16-bit WAV (test stubs) has none
-        findStops(wav, duration) {
+        findStops(wav, duration, captionStops) {
             try {
                 const d = AUDIO.decodeWav(wav);
-                return AUDIO.findSilences(d.samples, d.sampleRate, { minMs: SYNC.entryStopMs })
-                    .filter(x => x.start > 0.05 && x.end < duration - 0.3)
-                    .map(x => Math.max(0, x.end - 0.02));
+                const intervals = AUDIO.findSilences(d.samples, d.sampleRate, { minMs: SYNC.entryStopMs })
+                    .filter(x => x.start > 0.05 && x.end < duration - 0.3);
+                if (captionStops) {
+                    for (const span of intervals) if (span.dur >= 0.12) captionStops.push(span.end);
+                }
+                return intervals.map(x => Math.max(0, x.end - 0.02));
             } catch (e) { return null; }
         }
 
@@ -2785,6 +2894,7 @@
             if (this.fallback && this.provider !== this.fallback) {
                 this.silence();
                 this.speech = null;
+                this.captionHeld = null;
                 this.provider = this.fallback;
                 this.sourceSig = "";
                 this.refresh(true);
@@ -2855,6 +2965,7 @@
                 ended: this.d.video.ended, paused: this.d.video.paused, adSourceTime: this.adSourceTime,
                 adResumeWithin: SYNC.adResumeWithin, live: this.live });
             this.note("reset", { why: reason });
+            this.captionHeld = null;
             this.paragraph = null;
             this.pace = null;                   // the pace of where we were says nothing about where we are
             this.silence();
@@ -2973,9 +3084,9 @@
         nextVoiceAt(t) {
             if (this.speech) return null;
             if (this.provider.caps.live) {
-                const L = this.live, plan = L && L.planId ? this.planById.get(L.planId) : null;
+                const L = this.live, plan = L && L.planId ? L.plan || this.planById.get(L.planId) : null;
                 if (!plan || L.speaking || L.endMedia == null) return null;
-                const q = L.k + 1 < plan.phrases.length ? plan : this.plans[this.plans.indexOf(plan) + 1];
+                const q = L.k + 1 < plan.phrases.length ? plan : this.plans[this.planAt(plan.start + 1e-6) + 1];
                 if (!q || !q.phrases.length) return null;
                 const due = q.start + q.phrases[q === plan ? L.k + 1 : 0].offset;
                 return { end: L.endMedia, at: Math.max(L.endMedia, due - SYNC.startTolerance, q === plan ? -Infinity : q.start) };

@@ -10,6 +10,7 @@
     if (root.CST_SITES) return;
 
     const adapters = [];
+    const preparations = new WeakMap();
     const TRACK_MARK = "Site: ";   // must not start with "cst": pageTracks() skips those labels
 
     function parseTime(s) {
@@ -98,11 +99,13 @@
         const parsed = await mapLimit(timeline, 8, async seg => parseVtt(await fetchText(seg.url)));
         timeline.forEach((seg, i) => {
             for (const c of parsed[i]) {
-                // a cue crossing a segment boundary is repeated at the start of the next segment
-                const key = c.start + "|" + c.end + "|" + c.text;
+                // Adjacent segments can repeat a crossing cue. A new period can also
+                // repeat the words and local times, but at a different video time.
+                const start = c.start + seg.offset, end = c.end + seg.offset;
+                const key = start + "|" + end + "|" + c.text;
                 if (seen.has(key)) continue;
                 seen.add(key);
-                cues.push(seg.offset ? { start: c.start + seg.offset, end: c.end + seg.offset, text: c.text } : c);
+                cues.push({ start, end, text: c.text });
             }
         });
         return cues;
@@ -126,10 +129,25 @@
     // Adds the site's captions to the <video> as TextTracks. Returns how many were added; 0 means the
     // caller falls back to what the page already offers. Never throws.
     async function prepare(video, env = {}) {
+        if (!video || !video.addTextTrack) return 0;
+        const loc = env.loc || root.location;
+        const path = loc?.pathname;
+        const active = preparations.get(video);
+        if (active && active.path === path) return active.pending;
+        const job = { path };
+        preparations.set(video, job);
+        const current = () => preparations.get(video) === job && loc?.pathname === path;
+        job.pending = prepareTracks(video, env, loc, path, current);
         try {
-            const loc = env.loc || root.location;
+            return await job.pending;
+        } finally {
+            if (preparations.get(video) === job) preparations.delete(video);
+        }
+    }
+
+    async function prepareTracks(video, env, loc, path, current) {
+        try {
             const adapter = find(loc);
-            if (!adapter || !video || !video.addTextTrack) return 0;
             const doc = env.doc || root.document;
             const fetchText = env.fetchText || (async u => {
                 const r = await fetch(u);
@@ -141,20 +159,26 @@
             const mine = Array.from(video.textTracks || []).filter(t => (t.label || "").startsWith(TRACK_MARK));
             const have = [];
             for (const t of mine) {
-                if (t.cstPath === loc.pathname) have.push(t);
+                if (adapter && t.cstPath === path) {
+                    if (t.cstStale) { t.cstStale = false; t.mode = "hidden"; }
+                    have.push(t);
+                }
                 else { t.cstStale = true; t.mode = "disabled"; }
             }
+            if (!adapter) return 0;
             if (have.length) return have.length;
             const sources = await adapter.sources(doc, { loc, fetchText });
+            if (!current()) return 0;
             let added = 0;
             const picked = choose(sources || []);
-            const loaded = await Promise.all(picked.map(s => s.load()));
+            const loaded = await Promise.allSettled(picked.map(async s => s.load()));
+            if (!current()) return 0;
             for (let i = 0; i < picked.length; i++) {
-                const s = picked[i], cues = loaded[i];
-                if (!cues.length) continue;
+                const s = picked[i], cues = loaded[i].value;
+                if (!Array.isArray(cues) || !cues.length) continue;
                 const tt = video.addTextTrack("subtitles", TRACK_MARK + (s.label || s.lang), s.lang || "");
                 tt.mode = "hidden";
-                tt.cstPath = loc.pathname;
+                tt.cstPath = path;
                 for (const c of cues) tt.addCue(makeCue(c.start, c.end, c.text));
                 added++;
             }

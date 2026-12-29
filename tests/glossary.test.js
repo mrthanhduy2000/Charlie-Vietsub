@@ -107,6 +107,17 @@ test("a settled term comes back in Vietnamese, plurals included, English kept te
     assert.equal(roundTrip(sb, "two case control studies").prot.terms[0], "nghiên cứu bệnh chứng");
 });
 
+test("coursework and analytics renderings preserve longest matches, plural endings and user choices", async () => {
+    const sb = loadContent({ userNormalize: "social media => truyền thông xã hội" });
+    await sb.loadGlossary();
+    for (const [phrase, expected] of [
+        ["social media", "truyền thông xã hội"], ["course learning outcomes", "chuẩn đầu ra học phần"],
+        ["confidence level", "mức tin cậy"], ["cost per qualified lead", "chi phí cho mỗi khách hàng tiềm năng đủ điều kiện"],
+        ["resting heart rate", "nhịp tim lúc nghỉ"], ["heart rate", "nhịp tim"],
+        ["new product development", "phát triển sản phẩm mới"], ["muscle groups", "nhóm cơ"]
+    ]) assert.deepEqual([...sb.protectGlossary(phrase).terms], [expected], phrase);
+});
+
 test("possessive and digit spellings still reach their rendering", async () => {
     const sb = loadContent();
     await sb.loadGlossary();
@@ -330,18 +341,41 @@ test("idle YouTube pages defer glossary tables until translation needs them, and
     };
     const home = mkEnv("https://www.youtube.com/", "/");
     await home.loadSettings();
+    const groups = Object.keys(G.CST_GLOSSARY_GROUPS);
+    assert.deepEqual(Object.keys(home.CST_GLOSSARY_GROUPS), groups, "all group choices exist before parsing terms");
+    assert.deepEqual(Object.keys(home.CST_GLOSSARY_EXTRA_REPORT.added), []);
     assert.ok(vm.runInContext("Boolean(state.glossaryFp)", home), "fingerprint is ready immediately");
     assert.equal(vm.runInContext("state.reExact", home), null, "matchers stay unbuilt on YouTube home");
     assert.equal(vm.runInContext("state.glossaryKeep.length", home), 0);
     // Navigating to a video in the SPA and protecting a window materializes the tables on demand
+    home.location.pathname = "/watch";
+    home.location.href = "https://www.youtube.com/watch?v=abc";
+    assert.deepEqual([...home.protectGlossary("I use an air fryer.").terms], ["nồi chiên không dầu"]);
+    const counts = sb => Object.values(sb.CST_GLOSSARY_GROUPS).map(g => g.terms.length);
+    assert.deepEqual(counts(home), counts(G));
+    const report = JSON.stringify(home.CST_GLOSSARY_EXTRA_REPORT);
+    home.CST_GLOSSARY_EXTRA_FLUSH();
+    assert.equal(JSON.stringify(home.CST_GLOSSARY_EXTRA_REPORT), report, "a second flush does no work");
     assert.deepEqual([...home.protectGlossary("Interest rates in Python").terms], ["Python", "lãi suất"]);
     assert.ok(vm.runInContext("state.reExact !== null && state.glossaryKeep.length > 2000", home));
 
     const off = mkEnv("https://www.youtube.com/watch?v=abc", "/watch", { glossaryEnabled: false });
+    assert.deepEqual(counts(off), counts(G), "a direct watch page retains eager parsing");
     await off.loadGlossary();
     assert.equal(vm.runInContext("state.reExact", off), null, "disabled glossary builds no regex");
     assert.equal(vm.runInContext("state.glossaryKeep.length", off), 0);
     assert.equal(vm.runInContext("state.glossaryMultiTerms.length", off), 0);
+});
+
+test("a cached voice can use deferred names before a translation window exists", () => {
+    const sb = { location: { hostname: "www.youtube.com", pathname: "/results" } };
+    sb.window = sb;
+    vm.createContext(sb);
+    for (const f of ["glossary.js", "glossary-extra.js", "glossary-data.js", "vi-segmenter.js", "dub-speech.js"]) vm.runInContext(read(f), sb);
+    assert.deepEqual(Object.keys(sb.CST_GLOSSARY_EXTRA_REPORT.added), []);
+    sb.location.pathname = "/watch";
+    assert.equal(sb.CST_DUB_SPEECH.vieneuText("Tôi mua kem CeraVe ở Sephora."), "Tôi mua kem <en>cerave</en> ở Sephora.");
+    assert.ok(Object.keys(sb.CST_GLOSSARY_EXTRA_REPORT.added).length > 0);
 });
 
 test("split 5-letter buckets and bucketed risky names preserve longest-match and sentence-start rules", async () => {

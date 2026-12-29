@@ -971,7 +971,7 @@
                 <button type="button" class="theme-btn" data-theme-set="dark" title="Luôn dùng giao diện tối">Tối</button>
                 <button type="button" class="theme-btn" data-theme-set="auto" title="Theo cài đặt sáng/tối của máy">Theo máy</button>
             </div>
-            <span class="header-badge" title="Cập nhật lúc 18:20 11/12/2026">Phiên bản v3.3.1 · cập nhật 18:20 11/12/2026</span>
+            <span class="header-badge" title="Cập nhật lúc 22:05 29/12/2026">Phiên bản v3.3.3 · cập nhật 22:05 29/12/2026</span>
         </div>
     </header>
 
@@ -1321,7 +1321,7 @@
                 <div class="card">
                     <div class="card-header">
                         <h2 class="card-title">Gemini AI</h2>
-                        <p class="card-desc">Dịch theo ngữ cảnh nhiều câu, tự nhiên hơn Google Dịch.</p>
+                        <p class="card-desc">Khi bật Gemini, tiện ích gửi phụ đề và ngữ cảnh tới Google để dịch. Nếu tắt Gemini hoặc không dùng được, phụ đề có thể được gửi tới Google Dịch, sau đó tới MyMemory nếu Google Dịch gặp lỗi.</p>
                     </div>
                     <label class="toggle">
                         <span class="toggle-text"><span class="toggle-title">Dịch bằng Gemini</span></span>
@@ -1331,10 +1331,10 @@
                         <div class="form-group form-wide">
                             <label class="form-label" for="geminiApiKeyInput">Gemini API Key</label>
                             <div class="input-row">
-                                <input type="password" id="geminiApiKeyInput" class="form-input" placeholder="Dán khóa AIzaSy…">
+                                <input type="password" id="geminiApiKeyInput" class="form-input" autocomplete="off" spellcheck="false" placeholder="Dán khóa Gemini">
                                 <button type="button" class="btn btn-secondary" id="testAiKeyBtn">Kiểm tra</button>
                             </div>
-                            <div class="field-hint">Lấy miễn phí tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Khóa chỉ lưu trong trình duyệt này.</div>
+                            <div class="field-hint">Lấy khóa tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Chrome lưu khóa cùng cài đặt và có thể đồng bộ sang thiết bị khác nếu bạn bật đồng bộ tiện ích.</div>
                             <ol class="gem-track" id="gemTrack" data-state="off" aria-label="Trạng thái kết nối Gemini">
                                 <li data-step="off"><span class="gem-dot"></span>Chưa có key</li>
                                 <li data-step="warn"><span class="gem-dot"></span>Có key</li>
@@ -1457,16 +1457,20 @@
                     <div class="form-grid form-gap">
                         <div class="form-group">
                             <label class="form-label" for="budgetDailyUsd" id="budgetDailyLabel">Ngân sách mỗi ngày (USD)</label>
-                            <input type="number" id="budgetDailyUsd" class="form-input" min="0" step="0.1">
+                            <input type="number" id="budgetDailyUsd" class="form-input" min="0" step="0.1" aria-describedby="budgetDailyHint">
                             <div class="field-hint" id="budgetDailyHint"></div>
                         </div>
                         <div class="form-group">
                             <label class="form-label" for="budgetVideoUsd" id="budgetVideoLabel">Ngân sách mỗi video (USD)</label>
-                            <input type="number" id="budgetVideoUsd" class="form-input" min="0" step="0.05">
+                            <input type="number" id="budgetVideoUsd" class="form-input" min="0" step="0.05" aria-describedby="budgetVideoHint">
                             <div class="field-hint" id="budgetVideoHint"></div>
                         </div>
                     </div>
-                    <p class="field-hint" style="margin-top: 8px;">Chạm ngân sách thì thôi dịch lại câu khó; vượt gấp đôi ngân sách ngày thì tạm dùng Google Dịch. Nhập 0 để bỏ giới hạn.</p>
+                    <p class="field-hint" style="margin-top: 8px;">Mặc định, khi chạm ngân sách, tiện ích ngừng dịch lại câu khó. Khi chi phí đạt gấp đôi ngân sách ngày, tiện ích chuyển sang Google Dịch. Nhập 0 để bỏ từng giới hạn.</p>
+                    <label class="toggle">
+                        <span class="toggle-text"><span class="toggle-title">Dừng gọi Gemini khi chạm ngân sách ước tính</span><span class="toggle-hint">Áp dụng cho cả ngân sách ngày và từng video. Chi phí thực tế có thể khác. Tùy chọn này không đặt trần hóa đơn tại Google.</span></span>
+                        <input type="checkbox" id="budgetStrict">
+                    </label>
                     <details class="more">
                         <summary>Quy đổi sang tiền Việt</summary>
                         <div class="form-grid">
@@ -1510,11 +1514,11 @@
                 <div class="card">
                     <div class="card-header">
                         <h2 class="card-title">Sao lưu</h2>
-                        <p class="card-desc">Cài đặt, thuật ngữ và phụ đề đã sửa trong một tệp, để nhập lại khi cài lại tiện ích.</p>
+                        <p class="card-desc">Tệp gồm cài đặt và thuật ngữ riêng. Bản dịch, âm thanh và lịch sử chi phí không được sao lưu.</p>
                     </div>
                     <label class="toggle">
-                        <span class="toggle-text"><span class="toggle-title">Kèm Gemini API Key</span><span class="toggle-hint">Khóa ghi dạng chữ thường: đừng gửi tệp cho người khác.</span></span>
-                        <input type="checkbox" id="backupIncludeKey" data-no-save="1" checked>
+                        <span class="toggle-text"><span class="toggle-title">Kèm Gemini API Key</span><span class="toggle-hint">Khóa trong tệp không được mã hóa. Nếu chọn mục này, hãy giữ tệp riêng tư.</span></span>
+                        <input type="checkbox" id="backupIncludeKey" data-no-save="1">
                     </label>
                     <div class="card-actions">
                         <button type="button" class="btn btn-secondary" id="backupExport">Xuất tệp</button>

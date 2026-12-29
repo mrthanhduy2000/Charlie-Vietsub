@@ -150,6 +150,55 @@ test("tracks of the previous talk go stale and are not reused", async () => {
     assert.equal(v.tracks.length, 2);
     assert.equal(v.tracks[0].cstStale, true);
     assert.equal(v.tracks[1].cstPath, "/talks/b");
+    const back = await S.prepare(v, { loc: { hostname: "www.ted.com", pathname: "/talks/a" }, doc: pageDoc(), fetchText, makeCue: mk });
+    assert.equal(back, 1);
+    assert.equal(v.tracks.length, 2, "revisiting a talk reactivates its existing track");
+    assert.equal(v.tracks[0].cstStale, false);
+    assert.equal(v.tracks[0].mode, "hidden");
+    assert.equal(v.tracks[1].cstStale, true);
+    assert.equal(v.tracks[1].mode, "disabled");
+});
+
+test("overlapping preparations share one request and a late talk cannot attach to a reused video", async () => {
+    const S = load(), v = fakeVideo(), loc = { pathname: "/a" };
+    const loads = [];
+    S.register({ match: () => true, sources: async () => [{ lang: "en",
+        load: () => new Promise(resolve => loads.push(resolve)) }] });
+    const prepare = () => S.prepare(v, { loc, makeCue: (s, e, text) => ({ text }) });
+    const a = prepare(), duplicate = prepare();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(loads.length, 1);
+    loc.pathname = "/b";
+    const b = prepare();
+    await new Promise(resolve => setImmediate(resolve));
+    loads[1]([{ start: 0, end: 2, text: "current" }]);
+    assert.equal(await b, 1);
+    loads[0]([{ start: 0, end: 2, text: "stale" }]);
+    assert.deepEqual(await Promise.all([a, duplicate]), [0, 0]);
+    assert.equal(v.tracks.length, 1);
+    assert.equal(v.tracks[0].cues[0].text, "current");
+});
+
+test("an unavailable subtitle rendition does not suppress a usable language", async () => {
+    for (const lang of ["en", "vi"]) {
+        const S = load(), v = fakeVideo();
+        S.register({ match: () => true, sources: () => ["en", "vi"].map(language => ({
+            lang: language, load() {
+                if (language !== lang) throw new Error("offline");
+                return [{ start: 0, end: 2, text: "available" }];
+            }
+        })) });
+        const n = await S.prepare(v, { loc: { pathname: "/a" }, makeCue: () => ({}) });
+        assert.equal(n, 1);
+        assert.equal(v.tracks[0].language, lang);
+    }
+});
+
+test("identical local cue times in two HLS periods represent two different utterances", async () => {
+    const S = load();
+    const playlist = "#EXTM3U\n#EXTINF:5,\na.vtt\n#EXT-X-DISCONTINUITY\n#EXTINF:5,\nb.vtt";
+    const cues = await S.loadHlsVtt(STREAM, async u => u === STREAM ? playlist : "WEBVTT\n\n00:01.000 --> 00:02.000\nHello.");
+    assert.deepEqual(Array.from(cues, c => [c.start, c.end]), [[1, 2], [6, 7]]);
 });
 
 test("a cue repeated across an HLS segment boundary is kept once", async () => {

@@ -7,15 +7,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ========================================================
     const navTabs = document.querySelectorAll(".nav-tab");
     const tabPanels = document.querySelectorAll(".tab-panel");
+    let lastMainTab = [...navTabs].find(t => t.classList.contains("active")) || navTabs[0];
 
     // WAI-ARIA tabs: the active tab is the only one in the Tab order, arrow keys / Home / End move between tabs.
     // Shown by panel id, so the About link (outside the tab row) can open the same panel.
     const selectPanel = (panelId, focusTab) => {
+        // History is a separate button. Keep the last main tab reachable on Shift+Tab.
+        lastMainTab = [...navTabs].find(t => t.dataset.tab === panelId) || lastMainTab;
         navTabs.forEach(t => {
             const on = t.dataset.tab === panelId;
             t.classList.toggle("active", on);
             t.setAttribute("aria-selected", on ? "true" : "false");
-            t.tabIndex = on ? 0 : -1;
+            t.tabIndex = t === lastMainTab ? 0 : -1;
             if (on && focusTab) t.focus();
         });
         document.querySelectorAll(".nav-about").forEach(a => a.classList.toggle("active", a.dataset.tab === panelId));
@@ -393,6 +396,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         skipSameLang: true,
         budgetDailyUsd: COST.BUDGET_DEFAULTS.daily,
         budgetVideoUsd: COST.BUDGET_DEFAULTS.video,
+        budgetStrict: false,
         ...COST.MONEY_DEFAULTS
     });
     const autoTranslateBox = document.getElementById("autoTranslate");
@@ -405,6 +409,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (perCueBox) perCueBox.checked = !!savedAi.perCueMode;
     const budgetDailyInput = document.getElementById("budgetDailyUsd");
     const budgetVideoInput = document.getElementById("budgetVideoUsd");
+    const budgetStrictBox = document.getElementById("budgetStrict");
+    if (budgetStrictBox) budgetStrictBox.checked = savedAi.budgetStrict === true;
 
     // ---- Money display (VND / USD / both) and budgets ----
     // Budgets are stored in USD (what the service worker compares against). In the VND view the
@@ -423,13 +429,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     function budgetHint(f) {
         const v = budgetUsd[f.key];
         const el = byId(f.hint);
-        if (el) el.textContent = !v ? "Không giới hạn" : `Khoảng ${COST.formatVnd(v * moneyO.rate)}`;
+        if (!el) return;
+        if (f.invalid) el.textContent = "Cần nhập số từ 0 trở lên. Vẫn giữ ngân sách đã lưu.";
+        else if (f.pendingZero) el.textContent = "Rời ô để xác nhận bỏ giới hạn.";
+        else el.textContent = !v ? "Không giới hạn" : `Khoảng ${COST.formatVnd(v * moneyO.rate)}`;
     }
     function renderMoneyControls() {
         for (const f of BUDGET_FIELDS) {
             if (!f.input) continue;
             f.input.step = f.usdStep;
-            if (document.activeElement !== f.input) f.input.value = +budgetUsd[f.key].toFixed(4);
+            if (!f.invalid && !f.pendingZero && document.activeElement !== f.input) f.input.value = budgetUsd[f.key];
             const label = byId(f.label);
             if (label) label.textContent = `Ngân sách ${f.name} (USD)`;
             budgetHint(f);
@@ -437,11 +446,27 @@ document.addEventListener("DOMContentLoaded", async () => {
         const rateHint = byId("costRateHint");
         if (rateHint) rateHint.textContent = `Tham khảo ngày ${COST.FX.asOf.split("-").reverse().join("/")}: ${COST.formatVnd(COST.FX.usdVnd)} (giá giữa thị trường). Thẻ ngân hàng thường tính theo giá bán ra, cao hơn một chút: nhập đúng tỷ giá trên sao kê để khớp số tiền đã trả.`;
     }
-    for (const f of BUDGET_FIELDS) f.input && f.input.addEventListener("input", () => {
-        const val = Math.max(0, Number(f.input.value) || 0);
-        budgetUsd[f.key] = val;
-        budgetHint(f);
-    });
+    for (const f of BUDGET_FIELDS) {
+        if (!f.input) continue;
+        // Erasing a value or starting a decimal with 0 must never lift a cap mid-edit.
+        const edit = commit => {
+            const raw = String(f.input.value).trim();
+            const value = Number(raw);
+            f.invalid = !raw || !Number.isFinite(value) || value < 0 || !!f.input.validity?.badInput;
+            f.pendingZero = !f.invalid && value === 0 && !commit && budgetUsd[f.key] !== 0;
+            f.input.setAttribute("aria-invalid", String(f.invalid));
+            if (!f.invalid && !f.pendingZero) budgetUsd[f.key] = value;
+            budgetHint(f);
+        };
+        f.input.addEventListener("input", () => edit(false));
+        f.input.addEventListener("change", () => edit(true));
+        f.input.addEventListener("blur", () => {
+            if (f.pendingZero) { edit(true); scheduleSave(); }
+            if (!f.invalid) return;
+            f.input.value = budgetUsd[f.key];
+            edit(true);
+        });
+    }
     function moneyChanged() {
         moneyO = COST.moneyOpts({ costUsdVnd: rateInput && rateInput.value, costExtraPct: extraInput && extraInput.value });
         renderMoneyControls();
@@ -758,7 +783,10 @@ document.addEventListener("DOMContentLoaded", async () => {
             m ? `Model đang dịch: <b>${esc(m.label)}</b>${price ? `. Giá Google cho 1 triệu token: vào ${fm(price.in)}, ra ${fm(price.out)} (token ra gồm cả phần model "suy nghĩ")${m.how && m.how !== "exact" && m.base ? `, lấy theo giá của ${esc(nameOf(m.base))}` : ""}` : ". Chưa có giá của model này trong tiện ích"}${m.retry ? `. Lượt dịch tới sẽ thử lại ${esc(m.retryLabel || m.retry)} một lần: Google từng từ chối model này với key hiện tại, nếu vẫn bị từ chối thì dùng tiếp ${esc(m.label)}, không tốn tiền` : ""}. Bảng giá kiểm tra ngày ${checked}, <a href="${COST.PRICING_URL}" target="_blank" rel="noopener">xem giá mới nhất</a>.` : "Chưa có API key: không gọi Gemini, không tốn tiền.",
             line("Hôm nay, giờ máy", d),
             line("Từ lúc mở trình duyệt", r.session),
-            b.dailyBudget ? `Đã dùng ${Math.round(b.spentDay / b.dailyBudget * 100)}% ngân sách ngày (${fm(b.dailyBudget)})${b.level === "over" ? ": đã chạm, thôi dịch lại bằng model mạnh" : b.level === "warn" ? ": sắp chạm" : ""}.` : "Không giới hạn ngân sách ngày.",
+            b.dailyBudget ? `Đã dùng ${Math.round(b.spentDay / b.dailyBudget * 100)}% ngân sách ngày (${fm(b.dailyBudget)}).` : "Không giới hạn ngân sách ngày.",
+            ...(b.pendingUsd ? [`Đang chờ xử lý khoảng ${fm(b.pendingUsd)}.`] : []),
+            ...(b.level === "over" ? [b.strict || b.runaway ? "Đã chạm giới hạn, tạm dừng gọi Gemini." : "Đã chạm ngân sách, tạm dừng hiệu đính."] :
+                b.level === "warn" ? ["Sắp chạm ngân sách."] : []),
             ...notes
         ].map(x => `<div>${x}</div>`).join("");
 
@@ -1298,6 +1326,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             skipSameLang: skipSameLangBox ? skipSameLangBox.checked : true,
             budgetDailyUsd: budgetUsd.daily,
             budgetVideoUsd: budgetUsd.video,
+            budgetStrict: !!budgetStrictBox?.checked,
             costUsdVnd: moneyO.rate,
             costExtraPct: moneyO.extraPct,
 
@@ -1357,7 +1386,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                     if (Object.keys(fields).length) values.subStyle = fields;
                 } else values[key] = value;
             }
-            if (!Object.keys(values).length) return;
+            // The catalog itself is constant on this page, but it is part of every group choice.
+            // Without this snapshot the migration treats intentionally unchecked groups as new.
+            if ("enabledGroups" in values) values.knownGroups = data.knownGroups;
+            if (!Object.keys(values).length) return true;
             if (statusEl) {
                 statusEl.textContent = "Đang lưu...";
                 statusEl.classList.add("show");
@@ -1370,8 +1402,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                 const now = new Date();
                 const hhmmss = [now.getHours(), now.getMinutes(), now.getSeconds()].map(x => String(x).padStart(2, "0")).join(":");
                 if (statusEl) statusEl.textContent = `✓ Đã tự lưu và áp dụng lúc ${hhmmss}`;
+                return true;
             } catch (e) {
                 if (statusEl) statusEl.textContent = `⚠ Chưa lưu được: ${e.message}`;
+                return false;
             } finally {
                 savingSettings = false;
                 const changes = pendingSettingsChanges;
@@ -1675,6 +1709,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const controls = {
             useAi: optUseAiBox, geminiApiKey: geminiKeyInput, geminiStrongModel: strongSel,
             costMode: costModeSel, autoTranslate: autoTranslateBox, dubEnabled: autoDubBox,
+            budgetStrict: budgetStrictBox,
             skipSameLang: skipSameLangBox, perCueMode: perCueBox, glossaryEnabled: enabledBox,
             userKeep: keepBox, userNormalize: normBox, dubVoiceName: voiceSel,
             dubProvider: providerSel, dubSpeakers: speakersSel, dubSpeakerAi: speakerAiBox,
@@ -1749,7 +1784,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     const exportBtn = document.getElementById("backupExport");
     if (BK && exportBtn) exportBtn.addEventListener("click", async () => {
         try {
-            await saveNow();                                   // a change still waiting for its 350 ms
+            if (!(await saveNow())) {
+                sayBackup("⚠ Chưa xuất tệp vì cài đặt mới chưa lưu được. Hãy kiểm tra rồi thử lại.", true);
+                return;
+            }
             const sync = await chrome.storage.sync.get(null);
             const includeKey = !!(document.getElementById("backupIncludeKey") || {}).checked;
             const data = BK.buildBackup(sync, { includeKey, appVersion: chrome.runtime.getManifest ? chrome.runtime.getManifest().version : "" });
@@ -1779,7 +1817,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const when = sm.exported ? new Date(sm.exported).toLocaleString("vi-VN") : "không rõ";
             const ask = `Nhập tệp sao lưu (tạo lúc ${when}${sm.app ? `, phiên bản ${sm.app}` : ""})?\n\n` +
                 `- ${sm.settings} mục cài đặt${sm.hasKey ? ", kèm API Key" : " (không có API Key: giữ khóa đang dùng)"}\n\n` +
-                "Cài đặt hiện tại sẽ bị thay bằng nội dung trong tệp.";
+                "Chỉ các mục có trong tệp sẽ được cập nhật. Những mục khác vẫn giữ nguyên.";
             if (!confirm(ask)) { sayBackup("Đã hủy, không đổi gì."); return; }
             let wroteSync = false;
             try {

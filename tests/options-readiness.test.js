@@ -31,10 +31,10 @@ test("the readiness state is in the text, and motion respects reduced-motion", (
     assert.match(html, /\.ready-chip\[data-state="err"\] \.ready-dot \{ background: #b3281a/, "the error dot is the only fixed colour");
 });
 
-function runOptionsPage(syncInit = {}) {
+function runOptionsPage(syncInit = {}, { failWrite = false, realGroups = false } = {}) {
     const vm = require("node:vm");
     const syncStore = { ...syncInit };
-    const patches = [];
+    const patches = [], downloads = [];
     const byId = new Map();
     const allEls = [];
     const mkEl = (tag, id = "") => {
@@ -66,7 +66,7 @@ function runOptionsPage(syncInit = {}) {
             },
             get options() { return kids.filter(c => c.tagName === "OPTION"); },
             insertBefore: (n) => { kids.push(n); return n; },
-            remove: () => {}
+            click: () => {}, remove: () => {}
         };
         if (id) byId.set(id, el);
         allEls.push(el);
@@ -132,7 +132,8 @@ function runOptionsPage(syncInit = {}) {
         clearTimeout: id => { timers.delete(id); clearTimeout(id); },
         setInterval: () => 0, clearInterval() {},
         Event: class { constructor(type) { this.type = type; } },
-        Promise, Map, Set, Math, JSON, Date, RegExp, Array, Object, String, Number, URL: { createObjectURL: () => "blob:x", revokeObjectURL() {} },
+        Promise, Map, Set, Math, JSON, Date, RegExp, Array, Object, String, Number, Blob,
+        URL: { createObjectURL: blob => { downloads.push(blob); return "blob:x"; }, revokeObjectURL() {} },
         performance: { now: () => 0 }, navigator: { platform: "MacIntel" }, localStorage: { getItem: () => null, setItem() {} },
         speechSynthesis: { getVoices: () => [], addEventListener() {}, cancel() {} },
         document: doc, addEventListener() {},
@@ -151,21 +152,103 @@ function runOptionsPage(syncInit = {}) {
                 lastError: null,
                 getManifest: () => ({ version: "3.2.5" }),
                 sendMessage: (m, cb) => {
-                    if (m.action === "settingsPatch") { patches.push(m.values); Object.assign(syncStore, m.values); return cb && cb({ ok: true }); }
+                    if (m.action === "settingsPatch") {
+                        patches.push(m.values);
+                        if (failWrite) return cb({ ok: false, error: "quota" });
+                        Object.assign(syncStore, m.values);
+                        return cb && cb({ ok: true });
+                    }
                     if (m.action === "localTtsStatus") return cb && cb({ ok: true, running: false });
                     return cb && cb({ ok: false });
                 }
             }
         }
     };
+    if (realGroups) Object.assign(sb, require("../glossary.js"));
     sb.window = sb; sb.globalThis = sb;
     vm.createContext(sb);
-    for (const f of ["subtitle-style.js", "cost-policy.js", "shortcuts.js", "options.js"]) vm.runInContext(R(f), sb);
+    for (const f of ["subtitle-style.js", "cost-policy.js", "shortcuts.js", "settings-backup.js", "options.js"]) vm.runInContext(R(f), sb);
     return {
-        byId, patches, syncStore, ready: () => readyCallbacks[0](),
+        byId, patches, syncStore, downloads, body: doc.body, navTabs, ready: () => readyCallbacks[0](),
         close: () => { closed = true; timers.forEach(id => clearTimeout(id)); timers.clear(); }
     };
 }
+
+const settled = () => new Promise(r => setTimeout(r, 20));
+
+test("budget edits preserve caps during invalid input, enable strict limits and require a committed zero", async t => {
+    const page = runOptionsPage({ budgetDailyUsd: 1, budgetVideoUsd: 0.5 });
+    t.after(page.close);
+    await page.ready();
+    const strict = page.byId.get("budgetStrict");
+    assert.equal(strict.checked, false);
+    strict.checked = true;
+    page.body.fire("change", { target: strict });
+    await settled();
+    assert.equal(page.syncStore.budgetStrict, true);
+    for (const [key, start] of [["budgetDailyUsd", 1], ["budgetVideoUsd", 0.5]]) {
+        const input = page.byId.get(key);
+        const edit = async (value, event = "input") => {
+            input.value = value;
+            input.fire(event);
+            page.body.fire(event, { target: input });
+            await settled();
+        };
+        for (const raw of ["", "-1", "0"]) {
+            await edit(raw);
+            assert.equal(page.syncStore[key], start);
+        }
+        await edit("0.15");
+        assert.equal(page.syncStore[key], 0.15);
+        await edit("0", "change");
+        assert.equal(page.syncStore[key], 0);
+    }
+});
+
+test("export waits for the current form and cancels on a failed write", async t => {
+    for (const failWrite of [true, false]) {
+        const page = runOptionsPage({ userKeep: "old" }, { failWrite });
+        t.after(page.close);
+        await page.ready();
+        page.byId.get("userKeep").value = "new";
+        page.byId.get("backupExport").fire("click");
+        await settled();
+        if (failWrite) {
+            assert.equal(page.downloads.length, 0);
+            assert.match(page.byId.get("backupStatus").textContent, /Chưa xuất/);
+        } else {
+            assert.equal(JSON.parse(await page.downloads[0].text()).sync.userKeep, "new");
+        }
+    }
+});
+
+test("disabling all domains persists even for a profile without a catalog snapshot", async t => {
+    const groups = require("../glossary.js").CST_GLOSSARY_GROUPS;
+    const page = runOptionsPage({}, { realGroups: true });
+    t.after(page.close);
+    await page.ready();
+    page.byId.get("glossarySelectNone").fire("click");
+    await settled();
+    assert.deepEqual([...page.syncStore.knownGroups], Object.keys(groups));
+    assert.deepEqual([...page.syncStore.enabledGroups], []);
+    const reopened = runOptionsPage(page.syncStore, { realGroups: true });
+    t.after(reopened.close);
+    await reopened.ready();
+    assert.match(reopened.byId.get("glossarySummary").textContent, /Đang bật 0\//);
+});
+
+test("history keeps the previous main tab in the keyboard navigation order", async t => {
+    const page = runOptionsPage();
+    t.after(page.close);
+    await page.ready();
+    const previous = page.byId.get("navtab-tab-data");
+    previous.fire("click");
+    page.byId.get("navtab-tab-history").fire("click");
+    assert.deepEqual(page.navTabs.filter(t => t.tabIndex === 0), [previous]);
+    assert.equal(previous.getAttribute("aria-selected"), "false");
+    previous.fire("click");
+    assert.equal(previous.getAttribute("aria-selected"), "true");
+});
 
 test("clicking readiness chips activates their target tab panel, and disabled AI/dubbing update chip states", async t => {
     const page = runOptionsPage({ geminiApiKey: "AIza-key" });

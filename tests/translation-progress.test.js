@@ -133,6 +133,11 @@ test('worker serializes checkpoints from different tabs and merges complementary
         E.send({ action: 'videoProgress', key: 'cstprogress1_yt_shared', record: record(['', 'Two']) })
     ]);
     assert.deepEqual(copy(local.cstprogress1_yt_shared.vi), ['One', 'Two']);
+    const key = 'cstprogress1_yt_shared';
+    await E.send({ action: 'videoProgress', key, record: { ...record(['New', '']), aligned: true } });
+    assert.equal(local[key].aligned, false);
+    await E.send({ action: 'videoProgress', key, record: { ...record(['New', 'Checked']), aligned: true } });
+    assert.equal(local[key].aligned, true);
     assert.equal(local.cstprogressIndex.length, 2);
     assert.equal(new Set(local.cstprogressIndex.map(e => e[0])).size, 2);
     const invalid = await E.send({ action: 'videoProgress', key: 'settings', record: record(['Bad']) });
@@ -141,4 +146,21 @@ test('worker serializes checkpoints from different tabs and merges complementary
     await E.send({ action: 'videoProgress', key: 'cstprogress1_yt_shared', remove: true });
     assert.equal(local.cstprogress1_yt_shared, undefined);
     assert.equal(local.cstprogressIndex.length, 1);
+});
+
+test('explicit retranslations isolate new rows and ignore stale tab writes and clears', async () => {
+    const local = {};
+    const E = bgEnv(() => { throw Error('Unexpected network'); }, {}, { local });
+    const key = 'cstprogress1_yt_retry';
+    const send = (vi, restartedAt) => E.send({ action: 'videoProgress', key,
+        record: { version: 1, scope: 'main', source: 'same', vi, restartedAt } });
+    await send(['Old', 'Old too']);
+    await send(['Fresh', ''], 100);
+    assert.deepEqual(copy(local[key].vi), ['Fresh', '']);
+    assert.equal((await send(['Stale', 'Stale'], 50)).stale, true);
+    assert.equal((await E.send({ action: 'videoProgress', key, remove: true })).stale, true);
+    await send(['', 'Second'], 100);
+    assert.deepEqual(copy(local[key].vi), ['Fresh', 'Second']);
+    await E.send({ action: 'videoProgress', key, remove: true, restartedAt: 100 });
+    assert.equal(local[key], undefined);
 });

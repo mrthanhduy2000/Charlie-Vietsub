@@ -1,17 +1,30 @@
 # What leaves the machine
 
-Audited 2026-10-23 from the source (hosts in `manifest.json` `host_permissions`, every `fetch(` in `background.js`).
+Source review on 2026-12-29. Text translation and speaker analysis happen only when requested by a feature, including automatic translation when enabled.
 
 | Destination | What is sent | When |
 |---|---|---|
-| `generativelanguage.googleapis.com` (Gemini) | Subtitle text and context for translation; text for Gemini TTS; a cropped caption image for on-screen text (`screen-text.js`). The API key travels only in the `x-goog-api-key` header, never in a URL. | Only when a Gemini key is set and the matching feature is on |
-| `translate.googleapis.com`, `translate.google.com`, `clients5.google.com` | Subtitle text (fallback translator) | When Gemini is off, fails, or has no key |
-| `api.mymemory.translated.net` | Subtitle text (last fallback) | When the Google fallbacks fail |
-| `127.0.0.1:8000` (VieNeu) | Dubbing lines. Never leaves the computer. | When the local voice is chosen |
-| youtube.com / coursera.org | Caption requests with the viewer's cookies, made by the page-world bridge, restricted to `https://*.youtube.com/api/timedtext` | While translating YouTube |
+| `generativelanguage.googleapis.com` | Subtitle windows, surrounding text, previous translations and selected context, including available title, topic and term hints. Speaker identification may include title, roster and source lines. Image reading includes a JPEG crop around the captions and nearby lines. | Gemini features with a key, or a short explicit key test. The key travels in the request header. Paid Gemini voice is disabled. |
+| `translate.googleapis.com`, `translate.google.com`, `clients5.google.com` | Text needing free translation, sent as URL query parameters | AI off, unavailable, blocked by budget, or repair of a partial answer |
+| `api.mymemory.translated.net` | Remaining subtitle text and language pair as URL query parameters | If the Google translation endpoints fail |
+| `127.0.0.1:8000` | Lines for speech and selected voice | Local VieNeu synthesis |
+| Video host and its caption services | Video or caption requests using the site's normal session where required | Loading source or existing Vietnamese tracks. The YouTube page bridge limits caption requests to YouTube timed text. |
 
-Not sent anywhere: viewing history, video titles/ids to any third party other than YouTube itself, the Gemini key (outside Google), glossary or cache contents.
+The extension does not upload a browsing history or a complete glossary or cache. Individual
+requests can reveal what the viewer is watching. The viewer's display of term pairs in the
+transcript is local and does not trigger translation. Copying a line or term writes to the system
+clipboard only after an explicit action. The popup can also copy diagnostics on request.
+It allows only the version, site type, activity flags, translation counts and dubbing provider
+and status flags. It excludes URLs, video titles, subtitle text, keys and raw errors.
 
-Where the key lives: `chrome.storage.sync` (`geminiApiKey`). It syncs with the Google account and is readable by this extension's content scripts, not by page scripts. The settings backup excludes it unless "kèm API Key" is ticked. Moving it to `storage.local` would drop it for current users on update, so it was left (decision for Đàm if wanted).
+Chrome stores `geminiApiKey` in `chrome.storage.sync`. Settings may sync across devices when
+the viewer has enabled Chrome sync. Content scripts in the extension can read it. Backups exclude
+the key by default. Explicitly including it writes the key in plain text. Import ignores a missing
+or blank key. Treat any backup containing a key as a secret.
 
-Extension pages run under an explicit CSP (`script-src 'self'; object-src 'self'`); `tests/security.test.js` guards it and the absence of inline scripts.
+Translated video copies, checkpoints, learned terms and cost records may include titles or video
+identifiers in local extension storage. Audio and unit caches use IndexedDB. The optional offline
+regression tool reads Chrome data in memory. Its local baseline may include video identifiers and
+metrics, and stays under the ignored `review-archive/` directory.
+
+Extension pages use `script-src 'self'` and `object-src 'self'`. See `tests/security.test.js`.

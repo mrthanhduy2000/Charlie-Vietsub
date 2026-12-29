@@ -451,8 +451,8 @@ synchronously *before* routing (it must not wait on the queue):
 `audioCacheDelete` · `cacheStats` · `cacheClear` · `modelStatus` · `testKey` · `analyzeSpeakers` · `readScreenText` (2.6.4: `{ image: jpeg data URL, before: [{ text, vi }] }` -> `{ ok, text, speaker, vi }`) · `openOptions` ·
 `costStats` · `costReset` · `localTtsStatus` · `localWarm` (`dubbing.js` asks it when dubbing starts:
 a tiny take pages a cold VieNeu model in, only when cold and the queue is empty) · `ttsAbort`
-(`condenseSpeech` had no caller and was removed in 1.7.3). `translateUnit` answers `engine`: `gemini`, `google` (Gemini off
-or no key: the chosen engine) or `google_fallback` (Gemini failed or the budget ran out: shown, but
+(`condenseSpeech` had no caller and was removed in 1.7.3). `translateUnit` answers `engine`: `gemini`, `google` or `mymemory` (Gemini off
+or no key: the chosen engine) or `google_fallback` / `mymemory_fallback` (Gemini failed or the budget ran out: shown, but
 YouTube does not save such a video, so the next visit asks Gemini again).
 
 `analyzeSpeakers` (2.5.2, `dubbing.js` `readSpeakers`): `{ lines: [string], roster: [{ id, label,
@@ -503,7 +503,7 @@ and preserves its saved value when switching to Vietnamese only. `styleOriginal`
 read by the page and was removed in 1.7.3; old stored values are ignored.
 
 AI and cost: `useAi`, `geminiApiKey`, `geminiModel`, `geminiStrongModel`, `costMode`,
-`autoTranslate`, `budgetDailyUsd`, `budgetVideoUsd` (always USD; the hint converts), `costUsdVnd`,
+`autoTranslate`, `budgetDailyUsd`, `budgetVideoUsd` (USD), `budgetStrict` (off by default), `costUsdVnd`,
 `costExtraPct` (display only; `COST.moneyOpts`, `COST.money`: always đồng with USD beside it since
 2.5.6; an old `costCurrency` is ignored)
 
@@ -623,6 +623,10 @@ lines, separately from completed caches. `content.js` snapshots exact source tex
 and glossary scope; YouTube also includes track identity. Resume requests only missing groups.
 Fallback lines remain pending. `videoProgress` messages serialize writes/removals in the worker,
 merge complementary snapshots only for identical sources/scopes, and maintain `cstprogressIndex`.
+An explicit retranslation carries a `restartedAt` generation through checkpoints and completion.
+Keep the previous complete translation if a restart yields nothing. Once a matching restart
+has usable translations, resume its missing units without filling them from the old run.
+Older generations cannot merge into that checkpoint or remove it on late completion.
 Bounds: 20 records, 16 MiB estimated total, 2 MiB per record, 30 days. Translation-cache clear
 includes checkpoints. Completion removes the checkpoint after the complete cache succeeds.
 Aligned Gemini answers with empty items retain their valid translations. After the existing model
@@ -747,3 +751,42 @@ keys retain the old shape. Existing completed-video caches remain intact. No glo
 new model action or extra translation round was added. Term output still has a five-entry cap and
 one-in-three-window throttle, now evaluated against local scopes; old unscoped vocabulary cannot
 exhaust a new field's quota. Learned hints remain outside the cache key to avoid learning-history churn.
+
+## Playback and translation reliability (2026-12-29)
+
+- The initial translation owns its unit key. A refinement is a candidate until the client
+  validates it. The final write maps speech back to the submitted positions and checks the
+  original entry length. Late answers do not replace newer accepted entries. Old inconsistent
+  rows are checked on read rather than invalidating all saved translations.
+- Completed videos are scoped to glossary choices and grouping mode. The current video can
+  be translated again explicitly. This bypasses checkpoint, whole-video and unit reads and
+  can incur usage. A matching saved copy is still free on a normal revisit.
+- The worker reserves estimated usage across active requests, including retries. The normal
+  mode stops refining at either limit and switches primary translation to free providers at
+  twice the daily limit. Strict mode checks estimated calls against both limits. These
+  estimates and pending reservations cannot guarantee a provider billing ceiling.
+- Speech waiting on an earlier translation gets bounded backoff and priority on YouTube.
+  Seek moves the active cursor. Late player and translation callbacks must belong to the
+  same live session. Hash changes leave a running lecture intact. HLS deduplication uses
+  the video timeline. A failed language track does not discard another language.
+- The transcript compares actual text, supports follow mode and bilingual copying, and can
+  show relevant local terminology on demand. Agreement refers to repeated independent
+  source excerpts. It does not verify a translation. Leaving the session drops the panel snapshot.
+- No external requests are needed to display the transcript glossary. On idle YouTube pages
+  the extra glossary blocks are registered without parsing their rows until needed.
+
+### Controlled playback checks
+
+Each of 145 saved contexts was followed by the same request with simulated provider responses.
+A rejected price change and a note preceding speech each caused a wrong second read in 145
+of 145 contexts before the fix. Both cases now have 145 cache hits and zero wrong second reads.
+The accepted-change and no-note controls also had zero wrong reads. These are injected faults.
+The original tracks contain 55 potentially affected windows across 24 tracks.
+
+With an injected missing earlier line and the viewer 5.1 seconds past its end, 134 tracks
+qualified. Retry requests rose from 0 to 134. Moving the seek cursor past the line yielded
+zero unnecessary requests in those 134 controls.
+
+All 206 added expressions had the expected isolated rendering. On the saved sources seven
+expressions matched 87 times in 82 groups across 15 tracks. None of 15,127 negative samples
+triggered a new expression. This checks matching, not contextual accuracy of a new translation.

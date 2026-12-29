@@ -1,7 +1,33 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Q = require('../vi-quality');
+test('multipliers and comparison direction survive normalization', () => {
+    for (const n of [2, 10, 100]) for (const [i, unit] of ['thousand', 'million', 'billion'].entries()) {
+        for (const [j, vi] of ['nghìn', 'triệu', 'tỷ'].entries()) {
+            const result = Q.assessPreservation(n + ' ' + unit + ' USD', n + ' ' + vi + ' USD');
+            assert.equal(result.issues.some(x => x.type === 'fact-value'), i !== j);
+        }
+    }
+    for (const [source, bad, good] of [['no more than 5', 'ít nhất 5', 'tối đa 5'], ['no fewer than 5', 'tối đa 5', 'ít nhất 5']]) {
+        assert.ok(Q.assessPreservation(source, bad).issues.some(x => x.type === 'meaning-comparison'));
+        assert.equal(Q.assessPreservation(source, good).issues.length, 0);
+    }
+    assert.equal(Q.assessPreservation('2 billion USD', '2 tỉ USD').issues.length, 0);
+    assert.ok(Q.assessPreservation('10 kg', 'âm 10 kg').issues.some(x => x.critical));
+});
 const corpus = require('./preservation-corpus');
+test('legacy conflict checks preserve actual ASR notes and signed values while rejecting shifted dialogue', () => {
+    assert.equal(Q.legacyConflict('Please pay attention.', '[Âm nhạc]'), true);
+    assert.equal(Q.legacyConflict('S [Musik]', '[Âm nhạc]'), false);
+    assert.equal(Q.legacyConflict('The return was negative 4%.', 'Lợi suất là âm 4%.'), false);
+    assert.equal(Q.legacyConflict('The return was minus 4%.', 'Lợi suất là 4%.'), true);
+    assert.equal(Q.legacyConflict('Take that minus 10%.', 'Lấy số đó trừ đi 10%.'), false);
+    assert.equal(Q.legacyConflict('100 ล้าน', '100 triệu'), false);
+    assert.equal(Q.legacyConflict('2 พันล้าน', '2 triệu'), true);
+    assert.equal(Q.legacyConflict('3 juta', '3 triệu'), false);
+    assert.equal(Q.legacyConflict('3 miliar', '3 triệu'), true);
+    assert.equal(Q.legacyConflict('Price: 25 USD.', 'Giá 35 USD.'), true);
+});
 for (const c of corpus) test(`preservation: ${c.kind} detects corruption and accepts an equivalent rendering`, () => {
     assert.equal(Q.assessPreservation(c.src, c.good).issues.length, 0, c.good);
     assert.ok(Q.assessPreservation(c.src, c.bad).issues.some(i => i.critical), c.bad);

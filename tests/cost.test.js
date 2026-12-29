@@ -302,6 +302,31 @@ function mkSession(env, units) {
 const BAD = "Nó là quan trọng để chuẩn hóa các đầu vào.";
 const GOOD = "Điều quan trọng là phải chuẩn hóa dữ liệu đầu vào.";
 
+test("the worker never publishes a rejected refinement or expands a filtered note key", async () => {
+    for (const mixed of [false, true]) {
+        let calls = 0;
+        const worker = bgEnv(async () => {
+            ++calls;
+            return reply({ t: mixed ? (calls === 1 ? [BAD] : ["[Âm nhạc]", GOOD]) :
+                [calls === 1 ? "Nó là quan trọng để trả 25 đô la." : "Giá vé là 35 đô la."] });
+        }, { geminiApiKey: "fixture" });
+        const writes = [];
+        const env = contentEnv(m => {
+            const answer = worker.send(m);
+            if (m.action === "translateUnitStore") writes.push(answer);
+            return answer;
+        }, "balanced");
+        await ready(env);
+        const units = mixed ? ["[Music]", "It is important to normalize the inputs."] : ["It is important to pay $25."];
+        const visit = async () => Array.from((await env.translateWindow(mkSession(env, units), units.map((_, i) => i), {})).translations);
+        const first = await visit();
+        await Promise.all(writes);
+        assert.match(first.at(-1), mixed ? /chuẩn hóa/ : /25/);
+        assert.deepEqual(await visit(), first);
+        assert.equal(calls, 2);
+    }
+});
+
 for (const [mode, expectRefines, expectTier] of [["premium", 1, "strong"], ["balanced", 1, "cheap"], ["economy", 0, null], ["subtitles", 0, null]]) {
     test(`chế độ ${mode}: dịch lại ${expectRefines ? "đúng 1 lần bằng model " + expectTier : "không bao giờ"} khi có lỗi nặng`, async () => {
         const msgs = [];

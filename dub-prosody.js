@@ -231,11 +231,11 @@
     const REL_SUBJECT = new Set(["nó", "chúng", "tôi", "bạn", "các", "họ", "ta", "mình", "anh", "chị", "em", "người", "ai"]);
     // A temporal modifier that closes a subject noun phrase ("doanh thu ... trong quý vừa qua | tăng")
     const TIME_END = ["vừa qua", "vừa rồi", "gần đây", "năm ngoái", "năm qua", "năm nay", "hiện nay", "trước đây", "hôm qua", "tháng trước", "tuần trước"];
+    const isNum = w => !!w && (/^\d/.test(w.bare) || /^(một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)$/.test(w.bare));
     function adjustJoins(words, gaps) {
         let zone = 0, listed = false, sentStart = 0, commaYet = false, fronted = false;
         const sylSince = (a, b) => { let n = 0; for (let k = a; k <= b; k++) n += words[k].syl; return n; };
         const at = (i, n) => words.slice(i, i + n).map(w => w.bare).join(" ");
-        const isNum = w => !!w && (/^\d/.test(w.bare) || /^(một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)$/.test(w.bare));
         // Syllables of the subject before gap g: back to punctuation, a clause opener, "là" or "rằng".
         // "thể" stops it only as "có thể" ("tập thể dục" is a verb phrase inside the subject)
         // Syllables of a relative clause starting at word i ("mà ..."): to punctuation, a joiner or a
@@ -469,9 +469,21 @@
             g.value = valueOf(g.cost);
             if (unit) g.unit = true;
         };
-        let contrastStart = -1;
+        const hasRangeEnd = start => {
+            for (let i = start; i < words.length && i < start + 8 && !words[i - 1].punct; i++) {
+                if (!/^(?:lên|xuống|đến|tới|sang)$/.test(words[i].bare) || words[i].punct) continue;
+                const next = words[i + 1];
+                if (isNum(next) || (next?.bare === "còn" && !next.punct && isNum(words[i + 2]))) return true;
+            }
+            return false;
+        };
+        let contrastStart = -1, reported = -1, zoneStart = 0;
         for (const g of gaps) {
-            if (g.punct) { contrastStart = -1; continue; }
+            if (g.punct) {
+                contrastStart = reported = -1;
+                zoneStart = g.i + 1;
+                continue;
+            }
             const { i } = g, left = words[i].bare, right = words[i + 1].bare;
             if (/^(?:không chỉ|không những|chẳng những)$/.test(at(i, 2)) && !words[i + 1].punct) contrastStart = i + 2;
             if (contrastStart >= 0 && right === "mà" && words[i + 2]?.bare === "còn" && !words[i + 1].punct) {
@@ -488,6 +500,12 @@
                 }
                 contrastStart = -1;
             }
+            if (right === "rằng") reported = i + 2;
+            if (reported >= 0 && right === "thì" && i > reported && syl(reported, i + 1) <= 6 &&
+                at(reported, 2) === "chỉ cần") bind(g);
+            // A compact subject stays with a range predicate such as "đã giảm từ x xuống y".
+            if (g.subjectEnd && right === "đã" && syl(zoneStart, i + 1) <= 10 && CHANGE_VERBS.has(words[i + 2]?.bare) &&
+                words[i + 3]?.bare === "từ" && isNum(words[i + 4]) && hasRangeEnd(i + 5)) bind(g);
             if (/^(?:nghìn|ngàn|triệu|tỷ|tỉ)$/.test(left) && right === "không" &&
                 /^(?:trăm|chục)$/.test(words[i + 2]?.bare) && !words[i + 1].punct) bind(g, true);
             if (at(i + 1, 3) === "như thế nào" && !words[i + 1].punct && !words[i + 2].punct &&
@@ -670,7 +688,19 @@
             while (end < n - 1 && !words[end].punct) end++;
             const main = sylOf(clauses[j - 1].start, c.start - 1), purpose = sylOf(c.start, end);
             const g = gaps[c.start - 1];
-            if ((main <= 6 || purpose <= 6) && main + purpose <= 16 && g.cost < 0) {
+            const shortTime = c.role === "time" && purpose <= 8;
+            const afterOpener = c.start + 2;
+            const sharedSubject = shortTime && afterOpener <= c.end && /^(?:trước|sau) khi$/.test(at(c.start, 2)) &&
+                (predVerbAt(words, gaps, afterOpener) ||
+                    /^(?:làm|chuyển|rời|vào|ra|đi|lấy|trừ)$/.test(words[afterOpener].bare));
+            const nominal = shortTime && /(?:^| )là (?:việc|cách) /.test(at(clauses[j - 1].start, c.start - clauses[j - 1].start));
+            if (sharedSubject || nominal) {
+                // Attached timing stays with a nominal predicate or a short action with
+                // the same subject. An existing punctuation break still takes priority.
+                g.cost = Math.max(g.cost, 12);
+                g.value = valueOf(g.cost);
+                g.purposeAttached = true;
+            } else if ((main <= 6 || purpose <= 6) && main + purpose <= 16 && g.cost < 0) {
                 g.cost = 0; g.value = valueOf(g.cost);
                 g.purposeAttached = true;
             }

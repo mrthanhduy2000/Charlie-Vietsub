@@ -190,6 +190,35 @@ test("spoken numbers and compact spoken constructions stay connected", () => {
     assert.equal(gapAfter("Đi. Nha.", "Đi.").punct, "sentence");
 });
 
+test("an attached time or reported condition stays inside its breath group", () => {
+    const cases = [
+        ["Việc khó nhất mà đội phải xử lý là việc giữ dữ liệu nhất quán khi đường truyền bị gián đoạn.", "quán"],
+        ["Bản tin đã được đăng lên trang nội bộ trước khi chuyển sang bản tin chính thức.", "bộ"],
+        ["Cô giáo nói rằng chỉ cần cố gắng thêm thì mọi người ở đây đều có thể hoàn thành bài tập đúng giờ.", "thêm"]
+    ];
+    for (const [line, anchor] of cases) {
+        const gap = gapAfter(line, anchor);
+        assert.ok(!eligible(gap), line);
+        assert.ok(!P.breathAdded(line).includes(gap.i), line);
+    }
+    const separate = "Công ty đưa sản phẩm ra để người dùng góp ý trước khi các kỹ sư đánh giá thời lượng dùng pin của máy.";
+    assert.ok(P.breathAdded(separate).includes(gapAfter(separate, "ý").i));
+    const condition = "Nếu các nhóm thu thập đủ bằng chứng thuyết phục thì hội đồng sẽ cân nhắc lại quyết định lần trước.";
+    assert.ok(P.breathAdded(condition).includes(gapAfter(condition, "phục").i));
+    assert.equal(gapAfter("Đăng lên trang nội bộ, trước khi chuyển bản tin.", "bộ,").punct, "comma");
+    assert.doesNotThrow(() => P.breathText("Các nhóm đã thảo luận toàn bộ dữ liệu trước khi."));
+});
+
+test("a numerical range takes no synthetic comma at its subject boundary", () => {
+    const line = "Mức phí tại các đại lý chính thức đã giảm từ chín xuống còn năm phần trăm trong quý vừa qua.";
+    assert.ok(!eligible(gapAfter(line, "thức")));
+    assert.ok(!P.breathAdded(line).includes(gapAfter(line, "thức").i));
+    const longSubject = "Mức phí tại các đại lý chính thức chuyên cung cấp phụ tùng cho các hệ thống máy bơm ở khu vực miền Tây đã giảm từ chín xuống còn năm phần trăm.";
+    assert.ok(eligible(gapAfter(longSubject, "tây")));
+    const time = "Mức phí tại các đại lý chính thức đã giảm từ năm ngoái sau nhiều lần hệ thống được điều chỉnh.";
+    assert.ok(P.breathAdded(time).includes(gapAfter(time, "thức").i));
+});
+
 test("corpus: a breathing comma only ever lands where the marks allow a pause", () => {
     let changed = 0;
     for (const [id, , m] of CORPUS) {

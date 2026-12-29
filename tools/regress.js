@@ -10,6 +10,7 @@
 //   node tools/regress.js                 compare with the baseline (exit 1 if anything got worse)
 //   node tools/regress.js --save          write the current numbers as the new baseline
 //   node tools/regress.js --videos-only   skip the scenarios (faster)
+//   node tools/regress.js --with-chrome   include local Chrome video records in memory (separate baseline)
 //   OLD=<old dub-engine.js> ...           not used here: the baseline is the old side
 //
 // Save a new baseline only when every listed change is understood and wanted (or after a review adds
@@ -22,6 +23,7 @@ const SIM = require("./playback-sim.js");
 
 const ARCHIVE = path.join(REPO, "review-archive");
 const BASELINE = path.join(ARCHIVE, "baseline.json");
+const FULL_BASELINE = path.join(ARCHIVE, "baseline-with-chrome.json");
 const FORMAT = 1;                   // bump when a metric changes meaning; an old baseline is then refused
 // lower is better, except these
 const HIGHER_BETTER = new Set(["spoken"]);
@@ -33,13 +35,35 @@ const SCEN_COLS = ["spoken", "dropped", "late", "wordsLost", "wordsTwice", "gapN
 const round = x => (typeof x === "number" ? +x.toFixed(3) : x);
 const pick = (r, cols) => Object.fromEntries(cols.filter(c => r && r[c] != null).map(c => [c, round(r[c])]));
 
+// Use the actual extension store read-only. Never export the store, captions, or credentials.
+function savedVideos(files, store) {
+    const entries = new Map(files.map(file => [path.basename(file), { file }]));
+    if (store) {
+        let count = 0;
+        for (const [key, record] of store) {
+            if (!/^ytcache4_[\w-]+$/.test(key)) continue;
+            const file = key + ".json";
+            const snapshot = JSON.parse(record.value.toString("utf8"));
+            if (!snapshot?.g?.length) throw Error("Empty video record in Chrome");
+            entries.set(file, { file, snapshot });
+            count++;
+        }
+        if (!count) throw Error("No cached Chrome videos found");
+    }
+    return [...entries.values()];
+}
+
 async function measure(opts = {}) {
     const folders = fs.existsSync(ARCHIVE) ? fs.readdirSync(ARCHIVE).filter(f => fs.statSync(path.join(ARCHIVE, f)).isDirectory()).sort() : [];
     const files = BR.listVideos(folders.map(f => path.join(ARCHIVE, f)));
     const videos = {};
-    for (const file of files) {
-        const { row } = BR.review(file);
-        const sim = await BR.simulate(file, { latency: "busy" });
+    const store = opts.withChrome ? require("./ext-storage").readStore(require("./platform-paths").extensionStore()) : null;
+    for (const { file, snapshot } of savedVideos(files, store)) {
+        const { row } = BR.review(file, snapshot);
+        const sim = await BR.simulate(file, { latency: "busy", snapshot });
+        if (!row.groups || !sim || ["spoken", "wordsLost", "wordsTwice", "late", "cuts", "dropped"].some(k => !Number.isFinite(sim[k]))) {
+            throw Error("Incomplete video simulation for " + row.video);
+        }
         videos[row.video] = { ...pick(row, ["minutes", "groups", ...BR.TEXT_COLS]), ...pick(sim, VIDEO_SIM) };
     }
     const scenarios = {};
@@ -62,11 +86,14 @@ function compare(base, now) {
     for (const kind of ["videos", "scenarios"]) {
         const a = base[kind] || {}, b = now[kind] || {};
         for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
-            if (!a[id] || !b[id]) { if (kind === "videos" || Object.keys(b).length) out.push({ where: `${kind}/${id}`, metric: a[id] ? "gone" : "new", before: "", now: "", worse: false }); continue; }
+            if (!a[id] || !b[id]) {
+                out.push({ where: kind + "/" + id, metric: a[id] ? "gone" : "new", before: "", now: "", worse: !!a[id] });
+                continue;
+            }
             for (const m of new Set([...Object.keys(a[id]), ...Object.keys(b[id])])) {
                 const x = a[id][m], y = b[id][m];
                 if (x === y) continue;
-                const worse = !NEUTRAL.has(m) && typeof x === "number" && typeof y === "number" && (HIGHER_BETTER.has(m) ? y < x : y > x);
+                const worse = Number.isFinite(x) && (!Number.isFinite(y) || (!NEUTRAL.has(m) && (HIGHER_BETTER.has(m) ? y < x : y > x)));
                 out.push({ where: `${kind}/${id}`, metric: m, before: x, now: y, worse });
             }
         }
@@ -95,20 +122,28 @@ function report(base, now, diff) {
 
 async function main() {
     const save = process.argv.includes("--save");
-    const now = await measure({ videosOnly: process.argv.includes("--videos-only") });
-    if (!Object.keys(now.videos).length) console.log(`no saved video under ${ARCHIVE}`);
+    const withChrome = process.argv.includes("--with-chrome"), videosOnly = process.argv.includes("--videos-only");
+    const destination = withChrome ? FULL_BASELINE : BASELINE;
+    if (save && videosOnly) throw Error("Refusing to discard scenario coverage in a partial baseline");
+    const now = await measure({ withChrome, videosOnly });
+    if (!Object.keys(now.videos).length) throw Error("No saved videos in this regression run");
+    const base = fs.existsSync(destination) ? JSON.parse(fs.readFileSync(destination, "utf8")) : null;
     if (save) {
         fs.mkdirSync(ARCHIVE, { recursive: true });
-        fs.writeFileSync(BASELINE, JSON.stringify(now, null, 1));
+        if (base && compare(base, now).some(d => d.worse && (d.metric === "gone" || !Number.isFinite(d.now)))) {
+            throw Error("Incomplete coverage. Keeping the previous baseline.");
+        }
+        const temporary = destination + "." + process.pid + ".tmp";
+        fs.writeFileSync(temporary, JSON.stringify(now, null, 1));
+        fs.renameSync(temporary, destination);
         console.log(`baseline saved: ${Object.keys(now.videos).length} videos, ${Object.keys(now.scenarios).length} scenarios, ${now.version}`);
         return 0;
     }
-    if (!fs.existsSync(BASELINE)) { console.log("no baseline yet: node tools/regress.js --save"); return 1; }
-    const base = JSON.parse(fs.readFileSync(BASELINE, "utf8"));
+    if (!base) { console.log("No baseline yet. Run with --save after validating the measurements."); return 1; }
     if (base.format !== FORMAT) { console.log(`baseline format ${base.format}, this tool ${FORMAT}: save a new one from the commit before your change`); return 1; }
-    if (!Object.keys(now.scenarios).length) base.scenarios = {};
+    if (videosOnly) base.scenarios = {};
     return report(base, now, compare(base, now)) ? 1 : 0;
 }
 
 if (require.main === module) main().then(code => process.exit(code), e => { console.error(e); process.exit(1); });
-module.exports = { measure, compare, totals, BASELINE, ARCHIVE };
+module.exports = { measure, compare, totals, savedVideos, BASELINE, ARCHIVE };

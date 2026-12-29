@@ -12,18 +12,19 @@
 
     const FORMAT = "cst-settings-backup";
     const FORMAT_VERSION = 1;
-    const SECRET_KEYS = ["geminiApiKey"];
     const MAX_FILE_CHARS = 5 * 1024 * 1024;
 
-    const keyOk = k => typeof k === "string" && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k);
+    const keyOk = k => typeof k === "string" && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k) && !["constructor", "prototype"].includes(k);
+    const cleanKey = value => typeof value === "string" ? value.trim() : "";
 
     // sync: what chrome.storage.sync returned. opts.includeKey: keep the Gemini API key.
     function buildBackup(sync, opts = {}) {
         const s = {};
         for (const [k, v] of Object.entries(sync || {})) {
             if (!keyOk(k) || v === undefined) continue;
-            if (!opts.includeKey && SECRET_KEYS.includes(k)) continue;
-            s[k] = v;
+            if (k === "geminiApiKey") {
+                if (opts.includeKey && cleanKey(v)) s[k] = cleanKey(v);
+            } else s[k] = v;
         }
         return {
             format: FORMAT,
@@ -41,7 +42,7 @@
         if (text.length > MAX_FILE_CHARS) return { ok: false, error: "Tệp quá lớn, không phải tệp sao lưu của tiện ích." };
         let data;
         try { data = JSON.parse(text); } catch (e) { return { ok: false, error: "Tệp không đúng định dạng JSON." }; }
-        if (!data || data.format !== FORMAT || typeof data.sync !== "object" || !data.sync) {
+        if (!data || data.format !== FORMAT || typeof data.sync !== "object" || !data.sync || Array.isArray(data.sync)) {
             return { ok: false, error: "Đây không phải tệp sao lưu cài đặt của tiện ích này." };
         }
         if (Number(data.version) > FORMAT_VERSION) {
@@ -49,6 +50,17 @@
         }
         const sync = {};
         for (const [k, v] of Object.entries(data.sync)) if (keyOk(k) && v !== undefined && v !== null) sync[k] = v;
+        // Older exports can include an empty key. Absence must preserve the installed key.
+        if (cleanKey(sync.geminiApiKey)) sync.geminiApiKey = cleanKey(sync.geminiApiKey);
+        else delete sync.geminiApiKey;
+        for (const k of ["budgetDailyUsd", "budgetVideoUsd"]) {
+            if (k in sync && !(Number.isFinite(sync[k]) && sync[k] >= 0)) {
+                return { ok: false, error: "Ngân sách trong tệp không hợp lệ. Hãy kiểm tra lại trước khi nhập." };
+            }
+        }
+        if ("budgetStrict" in sync && typeof sync.budgetStrict !== "boolean") {
+            return { ok: false, error: "Tùy chọn giới hạn ngân sách trong tệp không hợp lệ." };
+        }
         return {
             ok: true, sync,
             summary: { settings: Object.keys(sync).length, hasKey: typeof sync.geminiApiKey === "string" && !!sync.geminiApiKey,

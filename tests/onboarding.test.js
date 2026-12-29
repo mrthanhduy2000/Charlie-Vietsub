@@ -20,7 +20,7 @@ function fakeDom(ids) {
     return els;
 }
 
-function run({ reply, stored = {} }) {
+function run({ reply, stored = {}, writeError = false }) {
     const els = fakeDom(["apiKey", "btnTest", "keyStatus", "stepKey", "voiceStatus", "voiceHelp", "voiceCmd", "stepVoice", "btnVoice", "stepper", "dotKey", "dotVoice"]);
     const saved = {};
     const sandbox = {
@@ -28,7 +28,10 @@ function run({ reply, stored = {} }) {
         window: {},
         chrome: {
             runtime: { lastError: null, sendMessage: (msg, cb) => Promise.resolve(reply(msg)).then(cb) },
-            storage: { sync: { set: async o => Object.assign(saved, o), get: (d, cb) => cb({ ...d, ...stored }) } }
+            storage: { sync: { set: async o => {
+                if (writeError) throw new Error("quota");
+                Object.assign(saved, o);
+            }, get: (d, cb) => cb({ ...d, ...stored }) } }
         },
         setTimeout
     };
@@ -71,6 +74,25 @@ test("onboarding: a rejected key is not saved and the reason is plain Vietnamese
     assert.match(els.keyStatus.className, /err/);
     assert.match(els.keyStatus.textContent, /không nhận khóa/);
     assert.equal(els.btnTest.disabled, false);
+});
+
+test("onboarding keeps the tested key available to retry after a storage error", async () => {
+    const { els, saved } = run({ reply: () => ({ ok: true }), writeError: true });
+    els.apiKey.value = "pending-key";
+    await els.btnTest.listeners.click();
+    assert.equal(saved.geminiApiKey, undefined);
+    assert.equal(els.apiKey.value, "pending-key");
+    assert.equal(els.btnTest.disabled || els.apiKey.disabled, false);
+    assert.equal(els.stepKey.classList.contains("done"), false);
+    assert.match(els.keyStatus.textContent, /chưa lưu được/);
+});
+
+test("key entry surfaces explain sync and the final translation fallback", () => {
+    for (const file of ["options.html", "onboarding.html"]) {
+        assert.match(R(file), /đồng bộ sang thiết bị khác/);
+        assert.match(R(file), /MyMemory/);
+        assert.doesNotMatch(R(file), /Khóa chỉ lưu/);
+    }
 });
 
 test("onboarding: an empty field asks for a key without calling the service worker", async () => {

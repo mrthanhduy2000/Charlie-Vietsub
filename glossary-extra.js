@@ -45,8 +45,24 @@
         }
         return h;
     }
+    // YouTube keeps one document across home, search and watch pages. Register every
+    // group now so settings and cache fingerprints are identical before the first video.
+    const loc = root && root.window === root && root.location;
+    let blocks = loc && /(^|\.)youtube(-nocookie)?\.com$/i.test(loc.hostname) &&
+        !/^\/(watch|shorts|embed|live)\b/.test(loc.pathname) ? [] : null;
     function add(key, label, text) {
         if (!GROUPS[key]) GROUPS[key] = { label: label || key, terms: [], vi: {} };
+        if (blocks) { blocks.push([key, text]); return; }
+        merge(key, text);
+    }
+    function flush() {
+        if (!blocks) return;
+        const queued = blocks;
+        blocks = null;
+        // Preserve source order across domains so the first rendering still wins.
+        for (const [key, text] of queued) merge(key, text);
+    }
+    function merge(key, text) {
         const g = GROUPS[key];
         if (!g.vi) g.vi = {};
         const hv = haveOf(g), have = hv.set;
@@ -96,6 +112,7 @@
         report.added[key] = (report.added[key] || 0) + n;
     }
     const api = { CST_GLOSSARY_EXTRA_ADD: add, CST_GLOSSARY_EXTRA_REPORT: report };
+    if (blocks) api.CST_GLOSSARY_EXTRA_FLUSH = flush;
     if (root) Object.assign(root, api);
     if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

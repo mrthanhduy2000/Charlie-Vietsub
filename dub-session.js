@@ -82,18 +82,23 @@
             return found;
         }
         liveNext(time, live) {
-            const previous = live && this.planById.get(live.planId);
+            // An utterance and the rest of its line use the phrasing that was submitted.
+            // A later translation can replace the same plan ID with fewer phrases.
+            const previous = live && (live.plan || this.planById.get(live.planId));
             let index, phrase = 0;
             if (previous) {
-                index = this.plans.indexOf(previous); phrase = live.k + 1;
-                if (phrase >= previous.phrases.length) { index++; phrase = 0; }
+                if (live.k + 1 < previous.phrases.length) return { plan: previous, phrase: live.k + 1 };
+                index = this.at(previous.start + 1e-6) + 1;
             } else {
                 const entry = this.lastSpokenStart != null ? this.lastSpokenStart : this.entryAt != null ? this.entryAt : time;
                 index = this.at(entry);
                 if (index < 0 || this.plans[index].end <= entry) index++;
                 const first = this.plans[index];
-                if (first) while (phrase < first.phrases.length && entry - first.start > first.phrases[phrase].offset + first.phrases[phrase].dur * 0.4) phrase++;
+                // In the tail of a line, retain its last phrase. Returning length would
+                // leave the first tick with no utterance and no cursor to advance.
+                if (first) while (phrase + 1 < first.phrases.length && entry - first.start > first.phrases[phrase].offset + first.phrases[phrase].dur * 0.4) phrase++;
             }
+            while (this.plans[index] && !this.plans[index].phrases.length) index++;
             return { plan: this.plans[index] || null, phrase };
         }
         // Audio work may survive a seek when its content still matches. Playback callbacks may not.
@@ -110,18 +115,18 @@
             return !!(this.current(lease) && provider === lease.provider && p && p.start === lease.start && p.end === lease.end &&
                 p.text === lease.text && p.srcText === lease.srcText && p.continuesNext === lease.continuesNext && p.voiceTag === lease.voiceTag);
         }
-        snapshot({ time, live = null, speech = null, rendered = new Map(), pending = new Map(), failed = new Map(), tolerance = 0 } = {}) {
+        snapshot({ time, live = null, isLive = !!live, speech = null, rendered = new Map(), pending = new Map(), failed = new Map(), tolerance = 0 } = {}) {
             const next = this.lastSpokenStart == null ? this.entryPlan(time, tolerance).plan : this.plans.find(p => this.queued(p));
             let wait = null;
             if (next && this.translationBefore(next, tolerance)) wait = 'translation';
             else if (next && (!Number.isFinite(next.start) || !Number.isFinite(next.end))) wait = 'source';
             else if (next && (failed.get(next.id) || 0) >= 2 && !pending.has(next.id) && !rendered.has(next.id)) wait = 'failed';
-            else if (next && !rendered.has(next.id) && !live) wait = pending.has(next.id) ? 'synthesis' : 'audio';
+            else if (next && !rendered.has(next.id) && !isLive) wait = pending.has(next.id) ? 'synthesis' : 'audio';
             const from = this.lastSpokenStart != null ? this.lastSpokenStart : this.entryAt || 0;
             const pendingTranslation = this.completeSpeech && this.groups.some(g => g && g.translated === false && !g.viText && g.end > from);
             if (!wait && !next && pendingTranslation) wait = 'translation';
             if (!wait && !next && this.input.invalidTiming) wait = 'source';
-            const unfinished = pendingTranslation || wait === 'source' || (live ? (!live.finished || this.plans.indexOf(this.planById.get(live.planId)) < this.plans.length - 1) : !!(speech || next));
+            const unfinished = pendingTranslation || wait === 'source' || !!(speech || next || (live && !live.finished));
             return { phase: this.phase === 'draining' && !unfinished ? 'complete' : this.phase,
                 lifetime: this.lifetime, revision: this.revision, completeSpeech: this.completeSpeech,
                 entryAt: this.entryAt, cursor: this.lastSpokenStart, nextId: next && next.id,

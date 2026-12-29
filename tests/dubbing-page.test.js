@@ -117,6 +117,35 @@ function video(over = {}) {
     return v;
 }
 
+test("a stopped VieNeu watcher cannot restart dubbing after either async step", async () => {
+    for (const stage of ["status", "settings"]) {
+        let status = 0, finish, poll;
+        const pending = new Promise(resolve => { finish = resolve; });
+        const E = env({ sync: { dubSystemFallback: false }, voices: [{ name: "Test", lang: "vi-VN" }], onMessage: msg => {
+            if (msg.action !== "localTtsStatus") return null;
+            if (++status === 1) return { running: false };
+            return stage === "status" ? pending : { running: true };
+        } });
+        E.S.setInterval = f => { poll = f; return 11; };
+        const v = video({ volume: 1, paused: true, closest: () => null });
+        await E.API.start({ video: v, getGroups: () => [] });
+        let reading = false;
+        if (stage === "settings") E.S.chrome.storage.sync.get = () => { reading = true; return pending; };
+        const check = poll();
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(reading, stage === "settings");
+        await poll();
+        assert.equal(status, 2, "an outstanding check does not overlap the next interval");
+        E.API.stop();
+        finish({ running: true });
+        await check;
+        assert.equal(E.API.dub.enabled, false);
+        assert.equal(E.API.dub.engine, null);
+        assert.equal(E.API.dub.starting, false);
+        assert.equal(E.toasts.length, 1);
+    }
+});
+
 test("speaker analysis follows the active caption track even when YouTube reuses its video element", async () => {
     const pending = [];
     const E = env({ sync: { useAi: true, geminiApiKey: "test" }, onMessage: msg => {

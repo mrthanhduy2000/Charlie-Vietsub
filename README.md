@@ -18,16 +18,15 @@ này, có bộ cài cho Mac và Windows, tự cập nhật).
 ## Tính năng
 
 ### Phụ đề
-- Dịch bằng Gemini, tự dò model mà khóa API của bạn dùng được (mặc định "Tự động"); Gemini lỗi hoặc
-  hết ngân sách thì dự phòng bằng Google Dịch.
+- Dịch bằng Gemini, tự dò model mà khóa API của bạn dùng được (mặc định "Tự động"); Khi cần dịch miễn phí, tiện ích dùng Google Dịch rồi đến MyMemory nếu Google không phản hồi.
 - Dịch theo ngữ cảnh: gửi kèm câu trước, bản dịch trước, tiêu đề và mô tả video, nhắc lại chủ thể
   được nêu từ xa, để đại từ và thuật ngữ nhất quán trong cả bài.
 - Từ điển thuật ngữ và tên riêng hàng chục nghìn mục (số mục từng bản: xem `docs/CHANGELOG.md`): tên sản phẩm,
-  viết tắt được giữ nguyên, 526 thuật ngữ có tên tiếng Việt chuẩn luôn được dịch thống nhất. Tự thêm từ giữ nguyên hoặc quy tắc
+  viết tắt được giữ nguyên. Hơn 12.700 cụm có sẵn cách dịch tiếng Việt. Tự thêm từ giữ nguyên hoặc quy tắc
   `từ => bản dịch` riêng trong Cài đặt.
 - Ngắt dòng và phân đoạn theo tiếng Việt, không vắt câu ngang dòng.
 - Hiển thị song ngữ hoặc chỉ tiếng Việt; chỉnh vị trí, kiểu chữ, nền trong Cài đặt, cỡ chữ ngay trên video.
-- Bản chép lời cạnh video, sửa tay từng dòng (bản sửa được nhớ cho lần sau), xuất tệp `.srt`.
+- Bản chép lời cho phép tìm câu, tua theo lời, chép câu song ngữ, tra thuật ngữ và xuất tệp `.srt`.
 - Video đã có phụ đề tiếng Việt thì dùng luôn, không tốn phí (tắt được trong Cài đặt).
 
 ### Lồng tiếng Việt
@@ -51,10 +50,9 @@ này, có bộ cài cho Mac và Windows, tự cập nhật).
 
 ### Chi phí và tiện dụng
 - Ước tính chi phí Gemini, đặt ngân sách theo ngày và theo video; xem chi phí hôm nay trong bảng điều
-  khiển.
+  khiển. Có thể chọn dừng gọi Gemini khi chạm ngưỡng ước tính.
 - Chế độ sử dụng: Cao cấp, Cân bằng (khuyên dùng), Tiết kiệm, Chỉ phụ đề.
-- Phím tắt: `Alt+S` bật/tắt phụ đề, `Alt+D` bật/tắt lồng tiếng, `Alt+Shift+V` mở bảng điều khiển
-  (đổi tại `chrome://extensions/shortcuts`; Edge: `edge://extensions/shortcuts`).
+- Tự đặt phím tắt trong Cài đặt để bật phụ đề, lồng tiếng hoặc mở bảng điều khiển. Ban đầu chưa gán phím.
 - Giao diện Sáng / Tối, sao lưu và khôi phục cài đặt, mục Lịch sử phiên bản trong Cài đặt.
 - Lần cài đầu tiên, trang Cài đặt tự mở với phần chào mừng: chỗ dán khóa Gemini, trạng thái giọng
   VieNeu, cách ghim tiện ích và phím tắt.
@@ -161,10 +159,10 @@ Bảng đầy đủ hơn: [Hướng dẫn sử dụng, mục Xử lý sự cố]
 ## Quyền riêng tư
 
 - Lời phụ đề được gửi tới Gemini (Google) bằng khóa của bạn, hoặc tới Google Dịch khi tắt AI hay
-  Gemini lỗi. Khi bật "Dùng Gemini nhận ra ai đang nói", lời gốc của video YouTube được gửi thêm một
-  lần cho việc đó.
+  Gemini lỗi. MyMemory có thể nhận những câu Google Dịch không dịch được. Khi bật "Dùng Gemini nhận ra ai đang nói", lời gốc của video YouTube được gửi thêm một
+  lần cho việc đó. Gemini có thể nhận tiêu đề và gợi ý thuật ngữ. Chế độ đọc chữ trên hình gửi vùng ảnh chứa phụ đề.
 - Giọng đọc chạy hoàn toàn trên máy; máy chủ VieNeu chỉ mở ở `127.0.0.1:8000`.
-- Khóa Gemini nằm trong kho cài đặt của trình duyệt, chỉ dùng để gọi Gemini.
+- Khóa Gemini nằm trong cài đặt có thể đồng bộ qua Chrome. Bản sao lưu mặc định bỏ qua khóa. Nếu chủ động kèm khóa, hãy bảo mật tệp vì khóa được ghi dưới dạng văn bản.
 
 ## Giới hạn đã biết
 

@@ -171,6 +171,31 @@ test("csRender: paints the cue playing once, repaints on change, hides under nat
     assert.doesNotThrow(() => E.call("csRender()"));
 });
 
+test("Coursera follows the audible cue in dual mode and falls back when the voice stops", () => {
+    const E = env();
+    const box = E.node("div");
+    box.clientWidth = 800;
+    const ov = E.node("div");
+    const video = { currentTime: 3 };
+    const audible = { start: 0, end: 2, text: "Một", lines: ["Một"] };
+    let caption = { key: "t0:0", sourceTime: 1, vi: audible };
+    E.S.CST_DUB = { caption: v => v === video ? caption : null };
+    Object.assign(E.S, { __box: box, __ov: ov, __v: video });
+    E.call(`csVideo = () => __v; csPlayerBox = () => __box; csControlGroup = () => null;
+        document.querySelector = s => s === CS_OVERLAY ? __ov : null;
+        state.dualMode = true; state.subStyle = {};
+        cs.viCues = [{ start: 0, end: 2, text: "Một" }, { start: 2, end: 4, text: "Hai" }];
+        cs.origCues = [{ start: 0, end: 2, text: "One" }, { start: 2, end: 4, text: "Two" }];`);
+    E.call("csRender()");
+    assert.deepEqual(ov.children.map(node => node.textContent), ["Một", "One"]);
+    const first = ov.children[0];
+    E.call("csRender()");
+    assert.equal(ov.children[0], first);
+    caption = null;
+    E.call("csRender()");
+    assert.deepEqual(ov.children.map(node => node.textContent), ["Hai", "Two"]);
+});
+
 // ---------- shortcuts ----------
 function shortcutEnv(extra) {
     const E = env(extra);

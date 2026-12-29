@@ -369,13 +369,14 @@ const SCENARIOS = {
 
 // A cached video as youtube.js dubs it: every group translated from the start, and the fixes
 // ytRepairCachedLeaks applies on load (sound notes, head repeats, slid runs, tail leaks) applied here too
-function realGroups(file) {
+function realGroups(file, snapshot) {
     const Q = require(path.join(REPO, "vi-quality.js"));
     const SEG = require(path.join(REPO, "vi-segmenter.js"));
-    const c = JSON.parse(require("fs").readFileSync(file, "utf8"));
+    const c = snapshot || JSON.parse(require("fs").readFileSync(file, "utf8"));
     const gs = (c.g || []).map(g => ({
         start: g[0], end: g[1], viText: g[2],
-        srcCues: g[3].map(x => ({ start: x[0], end: x[1], text: x[2] })),
+        srcCues: g[3].map(x => ({ start: x[0], end: x[1], text: x[2],
+            ...(Array.isArray(x[3]) ? { words: x[3].map(([t, text]) => ({ t, text })) } : {}) })),
         viCues: g[4].map(x => ({ start: x[0], end: x[1], text: x[2] })),
         ...(g[5] ? { midLine: true } : {})
     }));

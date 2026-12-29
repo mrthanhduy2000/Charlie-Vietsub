@@ -300,7 +300,7 @@
                 const v = opts.video;
                 setTimeout(() => {
                     const e = dub.engine;
-                    if (!e || v.paused || e.isReadyAt(v.currentTime)) return;
+                    if (e !== engine || v.paused || e.isReadyAt(v.currentTime)) return;
                     prepareHold(v, () => { const en = dub.engine; return !en || en.isReadyAt(v.currentTime); }, { container: dub.container, reason: "seek" });
                 }, 0);
             },
@@ -481,21 +481,34 @@
     let watchTimer = null;
     function doiVieNeuSanSang(opts) {
         if (watchTimer) return;
+        const seq = startSeq;
         const hetHan = Date.now() + 5 * 60 * 1000;
         const nhip = Number(window.CST_DUB_WATCH_MS) || 8000;      // rút ngắn được khi kiểm thử
-        watchTimer = setInterval(async () => {
-            const hetGio = Date.now() > hetHan;
-            if (!dub.enabled || hetGio) { clearInterval(watchTimer); watchTimer = null; return; }
-            if (document && document.hidden) return;           // tab ẩn: chờ, không hỏi liên tục
-            const r = await sendMessage({ action: "localTtsStatus" });
-            if (!r || !r.running) return;
-            clearInterval(watchTimer);
-            watchTimer = null;
-            const s = await readSettings();
-            if (window.CST_COST && window.CST_COST.PAID_TTS && s.dubProvider !== "vieneu" && s.dubProvider !== "auto") return;
-            if (window.CST_UI && window.CST_UI.toast) window.CST_UI.toast("Giọng VieNeu đã sẵn sàng, đang chuyển sang giọng này.");
-            start(opts);
+        let checking = false;
+        const current = () => watchTimer === timer && startSeq === seq && dub.enabled && Date.now() <= hetHan;
+        const timer = setInterval(async () => {
+            if (!current()) {
+                clearInterval(timer);
+                if (watchTimer === timer) watchTimer = null;
+                return;
+            }
+            if (checking || document.hidden) return;
+            checking = true;
+            try {
+                const r = await sendMessage({ action: "localTtsStatus" });
+                if (!current() || !r?.running) return;
+                const s = await readSettings();
+                if (!current()) return;
+                clearInterval(timer);
+                watchTimer = null;
+                if (window.CST_COST && window.CST_COST.PAID_TTS && s.dubProvider !== "vieneu" && s.dubProvider !== "auto") return;
+                if (window.CST_UI && window.CST_UI.toast) window.CST_UI.toast("Giọng VieNeu đã sẵn sàng, đang chuyển sang giọng này.");
+                start(opts);
+            } finally {
+                checking = false;
+            }
         }, nhip);
+        watchTimer = timer;
     }
 
     // A stored 0..1 level. 0 is a real choice ("mute the original"), so `Number(x) || fallback`
@@ -515,7 +528,7 @@
         try { h = e.health(e.d.video.currentTime); } catch (err) { return { text: voice, warn: false }; }
         if (h.waitingTranslation) return { text: `${voice} · đang chờ bản dịch để đọc đúng thứ tự`, warn: false };
         if (h.draining) return { text: `${voice} · video đã kết thúc, đang đọc nốt phần còn lại`, warn: false };
-        if (h.keepAllSpeech && h.lag > 0.5) return { text: `${voice} · đọc đủ lời, đang chậm ${h.lag.toFixed(1).replace(".", ",")} giây so với phụ đề`, warn: false };
+        if (h.keepAllSpeech && h.lag > 0.5) return { text: `${voice} · đọc đủ lời, đang chậm ${h.lag.toFixed(1).replace(".", ",")} giây so với video`, warn: false };
         if (h.live) return { text: `${voice} · đọc trực tiếp, không chuẩn bị trước`, warn: false };
         const skipped = h.dropped ? (h.keepAllSpeech ? `, có ${h.dropped} câu lỗi tạo giọng` : `, đã bỏ ${h.dropped} câu để bắt kịp`) : "";
         if (h.timing && h.timing.queueMs >= 1000 && h.ahead < 1) {
@@ -523,6 +536,9 @@
         }
         if (h.rtf != null && h.rtf >= 0.8 && (h.samples == null || h.samples >= 4)) {
             return { text: `${voice} · máy chủ giọng chậm (1 giây lời mất ${h.rtf.toFixed(1).replace(".", ",")} giây)${skipped}`, warn: true };
+        }
+        if (h.keepAllSpeech && h.forecastLag >= 1) {
+            return { text: `${voice} · các câu sắp tới có thể chậm khoảng ${h.forecastLag.toFixed(1).replace(".", ",")} giây so với video${skipped}`, warn: true };
         }
         // The video speaks fast and the voice keeps up with it (dub-engine paceLimits): say so, or a
         // quicker voice than usual looks like a fault
@@ -765,5 +781,11 @@
         document.querySelectorAll(".cst-dub-badge").forEach(b => b.remove());
     }
 
-    window.CST_DUB = { dub, start, stop, describeHealth, diagnostics, fasterVoices, level, forgetVideoAudio, showDubBadge, hideDubBadge, readSettings, prepareHold, hold };
+    function caption(video) {
+        const e = dub.engine;
+        if (!dub.enabled || !video || video.seeking || e?.d?.video !== video) return null;
+        return e.captionFrame?.() || null;
+    }
+
+    window.CST_DUB = { dub, start, stop, caption, describeHealth, diagnostics, fasterVoices, level, forgetVideoAudio, showDubBadge, hideDubBadge, readSettings, prepareHold, hold };
 })();

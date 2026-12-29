@@ -164,7 +164,7 @@ function miniDom() {
     return { doc, El, fireKey: key => doc.keyListeners.slice().forEach(f => f({ key, stopPropagation() {}, preventDefault() {}, shiftKey: false })) };
 }
 
-function loadContent(dom) {
+function loadContent(dom, register = () => {}) {
     const noop = () => {};
     const sb = {
         console: { log: noop, warn: noop, error: noop }, setTimeout, clearTimeout, setInterval: () => 0, clearInterval: noop,
@@ -174,7 +174,7 @@ function loadContent(dom) {
         getComputedStyle: () => ({ position: "relative" }),
         chrome: {
             storage: { sync: { get: async d => d, set: async () => {} }, local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener: noop } },
-            runtime: { id: "x", onMessage: { addListener: noop }, getURL: p => p, sendMessage: noop }
+            runtime: { id: "x", onMessage: { addListener: register }, getURL: p => p, sendMessage: noop }
         }
     };
     sb.window = sb; sb.globalThis = sb;
@@ -872,7 +872,22 @@ test("popup shows what the page is doing: title, translation progress, voice sta
     assert.ok(/function veTheDangXem\(st\)/.test(js));
     const cs = R("content.js");
     assert.ok(/sendResponse\(\{ site, title, active: yt\.active/.test(cs) && /sendResponse\(\{ site, title, active: state\.active/.test(cs), "the page must report its title");
-    assert.ok(/describeHealth\(\) : null;[\s\S]{0,200}health: health \? health\.text/.test(cs), "the page must report the voice status");
+    const listeners = [];
+    const sb = loadContent(miniDom(), fn => listeners.push(fn));
+    sb.yt = { active: true, busy: false, groups: [{ viText: "Câu đầu" }, {}] };
+    sb.CST_DUB = {
+        dub: { enabled: true, engine: { provider: { id: "system", caps: { live: true } } }, lastStatus: { fallback: true } },
+        describeHealth: () => ({ text: "Giọng dự phòng", warn: true })
+    };
+    let result;
+    for (const listener of listeners) listener({ method: "getStatus" }, {}, reply => { result = reply; });
+    assert.equal(result.dub.health, "Giọng dự phòng");
+    assert.equal(result.dub.warn, true);
+    assert.equal(result.dub.provider, "system");
+    assert.equal(result.dub.live, true);
+    assert.equal(result.dub.fallback, true);
+    assert.equal(result.xong, 1);
+    assert.equal(result.tong, 2);
 });
 
 
@@ -893,6 +908,8 @@ test("transcript keeps following when a scroll was cut short, and measures rows 
     const player = dom.doc.querySelector("#movie_player");
     const video = { currentTime: 30, paused: false, play: () => Promise.resolve() };
     const vi = Array.from({ length: 40 }, (_, i) => ({ start: i * 2, end: i * 2 + 2, text: `Câu số ${i}.` }));
+    let poll;
+    sb.setInterval = fn => { poll = fn; return 0; };
     sb.CST_TRANSCRIPT.toggle({ box: () => player, videoEl: () => video, lines: () => sb.CST_TRANSCRIPT.mergeLines(vi, []), theme: () => "dark" });
     const panel = player.querySelector(".cst-tr-panel");
     const list = panel.querySelector(".cst-tr-list");
@@ -900,12 +917,114 @@ test("transcript keeps following when a scroll was cut short, and measures rows 
     list.offsetTop = 112; list.clientHeight = 300; list.scrollTop = 0;
     list.scrollTo = o => { calls.push(o); /* the smooth scroll never lands: scrollTop stays 0 */ };
     panel.querySelectorAll(".cst-tr-row").forEach((r, i) => { r.offsetTop = 112 + i * 50; r.clientHeight = 50; });
-    await new Promise(r => setTimeout(r, 400));
+    // Drive two ticks explicitly even under concurrent CPU-heavy regression runs.
+    poll();
+    poll();
     assert.ok(calls.length >= 2, `it gave up after ${calls.length} scroll call(s)`);
     // row 15 (t = 30 s) sits 750 px into the list: centred means 750 - 150 + 25
     assert.equal(calls[calls.length - 1].top, 625);
 });
 
+
+test("transcript refreshes same-time replacements, copies the current bilingual line and resumes following", async t => {
+    const dom = miniDom(), sb = loadYouTube(dom);
+    t.after(() => { sb.donTimers(); sb.CST_TRANSCRIPT.close(); });
+    const player = dom.doc.querySelector("#movie_player");
+    const video = { currentTime: 1.3 };
+    const vi = [{ start: 0, end: 2, text: "Bản nháp" }];
+    const src = [{ start: 0, end: 2, text: "Draft" }];
+    const written = [], notices = [];
+    sb.navigator = { clipboard: { writeText: async text => written.push(text) } };
+    sb.CST_UI = { toast: (msg, opts) => notices.push([msg, opts]) };
+    let poll;
+    sb.setInterval = fn => { poll = fn; return 0; };
+    const panel = sb.CST_TRANSCRIPT.toggle({
+        box: () => player, videoEl: () => video, lines: () => sb.CST_TRANSCRIPT.mergeLines(vi, src)
+    });
+    const list = panel.querySelector(".cst-tr-list");
+    const follow = panel.querySelector(".cst-tr-follow");
+    const copy = panel.querySelector(".cst-tr-copy");
+    const row = list.querySelector(".cst-tr-row");
+    row.focus();
+    poll();
+    assert.equal(list.querySelector(".cst-tr-row"), row, "unchanged text keeps the DOM");
+    list.fire("wheel");
+    assert.equal(follow.attrs["aria-pressed"], "false");
+    list.scrollTop = 75;
+    vi[0].text = "Bản mới";
+    src[0] = { start: 0, end: 2, text: "Revised" };
+    poll();
+    assert.equal(list.scrollTop, 75);
+    assert.match(dom.doc.activeElement.textContent, /Bản mới/);
+    assert.match(list.textContent, /Revised/);
+    assert.doesNotMatch(list.textContent, /Draft/);
+    follow.fire("click");
+    assert.equal(follow.attrs["aria-pressed"], "true");
+    assert.equal(list.querySelector(".cst-tr-row").attrs["aria-current"], "true");
+    copy.fire("click");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(written, ["Bản mới\nRevised"]);
+    video.currentTime = 3;
+    copy.fire("click");
+    assert.match(notices.at(-1)[0], /Chưa có lời thoại/);
+    video.currentTime = 0;
+    sb.navigator.clipboard.writeText = async () => { throw new Error("denied"); };
+    copy.fire("click");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(notices.at(-1)[0], /thủ công/);
+    assert.equal(written.length, 1);
+});
+
+test("transcript glossary is local, searchable on demand and discarded when the video changes", async t => {
+    const dom = miniDom(), sb = loadYouTube(dom);
+    t.after(() => { sb.donTimers(); sb.CST_TRANSCRIPT.close(); });
+    const player = dom.doc.querySelector("#movie_player");
+    let reads = 0, session = {}, poll;
+    const writes = [];
+    sb.navigator = { clipboard: { writeText: async text => writes.push(text) } };
+    sb.setInterval = fn => { poll = fn; return 0; };
+    const panel = sb.CST_TRANSCRIPT.toggle({
+        box: () => player, videoEl: () => ({ currentTime: 1 }),
+        lines: () => [{ vi: "Một câu", en: "A line", start: 0, end: 2 }],
+        termsSession: () => session,
+        terms: () => {
+            reads++;
+            return [{ en: "rate", vi: "tỷ lệ", agreed: true }, { en: "brand", vi: "thương hiệu", agreed: false }];
+        }
+    });
+    const search = panel.querySelector(".cst-tr-search");
+    const button = panel.querySelector(".cst-tr-glossary");
+    const list = panel.querySelector(".cst-tr-list");
+    const terms = panel.querySelector(".cst-tr-terms");
+    search.value = "Một";
+    search.fire("input");
+    list.scrollTop = 50;
+    poll();
+    assert.equal(reads, 0);
+    button.fire("click");
+    assert.equal(terms.hidden, false);
+    assert.equal(list.hidden, true);
+    assert.match(terms.textContent, /Nhất quán/);
+    assert.match(terms.textContent, /Tham khảo/);
+    search.value = "HIỆU";
+    search.fire("input");
+    poll();
+    assert.equal(reads, 1);
+    assert.equal(terms.querySelectorAll(".cst-tr-term").length, 1);
+    terms.querySelector(".cst-tr-term").fire("click");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(writes, ["brand\tthương hiệu"]);
+    button.fire("click");
+    assert.equal(search.value, "Một");
+    assert.equal(list.scrollTop, 50);
+    assert.equal(list.hidden, false);
+    button.fire("click");
+    session = {};
+    poll();
+    assert.equal(terms.hidden, true);
+    assert.equal(terms.textContent, "");
+    assert.equal(reads, 2);
+});
 
 test("menu and transcript open and close with a short animation, and none for reduced motion", () => {
     const kit = R("player-ui.js");
@@ -952,6 +1071,47 @@ test("YouTube ad: no lecture subtitle drawn over it and no translation sent for 
     frame && frame();
     assert.ok(sent.includes(0), "the lecture's line was not translated after the ad");
     assert.ok(drawn.includes("Welcome to the course."));
+});
+
+test("YouTube follows the audible dub and still translates at the video playhead", t => {
+    const dom = miniDom();
+    const sb = loadYouTube(dom);
+    vm.runInContext(R("dubbing.js"), sb);
+    t.after(() => { vm.runInContext("yt.active = false", sb); sb.donTimers(); });
+    const player = dom.doc.querySelector("#movie_player");
+    const video = player.appendChild(dom.doc.createElement("video"));
+    let paintFrame;
+    video.currentTime = 3;
+    video.requestVideoFrameCallback = f => { paintFrame = f; return 1; };
+    sb.__video = video;
+    sb.__overlay = player.appendChild(dom.doc.createElement("div"));
+    vm.runInContext(`yt.videoEl = __video; yt.overlay = __overlay; yt.active = true; state.dualMode = true;
+        yt.cues = [{ start: 0, end: 2, text: "First" }, { start: 2, end: 4, text: "Second" }, { start: 4, end: 6, text: "Third" }];
+        yt.viCues = [{ start: 0, end: 2, text: "Một" }, { start: 2, end: 4, text: "Hai" }];
+        yt.groups = [{ start: 4, end: 6, translated: false }];
+        yt.cueToGroupMap = new Map([[2, 0]]);`, sb);
+    const spoken = { vi: { start: 0, end: 2, text: "Một" }, sourceTime: 1, key: "t0:0" };
+    sb.CST_DUB.dub.enabled = true;
+    sb.CST_DUB.dub.engine = { d: { video }, captionFrame: () => spoken };
+    assert.equal(sb.CST_DUB.caption({ currentTime: 1 }), null, "another player cannot pick up this voice");
+    const sent = [], drawn = [];
+    sb.ytDichNhom = group => sent.push(group);
+    sb.ytVePhuDe = (overlay, vi, en, opts) => drawn.push([vi?.text, en, opts?.dim]);
+    sb.ytBatDauDongBo();
+    paintFrame();
+    assert.deepEqual(drawn, [["Một", "First", false]]);
+    video.currentTime = 5;
+    paintFrame();
+    paintFrame();
+    assert.deepEqual(sent, [0], "video clock drives emergency translation without duplicate requests");
+    assert.equal(drawn.length, 1, "same audible frame is not repainted when the video cue changes");
+    video.seeking = true;
+    paintFrame();
+    assert.deepEqual(drawn.at(-1), [undefined, "Third", true]);
+    video.seeking = false;
+    player.className = "html5-video-player ad-showing";
+    paintFrame();
+    assert.deepEqual(drawn.at(-1), [undefined, "", undefined]);
 });
 
 // BACKLOG 10 (fixed 1.9.4): a background refine landing after the whole video was translated and

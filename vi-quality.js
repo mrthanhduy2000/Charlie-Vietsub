@@ -275,12 +275,14 @@
             if (/[\p{L}\p{N}]/u.test(t[m.index - 1] || '')) continue;
             if (/[\p{L}]/u.test(t[m.index + m[0].length] || '') && !NUMBER_UNITS.some(([, , re]) => re.test(t.slice(m.index + m[0].length)))) continue;
             let value = canonicalNumber(m[0], vietnamese);
-            if (vietnamese && /(?:^|[^\p{L}])âm\s*$/iu.test(t.slice(Math.max(0, m.index - 8), m.index))) value = -Math.abs(value);
+            const before = t.slice(Math.max(0, m.index - 24), m.index);
+            if (vietnamese ? /(?:^|[^\p{L}])(?:âm|trừ(?: đi)?)\s*$/iu.test(before)
+                : /\b(?:negative|minus)\s*$/i.test(before)) value = -Math.abs(value);
             if (!Number.isFinite(value)) continue;
             let after = t.slice(m.index + m[0].length).trimStart().replace(/^[-–](?=[A-Za-z])/, '');
-            const multiplier = after.match(/^(thousand|million|billion|nghìn|ngàn|triệu|tỷ)(?=\s|$|[.,;!?])/i);
+            const multiplier = after.match(/^(thousand|million|billion|nghìn|ngàn|triệu|tỷ|tỉ|พัน|ล้าน|พันล้าน|ribu|juta|miliar)(?=\s|$|[.,;!?])/i);
             if (multiplier) {
-                value *= /million|triệu/i.test(multiplier[1]) ? 1e6 : /billion|tỷ/i.test(multiplier[1]) ? 1e9 : 1e3;
+                value *= /^(?:million|triệu|ล้าน|juta)$/i.test(multiplier[1]) ? 1e6 : /^(?:billion|tỷ|tỉ|พันล้าน|miliar)$/i.test(multiplier[1]) ? 1e9 : 1e3;
                 after = after.slice(multiplier[0].length).trimStart();
             }
             let unit = NUMBER_UNITS.find(([, , re]) => re.test(after));
@@ -294,7 +296,9 @@
             const kind = prefix.endsWith('$') ? 'usd' : prefix.endsWith('€') ? 'eur' : unit ? unit[0] : 'number';
             if (unit && /^\s*rưỡi(?=\s|$|[.,;!?])/i.test(after.slice(after.match(unit[2])[0].length))) value += 0.5;
             const scaled = value * (unit ? unit[1] : 1);
-            add(kind, +scaled.toPrecision(12), m[0] + (unit ? ' ' + after.match(unit[2])[0] : ''));
+            // The raw fallback tolerates unchanged decimal separators. Preserve scale and sign here too.
+            const sign = value < 0 && !/^[-−]/.test(m[0]) ? '-' : '';
+            add(kind, +scaled.toPrecision(12), sign + m[0] + (multiplier ? ' ' + multiplier[0] : '') + (unit ? ' ' + after.match(unit[2])[0] : ''));
         }
         return facts;
     }
@@ -333,12 +337,13 @@
             }
         }
         const directions = [
-            [/\b(?:at least|no fewer than)\s+\d/i, /tối đa|nhiều nhất|không quá/i, 'minimum'],
-            [/\b(?:at most|no more than)\s+\d/i, /ít nhất|tối thiểu/i, 'maximum'],
+            [/\bat least\s+\d/i, /tối đa|nhiều nhất|không quá/i, 'minimum'],
+            [/\bat most\s+\d/i, /ít nhất|tối thiểu/i, 'maximum'],
             [/\b(?:greater|higher|more) than\s+\d/i, /nhỏ hơn|thấp hơn|ít hơn/i, 'greater'],
             [/\b(?:less|lower|fewer) than\s+\d/i, /lớn hơn|cao hơn|nhiều hơn/i, 'less']
         ];
-        const found = /\bnot\s+(?:more|less|higher|lower|greater|fewer)\b/i.test(s) ? [] : directions.filter(([re]) => re.test(s));
+        const comparison = s.replace(/\bno\s+(?:fewer|less)\s+than\b/gi, 'at least').replace(/\bno\s+more\s+than\b/gi, 'at most');
+        const found = /\b(?:not|no)\s+(?:more|less|higher|lower|greater|fewer)\b/i.test(comparison) ? [] : directions.filter(([re]) => re.test(comparison));
         const localComparisons = v.match(/(?:tối đa|nhiều nhất|không quá|ít nhất|tối thiểu|nhỏ hơn|thấp hơn|ít hơn|lớn hơn|cao hơn|nhiều hơn)\s+(?:khoảng\s+)?[-−]?\d+(?:[.,]\d+)*/gi) || [];
         if (found.length === 1 && source.length === 1 && target.length === 1 && source[0].key === target[0].key && localComparisons.some(fragment => found[0][1].test(fragment)) && !/(?:không|chưa)\s+(?:nhỏ|thấp|ít|lớn|cao|nhiều)\s+hơn/i.test(v)) {
             issues.push({ type: 'meaning-comparison', category: 'relations', severity: 3, critical: true,
@@ -931,7 +936,13 @@
         });
     }
 
-    const api = { assess, assessWindow, assessPreservation, factualAnchors, CALQUES, englishLeftovers, vre, trimContextLeak, fixRepeatedHeads, soundNoteLine, fixSoundNotes, misalignedItems, pickRefined, realignSentences };
+    // Older records may contain a rejected draft or a local sound caption in a speech slot.
+    // Do not re-bill ambiguous short ASR fragments or a source that already contains a note.
+    function legacyConflict(src, vi) {
+        if (soundNoteLine(vi)?.vi && !String(src).match(NOTE_RE) && /\p{L}+\s+\p{L}+/u.test(src)) return true;
+        return assessPreservation(src, vi).issues.some(issue => issue.critical);
+    }
+    const api = { assess, assessWindow, assessPreservation, legacyConflict, factualAnchors, CALQUES, englishLeftovers, vre, trimContextLeak, fixRepeatedHeads, soundNoteLine, fixSoundNotes, misalignedItems, pickRefined, realignSentences };
     if (typeof module === "object" && module.exports) module.exports = api;
     if (root) root.CST_QUALITY = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

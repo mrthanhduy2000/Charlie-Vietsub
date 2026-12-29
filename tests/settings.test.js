@@ -37,6 +37,26 @@ test("restore refuses foreign or broken files and filters what it writes", () =>
     assert.equal(r.local, undefined, "an old file's corrected lines (removed in 2.5.6) are ignored");
 });
 
+test("an empty legacy key never overwrites a working key during restore", () => {
+    assert.doesNotMatch(read("options.html"), /id="backupIncludeKey"[^>]*\bchecked\b/);
+    for (const key of ["", "  ", 42, null, []]) {
+        const exported = BK.buildBackup({ geminiApiKey: key }, { includeKey: true });
+        assert.equal(exported.hasKey, false);
+        assert.equal(Object.hasOwn(exported.sync, "geminiApiKey"), false);
+        const parsed = BK.parseBackup(JSON.stringify({ ...exported, sync: { geminiApiKey: key, dualMode: true } }));
+        assert.equal(parsed.summary.hasKey, false);
+        assert.deepEqual({ geminiApiKey: "keep", ...parsed.sync }, { geminiApiKey: "keep", dualMode: true });
+    }
+});
+
+test("restore rejects invalid budget controls while preserving explicit zero", () => {
+    const parse = sync => BK.parseBackup(JSON.stringify({ format: BK.FORMAT, version: 1, sync }));
+    for (const values of [{ budgetDailyUsd: -1 }, { budgetVideoUsd: "" }, { budgetStrict: "false" }]) {
+        assert.equal(parse(values).ok, false);
+    }
+    assert.deepEqual(parse({ budgetVideoUsd: 0, budgetStrict: true }).sync, { budgetVideoUsd: 0, budgetStrict: true });
+});
+
 test("Settings page wires backup, max rate and skipSameLang", () => {
     const html = read("options.html"), js = read("options.js");
     assert.ok(html.indexOf("settings-backup.js") < html.indexOf("options.js"));

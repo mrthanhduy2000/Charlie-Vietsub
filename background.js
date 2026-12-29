@@ -17,6 +17,7 @@ try { importScripts("cst-cache.js", "cost-policy.js", "vi-segmenter.js", "dub-pl
 
 // Dấu commit lúc Chrome khởi động (tools/git-autoupdate.js ghi file này; bản cài không có git thì không có)
 try { importScripts("build-stamp.js"); } catch (e) { /* không có file: không có dấu commit */ }
+try { importScripts("vi-quality.js", "lang-detect.js"); } catch (e) { /* optional in isolated tests */ }
 
 const COST = CST_COST;
 const AUDIO = typeof CST_DUB_AUDIO !== "undefined" ? CST_DUB_AUDIO : null;
@@ -75,8 +76,16 @@ async function callTranslateApi(text, sourceLang, targetLang) {
     }
 }
 
-async function callMyMemoryTranslate(text, sourceLang = "en", targetLang = "vi") {
-    const sl = sourceLang === "auto" ? "en" : sourceLang;
+async function callMyMemoryTranslate(text, sourceLang = "auto", targetLang = "vi") {
+    // Google accepts auto. MyMemory needs a language pair, so prefer actual track metadata
+    // and fall back to a text sample. Never force non-Latin scripts through English.
+    let sl = globalThis.CST_LANG?.normCode(sourceLang);
+    if (!/^[a-z]{2,3}$/.test(sl || "")) {
+        const detected = globalThis.CST_LANG?.detectText(text);
+        sl = detected?.confidence >= 0.75 ? detected.lang : "";
+        if (!sl && /[A-Za-z]/.test(text) && !/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(text)) sl = "en";
+    }
+    if (!/^[a-z]{2,3}$/.test(sl) || sl === targetLang) throw new Error("Chưa xác định được ngôn ngữ nguồn");
     const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${sl}|${targetLang}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
@@ -121,7 +130,7 @@ async function translateWithRetry(text, sourceLang, targetLang) {
 // failed), which is what gets an IP rate-limited. When the line count does not come back intact
 // (Google merged or split a line), each sentence is asked alone as before.
 const GOOGLE_BATCH_MAX_CHARS = 4000;
-async function googleTranslateAll(sentences) {
+async function googleTranslateAll(sentences, providers = new Set(), sourceLang = "auto") {
     const idx = sentences.map((s, i) => (s ? i : -1)).filter(i => i >= 0);
     const out = sentences.map(() => "");
     if (!idx.length) return out;
@@ -132,6 +141,7 @@ async function googleTranslateAll(sentences) {
             const back = (await callTranslateApi(joined, "auto", "vi")).text.split("\n").map(s => s.trim());
             if (back.length === idx.length && back.every(Boolean)) {
                 idx.forEach((i, k) => { out[i] = back[k]; });
+                providers.add("google");
                 return out;
             }
         } catch (e) { /* asked one by one below */ }
@@ -139,10 +149,16 @@ async function googleTranslateAll(sentences) {
     // One sentence that fails on every endpoint comes back "" (the page leaves that line
     // untranslated and asks again later) instead of failing the window: one bad sentence used to
     // blank all 16, and Coursera then re-sent each line alone, a Gemini call apiece
-    const settled = await Promise.allSettled(idx.map(i => translateWithRetry(sentences[i], "auto", "vi")));
+    const detected = globalThis.CST_LANG?.detectText(joined);
+    const sl = sourceLang === "auto" && detected?.confidence >= 0.8 && detected.lang !== "vi" ? detected.lang : sourceLang;
+    const settled = await Promise.allSettled(idx.map(i => translateWithRetry(sentences[i], sl, "vi")));
     const failed = settled.filter(r => r.status === "rejected");
     if (failed.length === idx.length) throw failed[0].reason;
-    idx.forEach((i, k) => { if (settled[k].status === "fulfilled") out[i] = settled[k].value.text; });
+    idx.forEach((i, k) => {
+        if (settled[k].status !== "fulfilled") return;
+        out[i] = settled[k].value.text;
+        providers.add(settled[k].value.engine || "google");
+    });
     return out;
 }
 
@@ -331,6 +347,8 @@ async function geminiCall(model, apiKey, body, policy = {}) {
     const timeoutMs = policy.timeoutMs || 15000;
     for (let attempt = 0; ; attempt++) {
         if (policy.signal && policy.signal.aborted) throw new GeminiError("aborted", "Đã hủy");
+        // Reserve each actual attempt, including retries after malformed or truncated answers.
+        const release = policy.reserve ? await policy.reserve() : null;
         const controller = new AbortController();
         let timedOut = false;
         // policy.onLate: on our timeout the caller stops waiting, but the request is left running so
@@ -339,18 +357,18 @@ async function geminiCall(model, apiKey, body, policy = {}) {
         let timer = null;
         const onOuterAbort = () => controller.abort();
         if (policy.signal) policy.signal.addEventListener("abort", onOuterAbort, { once: true });
-        const request = fetch(GEMINI_BASE + encodeURIComponent(model) + ":generateContent", {
-            method: "POST",
-            // Khóa gửi qua header (khuyến nghị của tài liệu): không lộ trong URL, lịch sử, nhật ký mạng
-            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-            body: JSON.stringify(body),
-            signal: controller.signal
-        }).then(async res => ({ res, data: await res.json().catch(() => null) }));
-        const expired = new Promise((_, reject) => {
-            timer = setTimeout(() => { timedOut = true; if (!keepLate) controller.abort(); reject(new Error("timeout")); }, timeoutMs);
-        });
-        let err;
+        let request, err;
         try {
+            request = fetch(GEMINI_BASE + encodeURIComponent(model) + ":generateContent", {
+                method: "POST",
+                // Khóa gửi qua header (khuyến nghị của tài liệu): không lộ trong URL, lịch sử, nhật ký mạng
+                headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+                body: JSON.stringify(body),
+                signal: controller.signal
+            }).then(async res => ({ res, data: await res.json().catch(() => null) }));
+            const expired = new Promise((_, reject) => {
+                timer = setTimeout(() => { timedOut = true; if (!keepLate) controller.abort(); reject(new Error("timeout")); }, timeoutMs);
+            });
             const { res, data } = await Promise.race([request, expired]);
             // Google bills every answered request, also one whose text is later thrown away
             if (res.ok && policy.onBilled) policy.onBilled(data || {});
@@ -377,6 +395,7 @@ async function geminiCall(model, apiKey, body, policy = {}) {
         } finally {
             clearTimeout(timer);
             if (policy.signal) policy.signal.removeEventListener("abort", onOuterAbort);
+            if (release) release();
         }
 
         // Chỉ lỗi TẠM THỜI mới thử lại, có giới hạn, chờ tăng dần + ngẫu nhiên nhẹ
@@ -672,7 +691,8 @@ async function callGeminiUnit(req, apiKey, model, retries = 2, bill = null, onLa
                 contents: [{ parts: [{ text: user }] }],
                 generationConfig
             };
-            data = await geminiCall(model, apiKey, body, { timeoutMs, retries, backoffMs: 500, timeoutCooldownMs: 15000, onBilled, onLate });
+            const reserve = () => reserveText(metaOf(req), model, Math.ceil((sys.length + user.length) / 3.5), maxTokens, !req.refine && req.tier !== "strong");
+            data = await geminiCall(model, apiKey, body, { timeoutMs, retries, backoffMs: 500, timeoutCooldownMs: 15000, onBilled, onLate, reserve });
         } catch (e) {
             if (e.type === "invalid" && /thinking/i.test(e.message) && thinking) { noThinkingCfg.add(model); continue; }
             if (e.type === "invalid" && /schema|mime/i.test(e.message) && !unitSchemaUnsupported) { unitSchemaUnsupported = true; continue; }
@@ -864,17 +884,36 @@ function track(meta, patch, model) {
     }
     saveLedgerSoon();
 }
-async function budgetState(meta, estUsd = 0) {
+const pendingText = new Set();
+async function budgetState(meta, estUsd = 0, booking = null) {
     await ledgerReady;
-    rollDay();
     const B = COST.BUDGET_DEFAULTS;
-    const cfg = await getSyncCfg({ budgetDailyUsd: B.daily, budgetVideoUsd: B.video });
-    const D = Math.max(0, Number(cfg.budgetDailyUsd) || 0), V = Math.max(0, Number(cfg.budgetVideoUsd) || 0);
+    const cfg = await getSyncCfg({ budgetDailyUsd: B.daily, budgetVideoUsd: B.video, budgetStrict: false });
+    // No await between reading reservations and booking this call, even across tabs.
+    rollDay();
+    const amount = (n, fallback) => (typeof n === "number" || (typeof n === "string" && n.trim())) &&
+        Number.isFinite(+n) && +n >= 0 ? +n : fallback;
+    const D = amount(cfg.budgetDailyUsd, B.daily), V = amount(cfg.budgetVideoUsd, B.video);
     const day = ledger.trUsd + ledger.ttsUsd;
-    const vid = meta && meta.videoKey && ledger.videos[meta.videoKey] ? ledger.videos[meta.videoKey].usd : 0;
-    const ratio = Math.max(D ? (day + estUsd) / D : 0, V ? (vid + estUsd) / V : 0);
-    const over = ratio > 1;
-    return { allowed: !over, level: over ? "over" : ratio >= B.warnAt ? "warn" : "ok", ratio, spentDay: day, spentVideo: vid, dailyBudget: D, videoBudget: V, runaway: D > 0 && day >= D * 2 };
+    const key = meta?.videoKey;
+    const vid = key ? videoSpend[key]?.days?.[ledger.day] ?? ledger.videos[key]?.usd ?? 0 : 0;
+    let held = 0, heldVideo = 0;
+    for (const p of pendingText) {
+        held += p.usd;
+        if (key && key === p.key) heldVideo += p.usd;
+    }
+    const ratio = Math.max(D ? (day + held + estUsd) / D : 0, V ? (vid + heldVideo + estUsd) / V : 0);
+    const over = ratio >= 1;
+    const runaway = D > 0 && day + held >= D * 2;
+    const strict = cfg.budgetStrict === true;
+    if (booking && !runaway && (!over || (booking.standard && !strict))) pendingText.add(booking);
+    return { allowed: !over, level: over ? "over" : ratio >= B.warnAt ? "warn" : "ok", ratio, spentDay: day, spentVideo: vid, dailyBudget: D, videoBudget: V, runaway, strict, pendingUsd: held };
+}
+async function reserveText(meta, model, input, output, standard = false) {
+    const booking = { key: meta.videoKey, usd: COST.estimateTextCost(model, input, output), standard };
+    await budgetState(meta, booking.usd, booking);
+    if (!pendingText.has(booking)) throw new GeminiError("budget", "Đã chạm ngân sách ước tính");
+    return () => pendingText.delete(booking);
 }
 const metaOf = req => ({ videoKey: req.videoKey || "", videoSec: Number(req.videoSec) || 0, title: req.videoTitle || "" });
 
@@ -910,6 +949,21 @@ async function unitCacheKey(req, model, legacy) {
 // hai tab cùng video) chỉ gọi Gemini MỘT lần.
 const unitInFlight = new Map();
 
+// Validate current and migrated keys. Keep usable legacy drafts without replaying a
+// contradicted fact or a locally translated note in a speech slot.
+function usableUnit(hit, sources) {
+    if (!Array.isArray(hit?.translations) || hit.translations.length !== sources.length) return null;
+    const q = globalThis.CST_QUALITY;
+    for (let i = 0; i < sources.length; i++) {
+        const raw = hit.translations[i];
+        if (typeof raw !== "string" || (!raw.trim() && sources[i])) return null;
+        if (!q || hit.aligned) continue;
+        const text = raw.replace(/\[\[__T(\d+)__\]\]/g, (token, id) => hit.placeholders?.[id]?.term || token);
+        if (q.legacyConflict(sources[i], text)) return null;
+    }
+    return hit;
+}
+
 async function handleTranslateUnit(request) {
     const sentences = (request.sentences || []).map(s => String(s || "").trim());
     if (!sentences.length || sentences.every(s => !s)) return { ok: true, translations: sentences.map(() => ""), engine: "none" };
@@ -937,16 +991,17 @@ async function handleTranslateUnit(request) {
         if (key) {
             // the first model alone first (the usual hit), then the rest at once: a slow store
             // costs at most two read timeouts before Gemini is asked
-            const first = await caches.tr.get(key);
-            const rest = first ? [] : await Promise.all(keys.slice(1).map(k => (k ? caches.tr.get(k) : null)));
+            const readUnit = async k => k ? usableUnit(await caches.tr.get(k), source || sentences) : null;
+            const first = await readUnit(key);
+            const rest = first ? [] : await Promise.all(keys.slice(1).map(readUnit));
             let at = first ? 0 : rest.findIndex(Boolean) + 1;
             let hit = first || rest[at - 1];
             // a window saved before this change sits under the key that held the codes: found there, it is
             // copied to the new key with the terms it was translated with, so the next glossary update
             // leaves it alone
-            if (!hit && source) {
+            if (!hit && source && !req.customGlossary) {
                 const old = await Promise.all(models.map(m => unitCacheKey(req, m, true).catch(() => null)));
-                const found = await Promise.all(old.map(k => (k ? caches.tr.get(k) : null)));
+                const found = await Promise.all(old.map(readUnit));
                 const j = found.findIndex(Boolean);
                 if (j >= 0) {
                     hit = { ...found[j], placeholders: req.placeholders || [] };
@@ -986,8 +1041,12 @@ function lateAnswerKeeper(req, model, tier) {
     return {
         keep(answer) {
             if (!answer) return settle(null);
-            const entry = { ...answer, engine: "gemini", model, tier, placeholders: req.placeholders || [] };
-            keyP.then(k => { if (k && caches) caches.tr.set(k, entry); settle(entry); });
+            const entry = { ...answer, engine: "gemini", model, tier, placeholders: req.placeholders || [], aligned: true };
+            keyP.then(async k => {
+                const existing = k && caches && usableUnit(await caches.tr.get(k), req.source || req.sentences);
+                if (k && caches && !existing) caches.tr.set(k, entry);
+                settle(existing || entry);
+            }).catch(() => settle(null));
         },
         // called when the request timed out: from now on a twin request can wait for this answer
         async expect() {
@@ -1015,7 +1074,11 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
     // by the per-video cache. Google because Gemini failed or the budget ran out: "google_fallback",
     // shown now but not kept, so the next visit asks Gemini again (1.7.3; "google" was unreachable).
     let byChoice = false;
-    if (budget.runaway) {
+    if (request.refine && !budget.allowed) {
+        return { ok: false, errorType: "budget", budget: budget.level, error: "Đã chạm ngân sách, giữ bản dịch hiện tại" };
+    } else if (budget.strict && !budget.allowed && cfg.useAi && cfg.geminiApiKey) {
+        aiFailedReason = "Đã chạm ngân sách, tạm dùng bản dịch miễn phí";
+    } else if (budget.runaway) {
         aiFailedReason = "Đã vượt gấp đôi ngân sách ngày, tạm dùng bản dịch miễn phí";
     } else if (cfg.useAi && cfg.geminiApiKey) {
         const tried = new Set();
@@ -1027,19 +1090,25 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
             if (!firstTried) firstTried = model;
             const late = request.refine ? null : lateAnswerKeeper({ ...request, sentences }, model, tier);
             try {
-                const r = await callGeminiUnit({ ...request, sentences }, cfg.geminiApiKey, model, model === firstTried ? 2 : 0, (u, prev, isLate) => trackText(meta, model, u, prev, isLate), late && late.keep);
+                const r = await callGeminiUnit({ ...request, sentences, tier }, cfg.geminiApiKey, model, model === firstTried ? 2 : 0, (u, prev, isLate) => trackText(meta, model, u, prev, isLate), late && late.keep);
                 r.tier = tier;
                 if (model !== firstTried) r.fallbackFrom = firstTried;
                 // Lưu theo ĐÚNG model đã tạo bản dịch; chỉ lưu kết quả đã kiểm tra hợp lệ.
                 // Không chờ ghi xong (RAM có ngay) -> IndexedDB chậm không làm trễ phụ đề.
                 let key = null;
-                if (caches) {
+                if (caches && !request.refine) {
                     try { key = await unitCacheKey({ ...request, sentences }, model); } catch (e) { key = null; }
-                    if (key) caches.tr.set(key, { translations: r.translations, terms: r.terms, engine: r.engine, model: r.model, tier: r.tier, placeholders: request.placeholders || [] });
+                    if (key) caches.tr.set(key, { translations: r.translations, terms: r.terms, engine: r.engine, model: r.model, tier: r.tier, placeholders: request.placeholders || [], aligned: true });
                 }
                 return { ok: true, ...r, cacheKey: key, budget: budget.level };
             } catch (e) {
                 aiFailedReason = e.message;
+                if (e.type === "budget" && tier === "strong" && !request.refine && !budget.strict) {
+                    // A parallel tab may have used the remaining allowance during cache lookup.
+                    tier = "cheap";
+                    continue;
+                }
+                if (e.type === "budget" && request.refine) return { ok: false, errorType: "budget", budget: "over", error: e.message };
                 aiFailedDetail = e.detail || "";
                 // Keep a single aligned answer, never splice competing Gemini interpretations.
                 if (Array.isArray(e.partialTranslations) && e.partialTranslations.length === sentences.length &&
@@ -1076,7 +1145,9 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
     const tStart = Date.now();
     const missing = sentences.map((_, i) => partial && partial[i] ? -1 : i).filter(i => i >= 0);
     let repaired;
-    try { repaired = await googleTranslateAll(missing.map(i => sentences[i])); }
+    const providers = new Set();
+    const sourceLang = /^[a-z]{2,3}(?:-[a-z]+)?$/i.test(request.sourceLang || "") ? request.sourceLang : "auto";
+    try { repaired = await googleTranslateAll(missing.map(i => sentences[i]), providers, sourceLang); }
     catch (error) {
         if (!partial || !partial.some(Boolean)) throw error;
         repaired = missing.map(() => "");
@@ -1086,7 +1157,8 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
     return {
         ok: true, translations, terms: [],
         ...(!byChoice ? { fallbackIndexes: missing } : {}),
-        engine: byChoice ? "google" : "google_fallback",
+        engine: providers.has("mymemory") ? (byChoice ? "mymemory" : "mymemory_fallback") : (byChoice ? "google" : "google_fallback"),
+        providers: [...providers],
         fallbackReason: aiFailedReason,
         ...(aiFailedDetail ? { fallbackDetail: aiFailedDetail } : {}),
         latency: Date.now() - tStart
@@ -1095,10 +1167,14 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
 
 // Content script đã dịch lại / đưa lên model mạnh: ghi đè bản cuối cùng vào cache
 async function handleTranslateUnitStore(req) {
-    if (!caches || !req.cacheKey || !Array.isArray(req.translations)) return { ok: false };
+    if (!caches || !req.cacheKey || !Array.isArray(req.translations) || !req.translations.length ||
+        req.translations.some(t => typeof t !== "string" || !t.trim())) return { ok: false };
+    const initial = await caches.tr.get(req.cacheKey);
+    if (req.translations.length !== initial?.translations?.length ||
+        (req.expectedCount != null && req.expectedCount !== req.translations.length)) return { ok: false };
     // Bản content gửi về đã khôi phục thuật ngữ -> đánh dấu "restored" để không khôi phục lần nữa
-    await caches.tr.set(req.cacheKey, { translations: req.translations, terms: req.terms || [], engine: "gemini", model: req.model || "", tier: req.tier || "cheap", refined: true, restored: true });
-    return { ok: true };
+    const saved = await caches.tr.set(req.cacheKey, { translations: req.translations, terms: req.terms || [], engine: "gemini", model: req.model || "", tier: req.tier || "cheap", refined: true, restored: true, aligned: true });
+    return { ok: !!saved };
 }
 
 // ============================================================
@@ -1625,8 +1701,11 @@ async function handleAudioCacheDelete(req) {
     // keys checked like the reads (1.9.1): a non-array threw inside the handler, over-long or repeated
     // keys were sent to IndexedDB one by one
     if (!Array.isArray(req.keys)) return { ok: false, errorType: "invalid", error: "Danh sách khóa không hợp lệ", removed: 0 };
-    const keys = [...new Set(req.keys.filter(k => typeof k === "string" && k.length > 0 && k.length <= TTS_KEY_MAX))].slice(0, 5000);
-    return { ok: true, removed: await caches.audio.remove(keys) };
+    // removeNow intersects the candidate set with stored metadata in one scan. A long video
+    // can generate tens of thousands of candidate keys even when very few are stored.
+    const keys = [...new Set(req.keys.filter(k => typeof k === "string" && k.length > 0 && k.length <= TTS_KEY_MAX))];
+    const removed = await caches.audio.remove(keys, { strict: true });
+    return { ok: true, removed };
 }
 
 async function handleAudioCacheGet(req) {
@@ -1753,7 +1832,8 @@ async function handleTestKey(req) {
             const data = await geminiCall(model, apiKey, {
                 contents: [{ parts: [{ text: "Dịch sang tiếng Việt, chỉ trả bản dịch: 'Artificial Intelligence'" }] }],
                 generationConfig: { maxOutputTokens: 40, temperature: 0.1 }
-            }, { timeoutMs: 15000, retries: 1, onBilled: data => trackText({}, model, usageOf(data, 80, 25)) });
+            }, { timeoutMs: 15000, retries: 1, reserve: () => reserveText({}, model, 30, 40, true),
+                onBilled: data => trackText({}, model, usageOf(data, 80, 25)) });
             return { ok: true, model, sample: responseText(data).trim(), latency: Date.now() - t0, skipped: tried.slice(0, -1) };
         } catch (e) {
             if (e.type !== "not_found" && e.type !== "unavailable_for_key") return { ok: false, model, errorType: e.type, error: e.message, skipped: tried.slice(0, -1) };
@@ -1962,7 +2042,8 @@ async function askSpeakers(model, apiKey, user, n, meta, promptChars, system = S
         let data;
         try {
             // srcChars 0: this answer is no translation, it must not move the output estimate
-            data = await geminiCall(model, apiKey, body, { timeoutMs, retries: 1, onBilled, onLate });
+            const reserve = () => reserveText(meta, model, Math.ceil(promptChars / 3.5), 400 + n * 3);
+            data = await geminiCall(model, apiKey, body, { timeoutMs, retries: 1, onBilled, onLate, reserve });
         } catch (e) {
             if (e.type === "invalid" && /thinking/i.test(e.message) && thinking) { noThinkingCfg.add(model); continue; }
             if (e.type === "invalid" && /schema|mime/i.test(e.message) && !speakerSchemaUnsupported) { speakerSchemaUnsupported = true; continue; }
@@ -2051,7 +2132,8 @@ async function handleReadScreenText(req) {
             generationConfig
         };
         try {
-            const data = await geminiCall(model, cfg.geminiApiKey, body, { timeoutMs: 12000, retries: 1, onBilled });
+            const reserve = () => reserveText(meta, model, Math.ceil(promptChars / 3.5) + SCREEN_IMAGE_TOKENS, 120);
+            const data = await geminiCall(model, cfg.geminiApiKey, body, { timeoutMs: 12000, retries: 1, onBilled, reserve });
             return { ok: true, model, ...readScreenAnswer(data) };
         } catch (e) {
             if (e.type === "invalid" && /thinking/i.test(e.message) && thinking) { noThinkingCfg.add(model); tried.delete(model); continue; }
@@ -2260,15 +2342,23 @@ async function handleVideoProgress(req) {
         const got = await progressStorage("get", [key, VIDEO_PROGRESS_INDEX]);
         const index = (Array.isArray(got[VIDEO_PROGRESS_INDEX]) ? got[VIDEO_PROGRESS_INDEX] : [])
             .filter(e => Array.isArray(e) && e[0] !== key && typeof e[0] === "string" && e[0].startsWith(VIDEO_PROGRESS_PREFIX));
+        const old = got[key];
+        const restarted = req.remove ? req.restartedAt : record.restartedAt;
+        if (restarted != null && (!Number.isSafeInteger(restarted) || restarted < 0)) {
+            return { ok: false, error: "Mốc thời gian dịch lại không hợp lệ" };
+        }
+        const sameSource = !req.remove && old?.version === 1 && old.scope === record.scope && old.source === record.source;
+        if ((req.remove || sameSource) && (old?.restartedAt || 0) > (restarted || 0)) return { ok: true, stale: true };
         if (req.remove) {
             await progressStorage("remove", key);
             await progressStorage("set", { [VIDEO_PROGRESS_INDEX]: index });
             return { ok: true };
         }
-        const old = got[key];
         record.luc = Date.now();
-        if (old?.version === 1 && old.scope === record.scope && old.source === record.source &&
+        if (sameSource && (old.restartedAt || 0) === (restarted || 0) &&
             Array.isArray(old.vi) && old.vi.length === record.vi.length) {
+            // Carry forward legacy validation when any previously unchecked line survives.
+            if (!old.aligned && record.vi.some((v, i) => !v && typeof old.vi[i] === "string" && old.vi[i])) record.aligned = false;
             record.vi = record.vi.map((v, i) => v || (typeof old.vi[i] === "string" ? old.vi[i] : ""));
         }
         const bytes = JSON.stringify(record).length * 2;

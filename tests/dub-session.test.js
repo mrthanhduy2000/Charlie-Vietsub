@@ -27,6 +27,43 @@ function env() {
 }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 
+test('live seeks into the tail of a phrase retain an audible entry and continue to the next line', () => {
+    const s = session();
+    s.transition('reset', { time: 2.95 });
+    assert.deepEqual(s.liveNext(3, null), { plan: s.plans[0], phrase: 0 });
+    assert.deepEqual(s.liveNext(4, { planId: 't1', k: 0 }), { plan: s.plans[1], phrase: 0 });
+    s.transition('reset', { time: 3 });
+    assert.equal(s.liveNext(4, null).plan.id, 't4');
+    s.plans[1].phrases = [];
+    assert.equal(s.liveNext(4, null).plan.id, 't8');
+});
+
+test('live playback reports the active phrase and drains the queue after a late seek', () => {
+    const { e, video } = env(), calls = [];
+    e.provider = { caps: { live: true }, voiceModel: PLAN.DEFAULT_VOICE_MODEL,
+        speak(text, opts, cb) { calls.push(cb); cb.onstart(); return { cancel() {} }; } };
+    const [first, second] = e.plans;
+    e.plans = [first, second];
+    video.currentTime = first.end - 0.01;
+    e.hardReset('seek');
+    e.tickLive(video.currentTime, 1);
+    assert.equal(e.live.k, first.phrases.length - 1);
+    assert.equal(e.health(video.currentTime).session.queued, 1);
+    calls.at(-1).onend();
+    for (const phrase of second.phrases) {
+        video.currentTime = second.start + phrase.offset;
+        e.tickLive(video.currentTime, 1);
+        assert.equal(e.health(video.currentTime).lag, 0);
+        calls.at(-1).onend();
+    }
+    const h = e.health(second.end + 15);
+    assert.equal(calls.length, 1 + second.phrases.length);
+    assert.equal(h.session.queued, 0);
+    assert.equal(h.session.nextId, undefined);
+    assert.equal(h.lag, 0);
+    e.stop();
+});
+
 test('session lifecycle gates pause, buffering, ads, EOF and stop', () => {
     const s = session();
     for (const [event, args, phase] of [

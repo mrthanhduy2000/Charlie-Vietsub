@@ -16,53 +16,53 @@ dub-planner.js -> dub-prosody.js -> dub-speech.js -> dub-audio.js -> dub-hardwar
 ```
 
 `background.js` is the MV3 service worker; it pulls in `cst-cache.js`, `cost-policy.js`,
-`vi-segmenter.js`, `dub-planner.js`, `dub-prosody.js`, `dub-speech.js` and `dub-audio.js` on its own
+`vi-segmenter.js`, `dub-planner.js`, `dub-prosody.js`, `dub-speech.js` and `dub-audio.js`, plus `vi-quality.js` and `lang-detect.js` for cache checks and fallback language selection
 (`importScripts`, that order: the pause shaping reads the text through the segmenter, the planner's
 syllable count and, 1.7.8, the English spans).
 `options.html` loads the dubbing files with plain `<script>` tags, same order. If you add a file, add
 it to `manifest.json` in dependency order (and to `importScripts`, `options.html`, the harness pages
 under `tests/harness/` and the vm file lists in `cost`, `hardening` and `ui` tests if it is a dubbing file).
 
-## Source (39 files, ~164,400 lines)
+## Source (39 files, ~165,600 lines)
 
 | File | Lines | Role | Global export |
 |---|---|---|---|
-| `youtube.js` | 2543 | YouTube engine: bridge handshake, track pick, timedtext parse, self-drawn overlay, prefetch pool, controls + quick menu | none (same-world sibling of `content.js`, reads its `state`) |
-| `content.js` | 3294 | Coursera engine, also serving any other video page on demand ("generic", see `SUBTITLE.md`), **plus** the shared toast/messaging layer | `window.CST_UI`, `window.CST_LAST_AI_INFO` |
-| `options.html` | 1572 | Settings page, 5 tabs (2.5.5): Phụ đề, Lồng tiếng, Dịch & AI (with the glossary), Chi phí & dữ liệu (cost with the top videos by period, cache, backup), Phiên bản (folded, 15 at first). Switches, one-line hints, seldom-changed fields under a `details.more` fold. ~900 lines are inline `<style>`; markup is only the rest | n/a |
-| `dub-session.js` | 143 | Shared pure speech-session lifecycle, FIFO cursor, EOF clock, ad resume, async leases and diagnostics | `CST_DUB_SESSION` |
-| `dub-engine.js` | 3081 | TTS providers + scheduler + video-clock sync + audio ducking | `CST_DUB_ENGINE` |
-| `background.js` | 2355 | Service worker: the only place that talks to Gemini, does TTS, owns cache + cost ledger + per-key model access; reads who speaks (`analyzeSpeakers`, 2.5.2); opens Settings at `#welcome` after a first install | n/a (message router) |
+| `youtube.js` | 2656 | YouTube engine: bridge handshake, track pick, timedtext parse, self-drawn overlay, prefetch pool, controls + quick menu | none (same-world sibling of `content.js`, reads its `state`) |
+| `content.js` | 3492 | Coursera engine, also serving any other video page on demand ("generic", see `SUBTITLE.md`), **plus** the shared toast/messaging layer | `window.CST_UI`, `window.CST_LAST_AI_INFO` |
+| `options.html` | 1576 | Settings page, 5 tabs (2.5.5): Phụ đề, Lồng tiếng, Dịch & AI (with the glossary), Chi phí & dữ liệu (cost with the top videos by period, cache, backup), Phiên bản (folded, 15 at first). Switches, one-line hints, seldom-changed fields under a `details.more` fold. ~900 lines are inline `<style>`; markup is only the rest | n/a |
+| `dub-session.js` | 148 | Shared pure speech-session lifecycle, FIFO cursor, EOF clock, ad resume, async leases and diagnostics | `CST_DUB_SESSION` |
+| `dub-engine.js` | 3192 | TTS providers + scheduler + video-clock sync + audio ducking | `CST_DUB_ENGINE` |
+| `background.js` | 2445 | Service worker: the only place that talks to Gemini, does TTS, owns cache + cost ledger + per-key model access; reads who speaks (`analyzeSpeakers`, 2.5.2); opens Settings at `#welcome` after a first install | n/a (message router) |
 | `popup.css` | 868 | Popup styling only | n/a |
-| `options.js` | 1804 | Settings logic. No Save button: debounced autosave every 350ms, flushed on `pagehide` | n/a |
-| `settings-backup.js` | 68 | Pure build/parse of the settings backup file (all of `storage.sync`, key optional) | `CST_BACKUP` (options page only) |
+| `options.js` | 1842 | Settings logic. No Save button: debounced autosave every 350ms, flushed on `pagehide` | n/a |
+| `settings-backup.js` | 80 | Pure build/parse of the settings backup file (all of `storage.sync`, key optional) | `CST_BACKUP` (options page only) |
 | `vi-segmenter.js` | 906 | Vietnamese cue segmentation + line breaking, two-stage dynamic programming over syllable gaps | `CST_VI_SEG` |
-| `dub-planner.js` | 1646 | Pure function: text -> speech script -> prosody and timing. No I/O | `CST_DUB_PLAN` |
+| `dub-planner.js` | 1717 | Pure function: text -> speech script -> prosody and timing. No I/O | `CST_DUB_PLAN` |
 | `glossary.js` | 1380 | Pure data: 19 domain term groups, `GLOSSARY_VI` settled Vietnamese renderings, normalize rules, proper nouns never to translate, `resolveEnabledGroups` | `CST_GLOSSARY_GROUPS` and friends (globalThis + module.exports) |
-| `glossary-extra.js` | 101 | 2.5.9: the line format and `CST_GLOSSARY_EXTRA_ADD`, which merges a block of terms into a `glossary.js` group (or a new one); a term a group has is skipped, a rendering that contradicts another group's is dropped; `CST_GLOSSARY_EXTRA_REPORT` for the tests | `CST_GLOSSARY_EXTRA_ADD`, `CST_GLOSSARY_EXTRA_REPORT` |
-| `glossary-data.js` | 129765 | 2.5.9, 2.6.0: pure data, one `CST_GLOSSARY_EXTRA_ADD` block per domain: ~27,000 terms over 52 groups (2.6.1: 29,486 in all with `glossary.js`) (2.6.0 added people, brands, places, music, spirituality, outdoors, crafts, drinks, photography, engineering, agriculture, animals, philosophy, languages, military, weddings, accounting, plus product models, cars, schools, landmarks, creators and athletes). ~750 KB. Grep only, append with Bash | none (calls the merge) |
-| `dubbing.js` | 769 | Thin page-level dubbing controller: settings, provider pick, badge, hold-video-while-preparing, health line and diagnostics text (`describeHealth`, `diagnostics`), the Gemini reading of who speaks on YouTube (`readSpeakers`) | `window.CST_DUB` |
+| `glossary-extra.js` | 118 | 2.5.9: the line format and `CST_GLOSSARY_EXTRA_ADD`, which merges a block of terms into a `glossary.js` group (or a new one); a term a group has is skipped, a rendering that contradicts another group's is dropped; `CST_GLOSSARY_EXTRA_REPORT` for the tests | `CST_GLOSSARY_EXTRA_ADD`, `CST_GLOSSARY_EXTRA_REPORT` |
+| `glossary-data.js` | 129987 | Domain data. 53 groups including the base glossary. Grep by term or block, append only verified mappings. Parsing is deferred on idle YouTube pages. | none (calls the merge) |
+| `dubbing.js` | 791 | Thin page-level dubbing controller: settings, provider pick, badge, hold-video-while-preparing, health line and diagnostics text (`describeHealth`, `diagnostics`), the Gemini reading of who speaks on YouTube (`readSpeakers`) | `window.CST_DUB` |
 | `context-engine.js` | 699 | Local domain evidence + scoped term provenance + sliding-window translation context | `CST_CONTEXT` |
 | `cst-cache.js` | 353 | Two-tier LRU cache (RAM -> IndexedDB) for translations and audio | `CST_CACHE` |
 | `dub-audio.js` | 630 | Pure WAV/PCM work: decode, rumble cut, hiss removal, normalize, silence, split; pause shaping (`alignStops` places the voice's stops on the text, `shapePauses` applies the prosody model's decisions) | `CST_DUB_AUDIO` |
 | `dub-hardware.js` | 105 | Pure: machine tier guess, `classifyRtf`, `sustainableRate` (the video speed a slow voice keeps up with), `slowAdvice` toast text, `readMachine` (cores, memory, chip) | `CST_HW` |
-| `dub-prosody.js` | 996 | Pure prosody model (1.7.6): boundary value of every gap between words, pause roles and lengths, which of a take's stops to keep (dynamic program), breathing commas, the value of a segment cut; 1.8.0 clause frames (`constituents`), gap tiers, `signature` (VieNeu cache key), `tokenMap`. See `DUBBING.md` "Prosody model" | `CST_DUB_PROSODY` |
-| `dub-speech.js` | 4255 | Pure (1.7.8): English spans inside Vietnamese speech (lexicon, token shapes, evidence; 1.8.0 a three-state confidence score, 5+ letter codes) and the text VieNeu is sent for them (`render`: `<en>` tags, respellings, model numbers, at most 8 tags); `spanGaps` for the prosody model. Holds a generated block (`tools/build-speech-tables.js`). See `DUBBING.md` "English inside Vietnamese speech" | `CST_DUB_SPEECH` |
+| `dub-prosody.js` | 1026 | Pure prosody model (1.7.6): boundary value of every gap between words, pause roles and lengths, which of a take's stops to keep (dynamic program), breathing commas, the value of a segment cut; 1.8.0 clause frames (`constituents`), gap tiers, `signature` (VieNeu cache key), `tokenMap`. See `DUBBING.md` "Prosody model" | `CST_DUB_PROSODY` |
+| `dub-speech.js` | 4257 | Pure (1.7.8): English spans inside Vietnamese speech (lexicon, token shapes, evidence; 1.8.0 a three-state confidence score, 5+ letter codes) and the text VieNeu is sent for them (`render`: `<en>` tags, respellings, model numbers, at most 8 tags); `spanGaps` for the prosody model. Holds a generated block (`tools/build-speech-tables.js`). See `DUBBING.md` "English inside Vietnamese speech" | `CST_DUB_SPEECH` |
 | `cost-policy.js` | 397 | **Single source of truth** for the model catalog, cost modes, budgets, difficulty routing, local-TTS config | `CST_COST` |
-| `popup.js` | 479 | Popup logic; re-injects content scripts if they are missing | n/a |
+| `popup.js` | 526 | Popup logic; re-injects content scripts if they are missing | n/a |
 | `yt-bridge.js` | 323 | MAIN-world page bridge: reads YouTube's internal player response, fetches timedtext with the player's `pot` token | none (postMessage protocol only) |
 | `subtitle-style.js` | 391 | Shared subtitle font/stroke/position styling and its defaults | `CST_STYLE` |
-| `player-ui.js` | 424 | The product mark, the control-bar button and the quick-menu stylesheet, shared by both players | `CST_PLAYER_UI` |
+| `player-ui.js` | 431 | The product mark, the control-bar button and the quick-menu stylesheet, shared by both players | `CST_PLAYER_UI` |
 | `shortcuts.js` | 110 | The viewer's own keyboard shortcuts (none by default): record, validate, show the Mac or Windows way, match a keydown | `CST_SHORTCUTS` |
-| `transcript.js` | 300 | Transcript panel beside the player: jump to a line, search, export .srt | `CST_TRANSCRIPT` |
+| `transcript.js` | 430 | Transcript panel with seeking, follow mode, bilingual copying, term pairs, search and SRT export | `CST_TRANSCRIPT` |
 | `chrome-shim.js` | 185 | Fakes `chrome.*` so `popup.html` / `options.html` open outside the extension. Self-disables inside it | `window.chrome` |
-| `popup.html` | 178 | Popup markup | n/a |
-| `vi-quality.js` | 937 | Conservation anchors, window alignment and refinement acceptance before fluency scoring; uncertain semantics are not certified | `CST_QUALITY` |
-| `site-adapters.js` | 169 | Caption sources for sites with no `<track>`: WebVTT and HLS subtitle parsing, adds TextTracks to the `<video>` | `CST_SITES` |
+| `popup.html` | 179 | Popup markup | n/a |
+| `vi-quality.js` | 948 | Conservation anchors, window alignment and refinement acceptance before fluency scoring; uncertain semantics are not certified | `CST_QUALITY` |
+| `site-adapters.js` | 193 | Caption sources for sites with no `<track>`: WebVTT and HLS subtitle parsing, adds TextTracks to the `<video>` | `CST_SITES` |
 | `site-ted.js` | 47 | TED adapter (HLS subtitles from `__NEXT_DATA__` playerData) | registers on `CST_SITES` |
-| `screen-text.js` | 224 | On-screen subtitles: watches the frame's caption band, sends one crop per new caption to `readScreenText` (2.6.4) | `CST_SCREEN` |
+| `screen-text.js` | 233 | On-screen subtitles: watches the frame's caption band, sends one crop per new caption to `readScreenText` (2.6.4) | `CST_SCREEN` |
 | `lang-detect.js` | 286 | Source language, structural reliability, comparable-track evidence and source notices without AI calls | `CST_LANG` |
-| `version-history.js` | 2408 | Release history data (one entry per version, Vietnamese) for the Settings > Lịch sử phiên bản tab. Single source; `ui.test.js` pins entry 0 to `manifest.version` | `CST_HISTORY` |
+| `version-history.js` | 2429 | Release history data (one entry per version, Vietnamese) for the Settings > Lịch sử phiên bản tab. Single source; `ui.test.js` pins entry 0 to `manifest.version` | `CST_HISTORY` |
 | `version-check.js` | 142 | Warns when the loaded extension version differs from the version on disk | `CST_VERSION_CHECK` |
 | `theme.js` | 42 | Light/Dark theme for the popup and settings page. Applies instantly from `localStorage` to avoid a flash, then syncs from `storage.sync`. Loaded by `popup.html` and `options.html` only, not a content script | `window.CST_THEME` |
 | `build-info.js` | 6 | **Generated** by `tools/bump-version.js`. Never edit | `CST_BUILD` |
@@ -98,16 +98,15 @@ Shared and settings pages:
 - `CST_CACHE` -> `background.js`, `dub-engine.js`
 - `CST_THEME`, `CST_HISTORY`, `CST_BACKUP` -> `options.js`; `CST_VERSION_CHECK` -> `options.js`, `popup.js`
 
-## Tests and tooling (`tests/*.js`: 86 files, ~21,100 lines)
+## Tests and tooling (`tests/*.js`: 89 files, ~22,600 lines)
 
-See `TESTING.md`. Short version: 0 files in `npm test` (listed in `package.json`: a new test file must be added there), all offline; 4 manual scripts;
+See `TESTING.md`. Short version: 72 files in `npm test` (the test glob includes new test files automatically), all offline; 4 manual scripts;
 12 browser harness pages under `tests/harness/` (`live.html` has its own server, `live-server.js`; `headless.js` runs any of them in a headless Chrome); `tests/pin-cases.py` holds the Python scenarios `share.test.js` runs (`vieneu-pin.py` and the updater in-process, the network scripted, sleeps recorded); `tools/bump-version.js` owns the version number; `tools/git-autoupdate.js` keeps the author's git checkout on origin/main (LaunchAgent, `tests/git-autoupdate.test.js`);
 `tools/doc-sizes.js` (1.9.4) rewrites the Lines column and the counts above, the "~Tests" column of
 `TESTING.md`, and reports what it cannot write: a test file with no row in `TESTING.md`, stale sizes
 in `CLAUDE.md` (`--check` changes nothing, exits 1 when off). `/ban-giao` runs it.
 
-`tools/vieneu-autostart.command` (zsh, executable) installs a macOS LaunchAgent
-`com.damduy.vieneu` that starts the VieNeu TTS server at login and restarts it if it dies; the plist
+`tools/vieneu-autostart.command` (zsh, executable) installs a macOS LaunchAgent that starts the VieNeu TTS server at login and restarts it if it dies; the plist
 runs a `/bin/sh -c` line that reads the pinned model offline when its marker exists (below).
 Double-click installs; `--uninstall` removes; `--write-only` rewrites the plist without reloading it
 (the updater's migration). It is a user-machine utility, not part of the extension.
@@ -143,8 +142,7 @@ the autostart and wait until `/health` answers with a `sample_rate`; re-running 
 `--uninstall` (Mac) / `DPD_UNINSTALL=1` (Windows) removes (the model goes with the VieNeu folder).
 `DPD_REF=<commit>` makes the installers and the updater download that commit instead of `main`. Guards: a port 8000 owner that is not VieNeu is named and stops the install; a
 `VieNeu-TTS` folder without `.dichphude-vieneu` is never overwritten; on the Mac the
-`com.damduy.vieneu` service is touched only when its plist runs that folder (the author's machine has
-its own: a test uninstall once took it down). **Every push runs the install test** on clean GitHub
+voice service is touched only when its plist runs that folder. **Every push runs the install test** on clean GitHub
 machines (Windows x64, x64 with a Vietnamese path, Windows ARM, macOS Apple chip, macOS Intel), at
 `DPD_REF` = the pushed commit (the macOS updater LaunchAgent carries it too): the one-line install,
 the pinned model (all its files from the GitHub release, read from the first install's summary, none
@@ -160,7 +158,7 @@ and lays it over the extension folder only while the browser holding it is close
 unpacked extension from disk at start). 2.5.2: any Chromium browser (`BROWSERS`: Chrome, Cốc Cốc,
 Edge, Brave, Opera, Vivaldi, Arc, Yandex, Chromium); the holders are the profiles whose (Secure)
 Preferences carry the folder's path (`holders`, JSON-escaped and NFD forms too), only their
-processes are waited for; no holder at all applies at once, a process list that fails waits; macOS runs it from LaunchAgent `com.damduy.dichphude.update` every
+processes are waited for; no holder at all applies at once, a process list that fails waits; macOS runs it from a dedicated LaunchAgent every
 30 min, Windows from the supervisor. Every run it also keeps the pinned model current: a stat-only
 `quick_ok` (marker names this pin, every file at its pinned size, `refs/main` on the revision); on any
 mismatch `vieneu-pin.py --install`, which repairs the copy or withdraws the marker (a failed pin is
@@ -278,21 +276,11 @@ A changed runtime with an unchanged version is rejected even if its author forgo
 
 ## Local project identity
 
-The working directory is `/Users/damduy/Downloads/Charlie Vietsub`. Chrome Profile 42 loads
-this exact directory under extension ID `alijbbmpkioojdegjipbbhmlgchpfgof`.
-On 2026-11-15, reloading the former symlinked path changed the ID. The original local store
-was copied while Chrome was closed; all 48 settings, including the API key, were restored via
-Settings > Backup > Import so Chrome sync would preserve them. Settings survived another restart.
-The old-path symlink was retired into the private migration backup, preventing the old registration
-from loading after restart. Do not recreate it. `tools/platform-paths.js` targets the new store.
-Private recovery data lives under `~/Library/Application Support/Charlie Vietsub/`;
-never commit it, display its secrets, or treat raw sync-database copying as a completed migration.
-The GitHub repository is `mrthanhduy2000/Charlie-Vietsub`.
+Keep Chrome pointed at the same unpacked checkout. Moving the directory or using a symlink
+can change the extension ID and separate users from their settings. Reload the existing
+installation in place. Do not remove it. Use the supported settings export and import for
+migrations. Keep backups, browser profiles, credentials and video data outside source control.
 
-The user keeps Charlie Vietsub as the only active subtitle/dubbing project. The old GitHub
-repositories `translator` and `dich-phu-de-long-tieng` were deleted on 2026-11-14.
-All maintenance and pushes use this checkout and `origin/main`; do not recreate old projects.
-
-Final audit on 2026-11-15: the retired extension ID is absent from both Profile 42
-Preferences and Secure Preferences after Chrome restart. No stale registration remains;
-do not remove or reinstall the active canonical ID. Its key, voice and subtitle settings remain.
+Use `tools/platform-paths.js` for local store discovery. The active repository is
+`mrthanhduy2000/Charlie-Vietsub`. Use this checkout and `origin/main` for maintenance.
+Do not recreate retired projects or alternative installation paths.

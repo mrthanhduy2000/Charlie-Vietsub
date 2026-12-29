@@ -306,12 +306,12 @@
         }
 
         // Xóa đúng các khóa cho trước (ví dụ audio của MỘT video); trả về số mục đã xóa khỏi kho bền
-        async remove(keys) {
-            try { return await withTimeout(this.mutate(() => this.removeNow(keys)), WRITE_TIMEOUT_MS); }
-            catch (e) { this.stats.errors++; return 0; }
+        async remove(keys, { strict = false } = {}) {
+            try { return await withTimeout(this.mutate(() => this.removeNow(keys, strict)), WRITE_TIMEOUT_MS); }
+            catch (e) { this.stats.errors++; if (strict) throw e; return 0; }
         }
 
-        async removeNow(keys) {
+        async removeNow(keys, strict) {
             const want = new Set(keys || []);
             for (const k of want) this.mem.delete(k);
             let n = 0;
@@ -323,7 +323,7 @@
                 // the scan gave the whole store: totals without another one (BACKLOG 12, 1.9.4)
                 const left = list.filter(m => !want.has(m.k));
                 this.totals = { bytes: left.reduce((a, m) => a + (m.size || 0), 0), count: left.length };
-            } catch (e) { this.stats.errors++; this.totals = null; }
+            } catch (e) { this.totals = null; if (strict) throw e; this.stats.errors++; }
             return n;
         }
 

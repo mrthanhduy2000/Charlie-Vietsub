@@ -29,9 +29,9 @@ const TEXT_COLS = ["refine", "omission", "untranslated", "empty", "leftover", "n
 const PLAN = require(path.join(REPO, "dub-planner.js"));
 const SIM_COLS = ["spoken", "dropped", "late", "wordsLost", "rateP50", "rateMax"];
 
-function review(file) {
-    const v = JSON.parse(fs.readFileSync(file, "utf8"));
-    const mended = SIM.realGroups(file);
+function review(file, snapshot) {
+    const v = snapshot || JSON.parse(fs.readFileSync(file, "utf8"));
+    const mended = SIM.realGroups(file, v);
     const raw = v.g || [];
     const g = raw.map((x, k) => (mended[k] ? [x[0], x[1], mended[k].viText, x[3]] : x));
     const span = g.length ? g[g.length - 1][1] - g[0][0] : 0;
@@ -77,7 +77,7 @@ function review(file) {
 // voice for everyone, as every run before 2.5.2 measured
 async function simulate(file, opts = {}) {
     const ENG = opts.engine || require(path.join(REPO, "dub-engine.js"));
-    const groups = SIM.realGroups(file);
+    const groups = SIM.realGroups(file, opts.snapshot);
     if (!groups.length) return null;
     return SIM.run(ENG, { groups, wall: groups[groups.length - 1].end + 5, sps: opts.sps || 3.8, trAhead: 1e9, trLat: () => 0, bgAbort: "queued", latency: opts.latency, drain: true, keepStarted: !!opts.keepStarted,
         settings: opts.oneVoice ? undefined : { secondVoice: true } });
@@ -115,7 +115,7 @@ async function main() {
     if (!dir || dir.startsWith("--")) { console.error("usage: node tools/batch-review.js <dump folder> [--since=<ms>] [--sim] [--show=a,b] [--n=20]"); process.exit(1); }
     const since = Number(arg("since")) || 0;
     const show = arg("show") ? arg("show").split(",") : [];
-    const out = listVideos(dir, since).map(review).sort((a, b) => (a.row.saved < b.row.saved ? -1 : 1));
+    const out = listVideos(dir, since).map(file => review(file)).sort((a, b) => (a.row.saved < b.row.saved ? -1 : 1));
     if (!out.length) { console.log("no saved video" + (since ? " after " + new Date(since).toISOString() : "")); return; }
     if (process.argv.includes("--sim")) {
         for (const o of out) {

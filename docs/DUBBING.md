@@ -2132,3 +2132,30 @@ the 3.3.0 and 3.3.1 busy-start simulations each played 18,607 takes. Onsets over
 onset lag stayed at 0.908 s and the maximum at 10.04 s. Lost words, repeated words, dropped takes,
 cuts, overlaps and in-flight seeks were zero. The separate 45-video and 24-scenario regression
 reported zero changed metrics and the new baseline was saved.
+
+### Web Speech entry, caption ownership and delay estimates
+
+When entering a live plan at the tail of its final phrase, keep that phrase as the entry.
+An out-of-range index previously left the queue with no utterance and no cursor. The live
+provider now advances the same plan cursor as buffered playback. It retains the submitted
+phrases across a translation refinement, including their caption timing, until the next plan.
+The last caption can bridge 300 ms or stay visible during a pause of the same take. Pausing
+later during silence cannot restore an expired caption. VieNeu readiness polls check the
+active start generation and their own timer after each asynchronous step.
+
+The offline Web Speech probe sampled up to ten non-overlapping plans with a successor per
+archive track. Across 45 tracks, 416 plans qualified. The starts that produced no utterance
+at 0%, 25%, 50% and 75% of each plan were 0, 59, 192 and 354 before the change and zero after.
+These controlled seek measurements do not estimate how often real viewers experience stalls.
+With Chrome records included, 141 of 145 tracks had eligible transitions. For 1,318 plans
+at the same four positions, silent starts fell from 0, 246, 718 and 1,159 to zero in all four
+positions. This uses a simulated system voice. It does not measure a local TTS server's speed.
+
+Testing audio eviction in a memory backend, 142 of 145 tracks produced multiple candidate
+keys. Five lists exceeded 5,000 keys, with the longest at 29,568. A seeded final entry survived
+deletion in five of those five lists before batching and in none afterwards.
+
+For a buffered voice the paragraph decision records the largest estimated start delay among
+upcoming takes in `peakLag`. The quick menu can show a forecast for the current paragraph
+when it reaches a second. This estimate comes from the existing plan and never changes rates,
+pauses or the words read. Measured delay and server trouble take precedence in the menu.
