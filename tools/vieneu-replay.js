@@ -7,13 +7,13 @@ const { list, planTrack } = require("./prepare-vieneu-audit");
 const { readAudit, passed } = require("./vieneu-ledger");
 const { timingStats, aggregateTiming } = require("./pace-metrics");
 
-async function replayTrack(groups, track, data, warm = false) {
+async function replayTrack(groups, track, data, warm = false, manualPrepare = false) {
     if (!track.length || !track.every(p => passed(data.get(p.key)))) throw Error("Incomplete waveform coverage");
     const plan = await planTrack(groups);
     if (JSON.stringify(plan) !== JSON.stringify(track)) throw Error("Current voice requests differ from recorded inputs");
     const recordings = new Map(track.map(p => [p.key, data.get(p.key)]));
     const store = warm ? track.map(p => [p.key, recordings.get(p.key).seconds]) : [];
-    const r = await SIM.run(ENG, { groups, track, recordings, store, settings: { secondVoice: true },
+    const r = await SIM.run(ENG, { groups, track, recordings, store, manualPrepare, settings: { secondVoice: true },
         wall: groups[groups.length-1].end + 5, trAhead: 1e9, trLat: () => 0, bgAbort: "queued",
         latency: "busy", drain: true, keepStarted: true });
     if (r.wordsLost !== 0 || r.wordsTwice !== 0 || r.dropped || r.cuts || r.skippedS || r.overlapTicks) {
@@ -22,7 +22,7 @@ async function replayTrack(groups, track, data, warm = false) {
     const timing = timingStats(r.started);
     if (warm && r.serverRuns) throw Error("Unexpected synthesis during cached replay");
     if (timing.measuredOnset !== track.length) throw Error("Incomplete onset measurements");
-    return { ...timing, scheduledLate: r.late, serverRuns: r.serverRuns };
+    return { ...timing, ...(manualPrepare ? { prepareMs: r.prepareMs } : {}), scheduledLate: r.late, serverRuns: r.serverRuns };
 }
 
 async function main() {

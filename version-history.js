@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.3.7", luc: "30/12/2026", ten: "Ưu tiên giọng đọc ở vị trí đang xem",
+            y: [
+                "Khi bật lồng tiếng hoặc tua video, Charlie ưu tiên câu cần nghe ngay. Nếu bật Chờ chuẩn bị, bạn có thể bấm phát để bỏ qua lúc chờ.",
+                "VieNeu có thể phát câu vừa tạo và chuẩn bị câu tiếp theo trong khi lưu âm thanh. Khi xem lại, thay đổi tốc độ phát không còn làm đổi cách chọn khoảng nghỉ trong kho.",
+                "Giảm bộ nhớ giữ âm thanh cũ, giữ nguyên lời thoại và giới hạn tốc độ đọc bạn đã chọn."
+            ]
+        },
+        {
             v: "3.3.6", luc: "30/12/2026", ten: "Đồng bộ bộ nhớ đệm giữa các thẻ và 3 cải tiến khác",
             y: [
                 "Khi xóa âm thanh hoặc bản dịch, các thẻ đang mở nhận thông báo để bỏ bản cũ trong bộ nhớ. Câu đang phát ở thẻ khác vẫn tiếp tục.",

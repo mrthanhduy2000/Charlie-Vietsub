@@ -37,20 +37,22 @@
     // ---------- Kho audio phía trang: L1 RAM (giữ qua các lần bật/tắt lồng tiếng) ----------
     // L2 bền vững (IndexedDB) nằm ở service worker (cst-cache.js): đọc qua tin nhắn,
     // còn GHI do chính service worker làm ngay khi nhận audio từ Gemini TTS.
-    // Capped by bytes too (1.7.3): at 48 kHz a take is ~0.5 to 1 MB, so 40 entries could hold ~40 MB
-    // in the page, on top of the engine's own copies of what is playing. 16 MB is ~170 s of speech;
-    // anything older comes back from the service worker's store.
+    // Bound the backing allocation as well as the count: a small view can
+    // retain a much larger WAV. Older takes come back from the worker.
     const audioL1 = new Map();
+    const pageReads = new Map();
     const policy = window.CST_CACHE?.policy;
     const AUDIO_L1_MAX = policy?.pageAudioEntries ?? 40;
-    const AUDIO_L1_BYTES = policy?.pageAudioBytes ?? 16 * 1024 * 1024;
+    const AUDIO_L1_BYTES = policy?.pageAudioBytes ?? 8 * 1024 * 1024;
     let audioL1Bytes = 0, audioRevision = 0;
-    const recBytes = rec => (rec && rec.wav && rec.wav.byteLength) || 0;
+    const recBytes = rec => rec?.wav?.buffer?.byteLength ?? rec?.wav?.byteLength ?? 0;
     function forgetPageCache() {
         audioRevision++;
+        pageReads.clear();
         audioL1.clear();
         audioL1Bytes = 0;
     }
+    const validTake = window.CST_CACHE?.usableAudio ?? (rec => !!recBytes(rec));
     function l1Put(key, rec) {
         if (audioL1.has(key)) audioL1Bytes -= recBytes(audioL1.get(key));
         audioL1.delete(key);
@@ -63,38 +65,59 @@
             audioL1.delete(oldest);
         }
     }
+    // Rewinds and restarts can overlap a previous page-to-worker request.
+    // Decode each reply once. A stalled message must not own the key forever.
+    function readAudioBatch(keys, revision) {
+        const retire = () => {
+            for (const key of keys) if (pageReads.get(key) === batch) pageReads.delete(key);
+        };
+        const batch = sendMessage({ action: "audioCacheGet", keys }).then(reply => {
+            const rows = new Map();
+            if (revision !== audioRevision) return rows;
+            for (const key of keys) {
+                if (pageReads.get(key) !== batch || audioL1.has(key)) continue;
+                const hit = reply?.hits?.[key];
+                if (typeof hit?.wav !== "string" || !hit.wav) continue;
+                let wav;
+                try { wav = window.CST_DUB_AUDIO.base64ToBytes(hit.wav); } catch { continue; }
+                const rec = { wav, duration: hit.duration, sampleRate: hit.sampleRate };
+                if (!validTake(rec)) continue;
+                l1Put(key, rec);
+                rows.set(key, rec);
+            }
+            return rows;
+        }).finally(() => { clearTimeout(timer); retire(); });
+        for (const key of keys) pageReads.set(key, batch);
+        const timer = setTimeout(retire, window.CST_DUB_ENGINE?.SYNC?.lookupTimeout ?? 4000);
+    }
     let startSeq = 0;
     const audioCache = {
         get revision() { return audioRevision; },
         async get(keys) {
             const revision = audioRevision;
             const out = {};
-            const miss = [];
+            const miss = [], needed = [];
             // a hit moves to the newest end (1.8.9): a take replayed on every rewind was otherwise
             // the first one evicted, however often it was used
-            for (const k of keys) { if (audioL1.has(k)) { out[k] = audioL1.get(k); l1Put(k, out[k]); } else miss.push(k); }
-            if (miss.length) {
-                const r = await sendMessage({ action: "audioCacheGet", keys: miss });
-                if (revision !== audioRevision) return {};
-                const hits = r && r.hits && typeof r.hits === "object" ? r.hits : {};
-                for (const k of miss) {
-                    // A fresh synthesis can finish while the store lookup is pending.
-                    if (audioL1.has(k)) { out[k] = audioL1.get(k); continue; }
-                    const h = hits[k];
-                    if (!h || typeof h.wav !== "string" || !h.wav) continue;
-                    // one corrupt record is a miss for its line; it used to throw away every hit
-                    let wav;
-                    try { wav = window.CST_DUB_AUDIO.base64ToBytes(h.wav); } catch (e) { continue; }
-                    if (!wav || !wav.length) continue;
-                    const rec = { wav, duration: h.duration, sampleRate: h.sampleRate };
-                    l1Put(k, rec);
-                    out[k] = rec;
-                }
+            for (const k of new Set(keys)) {
+                if (audioL1.has(k)) { out[k] = audioL1.get(k); l1Put(k, out[k]); continue; }
+                needed.push(k);
+                if (!pageReads.has(k)) miss.push(k);
             }
+            if (miss.length) readAudioBatch(miss, revision);
+            if (needed.length) await Promise.all(needed.map(async key => {
+                const rows = await pageReads.get(key);
+                // A fresh synthesis can finish while the store lookup is pending.
+                const rec = audioL1.get(key) || rows?.get(key);
+                if (rec) out[key] = rec;
+            }));
+            if (revision !== audioRevision) return {};
             return out;
         },
         put(key, rec, revision = audioRevision) {
-            if (revision === audioRevision) l1Put(key, rec);
+            if (revision !== audioRevision || !validTake(rec)) return;
+            pageReads.delete(key);
+            l1Put(key, rec);
         }
     };
 
@@ -152,11 +175,14 @@
     // hệ thống làm dự phòng (miễn phí, offline). Thêm provider mới chỉ cần
     // tạo theo cùng giao diện trong dub-engine.js.
     // Video đang xem (chi phí ước tính theo video, chỉ lưu trên máy)
-    function videoMeta(video) {
+    function pageVideoKey() {
         // same key as content.js currentVideoMeta: other sites get the host in front
         let key = /(^|\.)(youtube\.com|coursera\.org)$/.test(location.hostname) ? location.pathname : location.hostname + location.pathname;
         try { const v = new URL(location.href).searchParams.get("v"); if (v) key = "yt:" + v; } catch (e) { /* bỏ qua */ }
-        return { videoKey: key, videoSec: video && isFinite(video.duration) ? Math.round(video.duration) : 0, videoTitle: String(typeof pageVideoTitle === "function" ? pageVideoTitle() : document.title || "").slice(0, 80) };
+        return key;
+    }
+    function videoMeta(video) {
+        return { videoKey: pageVideoKey(), videoSec: video && isFinite(video.duration) ? Math.round(video.duration) : 0, videoTitle: String(typeof pageVideoTitle === "function" ? pageVideoTitle() : document.title || "").slice(0, 80) };
     }
 
     async function buildProviders(s, video) {
@@ -172,19 +198,23 @@
             return r;
         };
         const env = { speechSynthesis: window.speechSynthesis, SpeechSynthesisUtterance: window.SpeechSynthesisUtterance, sendMessage: send };
-        const system = E.createWebSpeechProvider(env);
-        // Giọng Việt trên máy (VieNeu): miễn phí nên dùng được ở mọi chế độ có lồng tiếng,
-        // chỉ khi máy chủ cục bộ đang chạy. Kiểm tra SONG SONG với giọng hệ thống (danh sách
-        // giọng hệ thống có thể mất tới 1,5 giây mới có) -> bật lồng tiếng nhanh hơn.
         // Paid voice off (cost-policy PAID_TTS): VieNeu is the only voice, whatever an old setting says
         const COSTP = window.CST_COST || {};
         const localOnly = !COSTP.PAID_TTS;
+        const systemOk = s.dubSystemFallback !== false;
+        const system = !localOnly || systemOk ? E.createWebSpeechProvider(env) : null;
         const wantLocal = localOnly || s.dubProvider === "auto" || s.dubProvider === "vieneu";
         const local = wantLocal && E.createVieneuProvider ? E.createVieneuProvider(env, { localVoice: s.dubLocalVoice, localVoice2: s.dubLocalVoice2 }) : null;
-        const [hasSystem, hasLocal] = await Promise.all([system.init(s.dubVoiceName), local ? local.init() : false]);
-        // A cold server pages its model in during the 1-2 s before the first translated line (BACKLOG
-        // 20); the service worker does nothing when the server is warm or already busy. Not awaited.
-        if (hasLocal) sendMessage({ action: "localWarm", voice: s.dubLocalVoice }).catch(() => {});
+        // An empty browser voice catalog can take 1.5 s to populate. Discover a
+        // permitted backup in parallel, but never delay a ready local voice for it.
+        let hasSystem = false;
+        const systemReady = (async () => {
+            try { hasSystem = !!(system && await system.init(s.dubVoiceName)); }
+            catch { hasSystem = false; }
+            return hasSystem ? system : null;
+        })();
+        const hasLocal = local ? await local.init() : false;
+        if (!localOnly || !hasLocal) await systemReady;
         // Chế độ "Tiết kiệm": không dùng Gemini TTS (chỉ giọng miễn phí)
         const canGemini = !localOnly && !!(s.useAi && s.geminiApiKey) && mode.tts === "gemini";
         // Model TTS mà API key này gọi được thật (key mới không dùng được 2.5 TTS): khóa kho
@@ -202,7 +232,6 @@
         const loc = hasLocal ? local : null;
         // The browser voice is a free fallback for a machine that cannot run VieNeu; it hands back to VieNeu
         // by itself once the server answers (doiVieNeuSanSang). dubSystemFallback off keeps VieNeu-only.
-        const systemOk = s.dubSystemFallback !== false;
         if (localOnly) primary = loc || (systemOk ? sys : null);
         else if (s.dubProvider === "system") primary = sys || loc || gemini;
         else if (s.dubProvider === "gemini") primary = gemini || loc || sys;
@@ -211,7 +240,8 @@
         // chuyển sang Gemini (tránh tốn tiền ngoài ý muốn)
         const fallback = (localOnly ? systemOk && primary === loc : (primary === gemini || primary === loc)) && sys ? sys : null;
         const localMissing = (localOnly || s.dubProvider === "vieneu") && !hasLocal;
-        return { primary, fallback, hasSystem, canGemini, hasLocal, localMissing };
+        const pendingFallback = localOnly && hasLocal && systemOk && !hasSystem ? systemReady : null;
+        return { primary, fallback, hasSystem, canGemini, hasLocal, localMissing, pendingFallback };
     }
 
     // Bật lồng tiếng có nhiều bước CHỜ (đọc cài đặt, hỏi máy chủ VieNeu, hỏi model). Trong lúc chờ,
@@ -254,7 +284,7 @@
                 { actionLabel: "Mở Cài đặt", onAction: () => sendMessage({ action: "openOptions" }) });
             return false;
         }
-        const { primary, fallback, hasSystem, canGemini, localMissing } = await buildProviders(s, opts.video);
+        const { primary, fallback, hasSystem, canGemini, localMissing, pendingFallback } = await buildProviders(s, opts.video);
         if (outdated()) return false;
         // 1.8.1, paid voice off: VieNeu is the only voice. Its server is down: say so once, then wait
         // for it and start by itself (no Gemini, no system voice in between)
@@ -297,6 +327,7 @@
         const engine = new E.DubEngine({
             video: opts.video,
             getGroups: opts.getGroups,
+            setPrepareWait: enabled => { s.dubPrepareWait = enabled; },
             providers: { primary, fallback },
             now: () => performance.now(),
             setInterval: (f, ms) => setInterval(f, ms),
@@ -315,7 +346,7 @@
                 const v = opts.video;
                 setTimeout(() => {
                     const e = dub.engine;
-                    if (e !== engine || v.paused || e.isReadyAt(v.currentTime)) return;
+                    if (e !== engine || !s.dubPrepareWait || v.paused || e.isReadyAt(v.currentTime)) return;
                     prepareHold(v, () => { const en = dub.engine; return !en || en.isReadyAt(v.currentTime); }, { container: dub.container, reason: "seek" });
                 }, 0);
             },
@@ -331,6 +362,17 @@
         startDebug(engine);
         dub.container = opts.container || null;
         engine.start();
+        // Cold priming and real speech share a serial server queue. Only fill
+        // idle time while waiting for translations, never displace the first take.
+        if (primary.id === "vieneu" && !engine.plans?.some(p => engine.queuedPlan(p))) {
+            sendMessage({ action: "localWarm", voice: s.dubLocalVoice }).catch(() => {});
+        }
+        if (pendingFallback) pendingFallback.then(backup => {
+            if (!backup || outdated() || dub.engine !== engine || engine.provider !== primary) return;
+            engine.fallback = engine.d.providers.fallback = backup;
+            if (engine.fallbackReason === "errors" && engine.consecutiveErrors >= 3) engine.switchToFallback("errors");
+        });
+        if (!opts.quiet && s.dubPrepareWait && primary.id === "vieneu") prepareManualEntry(engine, opts.video);
         readSpeakers(engine, s, opts);
         showDubBadge(dub.container);
         console.log(`[Lồng tiếng] Bắt đầu: ${primary.label} (${primary.voiceLabel || ""})${fallback ? ", dự phòng: giọng hệ thống" : ""}`);
@@ -434,13 +476,17 @@
     }
 
     function stop() {
+        if (hold.manual) hold.release();
         speakerReceiver = null;
+        clearInterval(debugTimer);
+        debugTimer = null;
         if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
         clearInterval(slowTimer);
         startSeq++;                               // lượt bật đang chờ (nếu có) tự hủy, không tạo bộ đọc nữa
         dub.starting = false;
         if (dub.engine) { try { dub.engine.stop(); } catch (e) { /* bỏ qua */ } }
         dub.engine = null;
+        dub.container = null;
         dub.enabled = false;
         hideDubBadge();
     }
@@ -453,12 +499,17 @@
             if (area === "local" && changes[policy?.audioResetKey ?? "cstAudioReset"]) forgetPageCache();
             if (area !== "sync" || !dub.engine) return;
             const e = dub.engine;
+            if (changes.dubPrepareWait) {
+                const enabled = changes.dubPrepareWait.newValue !== false;
+                e.d.setPrepareWait?.(enabled);
+                if (!enabled && hold.manual) hold.release();
+            }
             if (changes.dubDuck) e.settings.duck = level(changes.dubDuck.newValue, 0.2);
             if (changes.dubVolume) e.settings.volume = level(changes.dubVolume.newValue, 1);
             if (changes.dubMaxRate) e.settings.maxRate = Number(changes.dubMaxRate.newValue) || null;   // next sentence on
             // Đổi giọng / nhà cung cấp: khởi động lại engine với cùng nguồn
             if (changes.dubSpeakers || changes.dubSpeakerAi || changes.dubProvider || changes.dubSystemFallback || changes.dubGeminiVoice || changes.dubGeminiVoice2 || changes.dubVoiceName || changes.dubTtsModel || changes.costMode || changes.dubLocalVoice || changes.dubLocalVoice2) {
-                const src = { video: e.d.video, getGroups: e.d.getGroups, container: dub.container };
+                const src = { video: e.d.video, getGroups: e.d.getGroups, container: dub.container, quiet: true };
                 start(src);
             }
         });
@@ -513,7 +564,7 @@
             if (checking || document.hidden) return;
             checking = true;
             try {
-                const r = await sendMessage({ action: "localTtsStatus" });
+                const r = await sendMessage({ action: "localTtsStatus", playback: true });
                 if (!current() || !r?.running) return;
                 const s = await readSettings();
                 if (!current()) return;
@@ -521,7 +572,7 @@
                 watchTimer = null;
                 if (window.CST_COST && window.CST_COST.PAID_TTS && s.dubProvider !== "vieneu" && s.dubProvider !== "auto") return;
                 if (window.CST_UI && window.CST_UI.toast) window.CST_UI.toast("Giọng VieNeu đã sẵn sàng, đang chuyển sang giọng này.");
-                start(opts);
+                start({ ...opts, quiet: true });
             } finally {
                 checking = false;
             }
@@ -726,6 +777,19 @@
         return { el, paint };
     }
 
+    // Manual activation can land midway through a line. Pause only a playing
+    // source and never rewind it or transfer the resume to a new video or ad.
+    function prepareManualEntry(engine, video) {
+        if (!video || hold.active || video.paused !== false || video.seeking ||
+            typeof video.pause !== "function" || typeof video.play !== "function" || !document.body) return;
+        const source = video.currentSrc, key = pageVideoKey();
+        const current = () => video.isConnected !== false && !video.ended && !video.error &&
+            source === video.currentSrc && key === pageVideoKey() && !engine.d.adShowing();
+        if (!current()) return;
+        prepareHold(video, () => dub.engine !== engine || engine.provider.id !== "vieneu" ||
+            engine.isReadyAt(video.currentTime), { manual: true, current });
+    }
+
     function prepareHold(video, ready, opts = {}) {
         if (!video || hold.active) return false;
         if (document.querySelector(".ad-showing")) return false;       // đang quảng cáo: chuẩn bị trong lúc đó
@@ -733,12 +797,18 @@
         const maxMs = opts.maxMs || 5000;
         const t0 = performance.now();
         const shouldResume = opts.initial || !video.paused;
+        let finished = false;
         hold.active = true;
+        hold.manual = !!opts.manual;
         hold.byUs = true;
         const pauseNow = () => { try { hold.byUs = true; video.pause(); } catch (e) { /* bỏ qua */ } };
         if (!video.paused) pauseNow();
         const onPlay = () => {
-            if (!hold.active) return;
+            if (finished) return;
+            if (opts.manual) {
+                if (!video.paused) end(false);
+                return;
+            }
             // Trình phát tự phát trong ~1,5 giây đầu (tự động phát video mới): giữ tạm dừng
             if (performance.now() - t0 < 1500) pauseNow();
             else end(false);                                            // người xem tự bấm phát
@@ -766,6 +836,8 @@
         const canListen = typeof document.addEventListener === "function";
         if (canListen) document.addEventListener("fullscreenchange", mountCard);
         const iv = setInterval(() => {
+            if (finished) return;
+            if (opts.current && !opts.current()) return end(false);
             place();
             const counts = readyCounts(video.currentTime);
             if (counts) card.paint(counts);
@@ -777,8 +849,12 @@
             if (ready() || performance.now() - t0 >= limit) end(true);
         }, 100);
         function end(resume) {
-            if (!hold.active) return;
+            if (finished) return;
+            finished = true;
+            if (opts.current && !opts.current()) resume = false;
             hold.active = false;
+            hold.manual = false;
+            hold.cancel = hold.release = null;
             clearInterval(iv);
             video.removeEventListener("play", onPlay);
             card.el.remove();

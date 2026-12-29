@@ -18,6 +18,8 @@
 
     // ---------------- WAV / PCM ----------------
     function base64ToBytes(b64) {
+        // Avoid allocating a full intermediate binary string on modern Chromium.
+        if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(b64);
         if (typeof atob === "function") {
             const bin = atob(b64);
             const out = new Uint8Array(bin.length);

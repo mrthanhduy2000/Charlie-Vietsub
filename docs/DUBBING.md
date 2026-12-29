@@ -984,7 +984,8 @@ Knobs you will actually reach for:
   90 media seconds, times the video rate (1.9.9; 20 to 40 before, see "A slow server" under Delivery). At a seek only
   jobs for the first `seekKeepAhead` 20 s after the landing point are kept. `dubbing.js`
   `smartPrefetch` shrinks it 30% for videos over 30 minutes.
-- **Retention**: `keepBehind` 90s / `keepAhead` 240s in `releaseOld`, so a short rewind is free.
+- **Retention**: complete local speech keeps 35 seconds behind and the active prefetch
+  horizon plus spill ahead. Other providers retain the 90/240-second window. See CACHE.md.
 - **Levels (1.5.6)**: `dubVolume` and `dubDuck` are 0..1 and read through `CST_DUB.level(x, fallback)`.
   Never `Number(x) || fallback`: 0 is a real choice (mute the original), and that idiom turned the
   Settings slider's 0% into 20%. Both are also set from the quick menu (`buildVolumeControls` in
@@ -1667,11 +1668,9 @@ Keys are SHA-256 over the content-determining fields only, **never the video id*
 audio is reused across videos. The audio key includes the style version, model, voice, text,
 intent, emphasis and a pace bucket.
 
-Budgets: `tr` 30MB, `audio` 3 GB (2.4.0, `background.js` `AUDIO_CACHE_MAX_BYTES`; 200MB held 3 videos at ~61 MB each); memory tier 400 entries for `tr`, 24 for `audio`. Eviction is
-LRU plus version-mismatch victims, down to 85% of the cap. A single item larger than half the cap
-is not stored. Reads time out at 1500ms and writes at 3000ms, degrading to a cache miss rather than
-blocking playback. `dubbing.js` keeps a small page-side mirror; per-video purge goes through
-`audioKeysForVideo`.
+See [CACHE.md](CACHE.md) for exact byte limits, reset scopes, the local write
+queue and memory-only fallback. The player and the worker use the same validity
+check. Per-video purge goes through `audioKeysForVideo`.
 
 Cache accounting (2026-10-28): writes count the old store before applying a single replacement delta.
 Writes, removal, clear, eviction and statistics scans share a per-store mutation queue. A caller
@@ -2159,3 +2158,20 @@ For a buffered voice the paragraph decision records the largest estimated start 
 upcoming takes in `peakLag`. The quick menu can show a forecast for the current paragraph
 when it reaches a second. This estimate comes from the existing plan and never changes rates,
 pauses or the words read. Measured delay and server trouble take precedence in the menu.
+
+### 3.3.7 local delivery
+
+- Check the local health endpoint without waiting for model metadata or optional
+  browser voice discovery. Warm the model only when no real plan is queued.
+- Manual entry on a playing source honors the preparation setting and waits up to
+  five seconds. Play cancels that wait immediately. Only the original source may
+  resume. The initial autoplay allowance remains up to 20 seconds for cold speech.
+- Probe the urgent entry alone. A 350 ms timeout hands it to the worker, which
+  checks the same key before generation. The usual batch is at most four local
+  WAVs. Cache reads can overlap one serial synthesis. Every completion runs
+  through the normal playback gates. A seek retires its previous lookup.
+- Count up to 60 ms of prepared decoder startup against a due rest. Preserve the
+  cue boundary, language content, user rate cap and spoken order.
+- `debugSnapshot().delivery.heldBytes` counts WAV payloads attached to current
+  object URLs. Browser process memory also includes other tabs, V8, decoders,
+  message buffers and caches.

@@ -27,7 +27,10 @@
         translationEntries: 400,
         audioBytes: 3 * 1024 * 1024 * 1024,
         audioEntries: 24,
-        pageAudioBytes: 16 * 1024 * 1024,
+        workerAudioBytes: 8 * 1024 * 1024,
+        audioWriteBytes: 4 * 1024 * 1024,
+        pageAudioBytes: 8 * 1024 * 1024,
+        renderAudioBytes: 12 * 1024 * 1024,
         pageAudioEntries: 40,
         audioResetKey: "cstAudioReset",
         translationResetKey: "cstTranslationReset",
@@ -71,6 +74,16 @@
         let n = 0;
         for (const k of Object.keys(value)) n += k.length * 2 + sizeOf(value[k]);
         return n + 16;
+    }
+
+    function usableAudio(rec) {
+        return !!rec && ArrayBuffer.isView(rec.wav) && rec.wav.BYTES_PER_ELEMENT === 1 && rec.wav.length > 0 &&
+            Number.isFinite(rec.duration) && rec.duration > 0 && Number.isFinite(rec.sampleRate) && rec.sampleRate > 0;
+    }
+
+    // A small subarray can keep a much larger allocation live.
+    function audioBytes(value) {
+        return value?.wav?.buffer?.byteLength ?? sizeOf(value);
     }
 
     // ---------------- Backend IndexedDB ----------------
@@ -189,6 +202,8 @@
             this.deleting = new Map();
             this.clearing = 0;
             this.mutationChain = Promise.resolve();
+            this.queuedAudioBytes = 0;
+            this.queuedAudioCount = 0;
         }
 
         l1Get(key) {
@@ -202,6 +217,18 @@
         l1Set(key, value) {
             if (this.clearing || this.deleting.has(key)) return;
             this.mem.delete(key);
+            if (this.store === "audio") {
+                let bytes = audioBytes(value);
+                if (bytes > policy.workerAudioBytes) return;
+                // A short LRU (at most 24 rows). Recounting keeps all the
+                // invalidation, replacement and clear paths free of counters.
+                for (const rec of this.mem.values()) bytes += audioBytes(rec);
+                while (bytes > policy.workerAudioBytes && this.mem.size) {
+                    const first = this.mem.keys().next().value;
+                    bytes -= audioBytes(this.mem.get(first));
+                    this.mem.delete(first);
+                }
+            }
             this.mem.set(key, value);
             while (this.mem.size > this.memEntries) this.mem.delete(this.mem.keys().next().value);
         }
@@ -308,9 +335,40 @@
             }
         }
 
-        async write(key, value, size, extraMeta, row) {
-            this.invalidate(key);
-            this.l1Set(key, value);
+        // Only for reproducible, free speech. Publish the take before returning it
+        // to the page, then use the same ordered mutation queue as set/delete.
+        // If IndexedDB stalls, limit retained references and keep playing from L1.
+        queueAudio(key, value) {
+            if (this.store !== "audio" || !usableAudio(value)) return false;
+            const size = sizeOf(value), bytes = audioBytes(value);
+            if (size > this.maxBytes * 0.5) return false;
+            const fenced = this.clearing || this.deleting.has(key);
+            if (!fenced) {
+                this.invalidate(key);
+                this.l1Set(key, value);
+            }
+            if (this.queuedAudioCount >= policy.audioEntries ||
+                this.queuedAudioBytes + bytes > policy.audioWriteBytes) return false;
+            this.queuedAudioBytes += bytes;
+            this.queuedAudioCount++;
+            this.mutate(async () => {
+                try {
+                    // A take made after a delete was requested must wait for that
+                    // delete to finish. Otherwise never republish an older take.
+                    await this.write(key, value, size, {}, undefined, fenced);
+                } finally {
+                    this.queuedAudioBytes -= bytes;
+                    this.queuedAudioCount--;
+                }
+            }).catch(() => { this.stats.errors++; });
+            return true;
+        }
+
+        async write(key, value, size, extraMeta, row, publish = true) {
+            if (publish) {
+                this.invalidate(key);
+                this.l1Set(key, value);
+            }
             const t = this.now();
             // Count the old store before writing, then apply exactly one delta. A failed
             // previous-record read cannot safely be treated as a new entry.
@@ -429,15 +487,18 @@
     }
 
     function createCaches(opts = {}) {
-        const backend = opts.backend || (typeof indexedDB !== "undefined" ? idbBackend(["tr", "audio"]) : memoryBackend());
+        // A memory-only fallback must never inherit the multi-gigabyte disk quota.
+        const volatile = !opts.backend && typeof indexedDB === "undefined";
+        const backend = opts.backend || (volatile ? memoryBackend() : idbBackend(["tr", "audio"]));
+        const audioLimit = volatile ? policy.workerAudioBytes : policy.audioBytes;
         return {
             backend,
             tr: new TieredCache(backend, "tr", { version: opts.trVersion || 1, maxBytes: opts.trMaxBytes || policy.translationBytes, memEntries: policy.translationEntries, now: opts.now }),
-            audio: new TieredCache(backend, "audio", { version: opts.audioVersion || 1, maxBytes: opts.audioMaxBytes || policy.audioBytes, memEntries: policy.audioEntries, now: opts.now })
+            audio: new TieredCache(backend, "audio", { version: opts.audioVersion || 1, maxBytes: opts.audioMaxBytes || audioLimit, memEntries: policy.audioEntries, now: opts.now })
         };
     }
 
-    const api = { policy, hashKey, normalizeText, sizeOf, TieredCache, memoryBackend, idbBackend, createCaches };
+    const api = { policy, hashKey, normalizeText, sizeOf, usableAudio, TieredCache, memoryBackend, idbBackend, createCaches };
     if (typeof module === "object" && module.exports) module.exports = api;
     if (root) root.CST_CACHE = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

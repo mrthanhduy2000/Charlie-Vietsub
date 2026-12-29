@@ -46,6 +46,16 @@ separately. Use only positive lag for the sum and percentiles. Count absolute ra
 changes over 0.10 and 0.15 between takes with under 800 ms of projected silence.
 The separate regression field `late` measures scheduling, before simulated decoder delay.
 
+### Quick local delivery check
+
+Run `node tests/vieneu-queue.live.js` against an idle local VieNeu server. This
+uses the fixture lecture, real local PCM, WAV screening and byte verification
+in a second worker on the same isolated memory backend. Compare the standard
+500 ms head start with manual preparation (up to five seconds), then replay
+from cache. The clock and decoder are simulated. This leaves Chrome and the full audit
+ledger alone. The older `tests/vieneu.live.js` also tests the legacy skip policy
+and uses fixed-duration fake elements. It does not enable complete speech.
+
 ### Local waveform checks
 
 On a development Mac with the offline VieNeu installation and its Python environment,
@@ -93,7 +103,10 @@ through the speakers. The regression counter for late starts uses the simulated 
 | `dub-handoff.test.js` | 5 | Handoff wakeups, rate changes and cancellation. |
 | `legacy-article.test.js` | 2 | Duplicate articles versus legitimate repetition. |
 | `playback-controls.test.js` | 7 | Keyboard access, voice state and storage scope. |
-| `vieneu-replay.test.js` | 4 | Isolated cache cleanup, ledger validation and measured timing. |
+| `dub-page-throughput.test.js` | 7 | Startup, fallback, manual holds, overlapping reads and stale replies. |
+| `dub-queue-throughput.test.js` | 9 | First-ready dispatch, FIFO, memory pressure, timeouts, cache variants and seek races. |
+| `dub-worker-throughput.test.js` | 7 | Ordered writes, bounded memory, reset races, health and binary transport. |
+| `vieneu-replay.test.js` | 5 | Isolated cache cleanup, ledger validation and measured timing. |
 | `audio-refresh.test.js` | 1 | Isolate single-key deletion from current and future voice generation. |
 | `dub-lookahead.test.js` | 8 | Use measured adjacent speech while respecting pauses, voices and rate caps. |
 | `share-output.test.js` | 4 | Reject unsafe packaging destinations and preserve user changes. |

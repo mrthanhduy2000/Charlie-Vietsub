@@ -281,7 +281,15 @@ function run(engineMod, sc) {
     const endWall = (sc.wall || 180) * 1000;
     return (async () => {
         eng.start();
-        for (let i = 0; i < 10; i++) { clock.advance(50); await new Promise(r => setImmediate(r)); }
+        // Keep the historical 500 ms pre-roll as the default. Explicit manual
+        // preparation instead polls readiness on the same cadence as the page.
+        const prepare = sc.manualPrepare === true;
+        const maxWait = prepare ? 5000 : 500;
+        while (clock.now() < maxWait) {
+            clock.advance(50);
+            await new Promise(r => setImmediate(r));
+            if (prepare && clock.now() % 100 === 0 && eng.isReadyAt(video.currentTime)) break;
+        }
         const t0 = clock.now();
         video.play();
         seeks.push({ wall: t0, first: true });
@@ -349,6 +357,7 @@ function run(engineMod, sc) {
             for (const [k, n] of got) wordsTwice += Math.max(0, n - (want.get(k) || 0));
         }
         return {
+            ...(prepare ? { prepareMs: t0 } : {}),
             ...(sc.keepStarted ? { started: st } : {}),           // every line's start, for a caller's own breakdown
             ...(sc.drain ? { tailSeconds: Math.max(0, (clock.now() - t0 - endWall) / 1000) } : {}),
             spoken: st.length, dropped: eng.stats.dropped, late, wordsLost, wordsTwice,

@@ -1277,6 +1277,8 @@ function ttsRequestProblem(req) {
 }
 
 function bytesToBase64(bytes) {
+    // Avoid the intermediate binary string and argument arrays on large WAVs.
+    if (typeof bytes.toBase64 === "function") return bytes.toBase64();
     let s = "";
     for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(s);
@@ -1291,13 +1293,9 @@ function base64ToBytesBg(b64) {
 // Đọc từ kho: đủ MỌI đoạn thì trả luôn (không gọi TTS), thiếu thì null
 // Reads run together (1.8.8): each waits up to 1.5 s on a slow IndexedDB, one after another they
 // added up. Order of the reply follows parts.
-function usableAudio(rec) {
-    return !!rec && ArrayBuffer.isView(rec.wav) && rec.wav.BYTES_PER_ELEMENT === 1 && rec.wav.length > 0 &&
-        Number.isFinite(rec.duration) && rec.duration > 0 && Number.isFinite(rec.sampleRate) && rec.sampleRate > 0;
-}
 async function cachedParts(parts) {
     const recs = await Promise.all(parts.map(p => caches.audio.get(p.key).catch(() => null)));
-    if (!recs.every(usableAudio)) return null;
+    if (!recs.every(CST_CACHE.usableAudio)) return null;
     return parts.map((p, i) => ({ key: p.key, wav: recs[i].wav, duration: recs[i].duration, sampleRate: recs[i].sampleRate }));
 }
 
@@ -1317,7 +1315,9 @@ function splitTtsAudio(b64OrBytes, mime, sr, parts, opts = {}) {
     const split = AUDIO.splitBySilence(samples, sr, parts.map(p => p.weight || 1));
     if (parts.length > 1 && split.confidence < 0.5) return null;
     return parts.map((p, k) => {
-        let piece = AUDIO.slice(samples, sr, split.parts[k].start, split.parts[k].end);
+        // The common single-line request owns the entire decoded Float32Array.
+        // No sibling segment can observe its processing, so avoid copying it.
+        let piece = parts.length === 1 ? samples : AUDIO.slice(samples, sr, split.parts[k].start, split.parts[k].end);
         if (opts.text && parts.length === 1 && AUDIO.shapePauses) piece = AUDIO.shapePauses(piece, sr, opts.text, { maxPause: opts.maxPause, breath: opts.breath, slack: opts.slack }).samples;
         else if (opts.maxPause) piece = AUDIO.compressPauses(piece, sr, { maxPause: opts.maxPause });
         const clean = AUDIO.prepareSpeech(piece, sr);
@@ -1330,7 +1330,8 @@ function partsReply(parts, extra) {
 }
 
 // req: { text, voice, model, jobId, parts:[{ key, weight }] }
-//   parts có mặt (lồng tiếng): kiểm tra kho trước, lưu kho TRƯỚC khi trả lời
+//   Dubbing: check the store first. Preserve paid takes before replying.
+//   Free local takes use the same store without waiting for the disk.
 //   không có parts (nghe thử trong Cài đặt): trả audio thô, không lưu
 // Retain revisions only while a key has requests in progress. After a per-video deletion
 // a fresh render must neither join nor reuse an older flight, even during its hash lookup.
@@ -1538,7 +1539,7 @@ function localMarkWarm() {
     localLastOk = Date.now();
     if (sessionArea) { try { sessionArea.set({ [LOCAL_LAST_OK_KEY]: localLastOk }); } catch (e) { /* in-memory is enough */ } }
 }
-async function handleLocalTtsStatus() {
+async function handleLocalTtsStatus(req = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1500);
     try {
@@ -1546,7 +1547,8 @@ async function handleLocalTtsStatus() {
         const data = await res.json().catch(() => ({}));
         const running = res.ok && data.status === "ok";
         let model = "";
-        if (running) {
+        // The player only needs readiness; model metadata is for diagnostics.
+        if (running && req.playback !== true) {
             try { const m = await (await fetch(LOCAL.url + "/v1/models", { signal: controller.signal })).json(); model = ((m.data || [])[0] || {}).id || ""; } catch (e) { model = ""; }
         }
         return { ok: true, running, backend: data.backend || "", model, busy: (data.active || 0) + (data.waiting || 0), rtf: Math.round(tocDoTaoGiong() * 100) / 100, samples: localSpeed.gan.length };
@@ -1785,9 +1787,11 @@ async function synthesizeLocalOnce(req, text, parts, signal, queuedAt = Date.now
         const slack = !req.maxPause && Number(req.slack) > 0 ? Math.min(2, Number(req.slack)) : 0;
         const pieces = splitTtsAudio(bytes, mime, sr, parts, { maxPause, text, breath, slack, clean: true, hpHz: localHighPass(req.voice) });
         if (!pieces) return { ok: false, errorType: "split", error: "Không cắt được audio theo từng đoạn" };
-        // stored together; a write never throws and is capped (cst-cache WRITE_TIMEOUT_MS)
-        if (req.audioEpoch === audioEpoch) {
-            await Promise.all(pieces.filter(p => currentAudioPart(req, p.key)).map(p => caches.audio.set(p.key, { wav: p.wav, duration: p.duration, sampleRate: p.sampleRate })));
+        // A slow disk or the initial store scan must not occupy VieNeu's only slot.
+        for (const p of pieces) {
+            if (currentAudioPart(req, p.key)) {
+                caches.audio.queueAudio(p.key, { wav: p.wav, duration: p.duration, sampleRate: p.sampleRate });
+            }
         }
         timing.processingMs = Date.now() - generatedAt;
         return partsReply(pieces, { model: LOCAL.model, timing });
@@ -1839,7 +1843,7 @@ async function readAudioBatch(req) {
     const recs = await Promise.all(keys.map(k => caches.audio.get(k).catch(() => null)));
     keys.forEach((k, i) => {
         const rec = recs[i];
-        if (currentAudioPart(req, k) && usableAudio(rec)) hits[k] = { wav: bytesToBase64(rec.wav), duration: rec.duration, sampleRate: rec.sampleRate };
+        if (currentAudioPart(req, k) && CST_CACHE.usableAudio(rec)) hits[k] = { wav: bytesToBase64(rec.wav), duration: rec.duration, sampleRate: rec.sampleRate };
     });
     const n = Object.keys(hits).length;
     if (n) track(metaOf(req), { hitsAudio: n, avoided: n });

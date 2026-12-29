@@ -81,3 +81,22 @@ test("replay refuses partial audio, changed inputs and estimated substitutions",
     assert.equal(warm.measuredOnset,3);
     assert.ok(warm.late<slow.late);
 });
+
+test("manual preparation honors readiness and the time bound without changing default replay", async () => {
+    const groups = fixture();
+    const track = await planTrack(groups);
+    const data = new Map(track.map(p => [p.key, record(p.key)]));
+    data.get(track[0].key).ms = 3100;
+    const regular = await replayTrack(groups, track, data);
+    const prepared = await replayTrack(groups, track, data, false, true);
+    const cached = await replayTrack(groups, track, data, true, true);
+    assert.equal(regular.prepareMs, undefined);
+    assert.ok(prepared.prepareMs > 3100 && prepared.prepareMs < 5000);
+    assert.ok(prepared.late < regular.late);
+    assert.equal(cached.prepareMs, 100);
+    assert.equal(cached.serverRuns, 0);
+    data.get(track[0].key).ms = 7100;
+    const slow = await replayTrack(groups, track, data, false, true);
+    assert.equal(slow.prepareMs, 5000);
+    assert.ok(slow.late > 0);
+});
