@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.4.2", luc: "30/12/2026", ten: "Kiểm tra đúng giọng trước khi phát",
+            y: [
+                "Charlie đối chiếu phiên bản giọng với máy chủ mỗi khi dùng mô hình đã huấn luyện. Âm thanh từ bản cũ sẽ không được lưu vào bản mới.",
+                "Nếu thiếu thư viện khi khởi động, Charlie thử dùng lại máy chủ gốc và chuẩn bị môi trường Python mới ở lượt cập nhật tiếp theo."
+            ]
+        },
+        {
             v: "3.4.1", luc: "30/12/2026", ten: "Tự nhận giọng mới và làm mới âm thanh đã lưu",
             y: [
                 "Khi phát hành thêm giọng đã huấn luyện, Charlie cập nhật danh sách giọng. Khi mô hình đổi, Charlie tạo lại âm thanh cho câu cần đọc để bạn nghe đúng bản mới.",

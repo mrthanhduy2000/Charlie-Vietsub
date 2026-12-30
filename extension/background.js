@@ -1504,6 +1504,19 @@ async function synthesize(req, text, parts, signal) {
 // Không tốn tiền API; audio vẫn vào cùng kho audio và cơ chế chống tạo trùng như Gemini.
 const LOCAL = COST.LOCAL_TTS;
 
+// The extension can update before the local server restarts. Never cache a
+// response from an older process under the new trained voice's key.
+function localRevisionError(revision) {
+    if (!LOCAL.trainedRevision || revision === LOCAL.trainedRevision) return null;
+    return { ok: false, errorType: "local_error", error: "Máy chủ VieNeu chưa chạy đúng phiên bản giọng. Hãy thử lại sau khi máy chủ khởi động lại." };
+}
+
+function checkLocalSpeech(res, controller) {
+    const error = localRevisionError(res.headers?.get?.("X-Charlie-Voice-Revision"));
+    if (error) controller.abort();
+    return error;
+}
+
 // Tốc độ tạo giọng THẬT của máy chủ VieNeu: thời gian tạo / thời lượng audio (RTF) của 5 lượt gần
 // nhất. Lồng tiếng phải tạo TRƯỚC khoảng 20 giây audio, nên RTF gần 1 là giọng sẽ trễ. Đo thật
 // 23/09/2026: dịch vụ chạy ở mức ưu tiên thấp làm RTF từ 0,23 lên 1,07 mà không có gì báo.
@@ -1546,6 +1559,8 @@ async function handleLocalTtsStatus(req = {}) {
         const res = await fetch(LOCAL.url + "/health", { signal: controller.signal });
         const data = await res.json().catch(() => ({}));
         const running = res.ok && data.status === "ok";
+        const mismatch = running && localRevisionError(data.voice_revision);
+        if (mismatch) return { ...mismatch, running: false };
         let model = "";
         // The player only needs readiness; model metadata is for diagnostics.
         if (running && req.playback !== true) {
@@ -1578,6 +1593,8 @@ async function handleLocalWarm(req) {
         try {
             const body = JSON.stringify({ model: LOCAL.model, voice: req.voice || LOCAL.defaultVoice, input: "Xin chào.", response_format: "pcm", sample_rate: LOCAL.sampleRate, temperature: LOCAL.temperature });
             const res = await fetch(LOCAL.url + "/v1/audio/speech", { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: controller.signal });
+            const mismatch = res.ok && checkLocalSpeech(res, controller);
+            if (mismatch) return { ...mismatch, warmed: false };
             await res.arrayBuffer();
             if (!res.ok) return { ok: false, warmed: false, error: `VieNeu HTTP ${res.status}` };
             localMarkWarm();
@@ -1683,6 +1700,8 @@ async function waitLocalIdle(signal, maxMs = 20000) {
         try {
             const r = await fetch(LOCAL.url + "/health", { signal: controller.signal });
             const h = await r.json();
+            const mismatch = r.ok && localRevisionError(h?.voice_revision);
+            if (mismatch) return mismatch;
             if (!h || typeof h.active !== "number" || h.active < (h.max_streams || 1)) return;
         } catch (e) {
             return;
@@ -1731,7 +1750,8 @@ async function synthesizeLocalOnce(req, text, parts, signal, queuedAt = Date.now
     };
     if (signal) signal.addEventListener("abort", onAbort, { once: true });
     try {
-        await waitLocalIdle(signal);
+        const mismatch = await waitLocalIdle(signal);
+        if (mismatch) return mismatch;
         // req.speak: the same line with its English spans written for VieNeu's front end
         // (dub-speech.js); `text` stays the one the pauses are placed on
         const input = typeof req.speak === "string" && req.speak.trim() ? req.speak.slice(0, 6000) : text;
@@ -1756,6 +1776,9 @@ async function synthesizeLocalOnce(req, text, parts, signal, queuedAt = Date.now
             const detail = (await res.text().catch(() => "")).slice(0, 200);
             return { ok: false, errorType: res.status === 429 ? "rate_limit" : "local_error", error: `VieNeu HTTP ${res.status}: ${detail}` };
         }
+        // The server could have switched since the health probe.
+        const wrongVoice = checkLocalSpeech(res, controller);
+        if (wrongVoice) return wrongVoice;
         stage = "body";
         const bytes = new Uint8Array(await res.arrayBuffer());
         const generatedAt = Date.now();

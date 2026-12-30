@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import asynccontextmanager
+import hashlib
 import hmac
 import io
 import json
@@ -100,6 +101,31 @@ log = logging.getLogger("vieneu.api")
 SAMPLE_RATE = 48_000
 MODEL_ID = "vieneu-v3-turbo"
 RATES = (48_000, 24_000, 16_000, 8_000)
+
+
+def _pinned_voice_revision() -> str:
+    """Identify the two snapshots and catalog used by this server at launch."""
+    home = os.getenv("HF_HOME")
+    if not home or os.getenv("VIENEU_ONNX_DIR"):
+        return ""
+    try:
+        revisions = []
+        with (Path(home) / ".pinned-ok").open(encoding="ascii") as marker:
+            for _ in range(2):
+                line = marker.readline(256).rstrip("\r\n")
+                match = re.fullmatch(r"[\w.-]+/[\w.-]+@([a-f0-9]{40})", line)
+                if not match:
+                    return ""
+                revisions.append(match.group(1))
+        catalog = _source / "vieneu/assets/voices_v3_turbo.json"
+        digest = hashlib.sha256(catalog.read_bytes()).hexdigest()
+        return hashlib.sha256("\n".join([*revisions, digest]).encode("ascii")).hexdigest()
+    except (OSError, UnicodeError):
+        return ""
+
+
+# An update may replace files while this process still serves the old weights.
+_VOICE_REVISION = _pinned_voice_revision()
 
 
 def _env_int(name: str, default: int) -> int:
@@ -491,6 +517,8 @@ def speech(req: SpeechRequest):
         raise HTTPException(400, f"unknown voice '{req.voice}'; see GET /v1/voices")
     rid = f"spk-{uuid.uuid4().hex[:8]}"
     headers = {"X-Request-Id": rid, "X-Sample-Rate": str(req.sample_rate), "Cache-Control": "no-store"}
+    if _VOICE_REVISION:
+        headers["X-Charlie-Voice-Revision"] = _VOICE_REVISION
     ignored = [k for k in ("speed", "instructions") if getattr(req, k) is not None]
     if ignored:
         headers["X-VieNeu-Ignored"] = ",".join(ignored)
@@ -605,6 +633,7 @@ def add_voice(name: str = Form(...), file: UploadFile = File(...), denoise: bool
 def health():
     eng = engine()
     return {"status": "ok", "backend": eng.backend, "max_streams": eng.max_streams,
+            "voice_revision": _VOICE_REVISION,
             "voice_slot": os.getenv("CHARLIE_VOICE_SLOT") if os.getenv("CHARLIE_VOICE_BASE") else None,
             "charlie_voice": CHARLIE_VOICE, "lazy": Worker is not None and isinstance(eng, Worker),
             "active": eng.active, "waiting": eng.waiting, "sample_rate": SAMPLE_RATE}
