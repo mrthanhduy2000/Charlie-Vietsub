@@ -1,4 +1,4 @@
-# Handoff for 3.4.1
+# Handoff for 3.4.2
 
 ## Integrated VieNeu delivery
 - Source is in Charlie-Vietsub/VieNeu-TTS. The old repository is archived.

@@ -740,6 +740,10 @@ def validate_managed_pin(pin):
         require(voice["repo"] == "pnnbao97/VieNeu-TTS" and voice["path"] == _CATALOG, "voice catalog")
         require(re.fullmatch("[0-9a-f]{40}", voice["commit"]), "voice commit")
         check_file(voice)
+        if "version" in release:
+            revision = "\n".join([r["revision"] for r in pin["repos"]] + [voice["sha256"]])
+            require(hashlib.sha256(revision.encode("ascii")).hexdigest() == release["version"],
+                    "voice revision differs from model and catalog")
         require(voice["size"] <= 2**20 and type(voice["presets"]) is int and voice["presets"] > 0, "presets")
     except (TypeError, KeyError, AttributeError) as exc:
         raise ValueError("malformed managed model pin") from exc

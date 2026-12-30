@@ -171,8 +171,11 @@ jobs:
             Start-Sleep -Seconds 2
           }
           if ($i -ge 120) { throw 'new voice was not activated' }
-          Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8000/v1/audio/speech -Method POST -ContentType 'application/json' -Body '{"model":"x","input":"Xin chao Charlie.","response_format":"wav"}' -OutFile "$env:RUNNER_TEMP\updated.wav"
-          if ((Get-Item "$env:RUNNER_TEMP\updated.wav").Length -lt 20000) { throw 'missing audio after update' }
+          $revision = (Invoke-RestMethod http://127.0.0.1:8000/health -TimeoutSec 3).voice_revision
+          if ($revision -notmatch '^[a-f0-9]{64}$') { throw 'missing active model revision' }
+          $audio = Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8000/v1/audio/speech -Method POST -ContentType 'application/json' -Body '{"model":"x","input":"Xin chao Charlie.","response_format":"wav"}'
+          if ($audio.Headers['X-Charlie-Voice-Revision'] -ne $revision) { throw 'speech revision differs from health' }
+          if ($audio.RawContentLength -lt 20000) { throw 'missing audio after update' }
 
       - name: Uninstall
         run: |
@@ -191,6 +194,7 @@ jobs:
         if: failure()
         run: |
           $vn = if ($env:DPD_VIENEU_DIR) { $env:DPD_VIENEU_DIR } else { "$env:USERPROFILE\VieNeu-TTS" }
+          Get-Content "$vn\update.log" -Tail 12 -ErrorAction SilentlyContinue
           Get-Content "$vn\server.log" -Tail 60 -ErrorAction SilentlyContinue
 
   macos:
@@ -290,8 +294,11 @@ jobs:
             sleep 2
           done
           curl -fsS -m 2 127.0.0.1:8000/health | grep -F "$choice"
-          curl -fsS -o "$RUNNER_TEMP/updated.wav" 127.0.0.1:8000/v1/audio/speech \
+          revision="$(curl -fsS -m 2 127.0.0.1:8000/health | .venv/bin/python -c 'import json,sys; print(json.load(sys.stdin)["voice_revision"])')"
+          [[ "$revision" =~ ^[0-9a-f]{64}$ ]]
+          curl -fsS -D "$RUNNER_TEMP/updated.headers" -o "$RUNNER_TEMP/updated.wav" 127.0.0.1:8000/v1/audio/speech \
             -H 'content-type: application/json' -d '{"model":"x","input":"Xin chao Charlie.","response_format":"wav"}'
+          grep -iF "x-charlie-voice-revision: $revision" "$RUNNER_TEMP/updated.headers"
           test "$(stat -f%z "$RUNNER_TEMP/updated.wav")" -gt 20000
 
       - name: Uninstall

@@ -187,7 +187,7 @@ rule and the pin, and runs the start lines, the downloads, the updater and the p
 Test the Mac installer locally only with `DPD_NO_AUTOSTART=1` and outside the
 sandbox (it cannot reach 127.0.0.1).
 
-**Bundled VieNeu (3.4.1).** Edit `VieNeu-TTS/` in this repository. Only the API,
+**Bundled VieNeu (3.4.2).** Edit `VieNeu-TTS/` in this repository. Only the API,
 idle worker, Python modules in `src/vieneu` and `src/vieneu_utils`, pinned catalog,
 CPU packaging metadata, lockfile and notices ship. New modules in both packages
 are discovered automatically. Explicitly select new entry points and data files in

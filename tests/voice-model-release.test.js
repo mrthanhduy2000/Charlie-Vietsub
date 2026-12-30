@@ -132,7 +132,8 @@ scenario("verified new release preserves inference paths, supports exact retry a
 assert "Verified release" in cli(*publish)
 candidate = json.loads(pin_path.read_bytes())
 assert candidate["release"]["tag"] == m.tag(candidate) != pin["release"]["tag"]
-assert candidate["release"]["version"] and len(candidate["release"]["version"]) == 64
+expected = chr(10).join([r["revision"] for r in candidate["repos"]] + [candidate["voices"]["sha256"]])
+assert candidate["release"]["version"] == hashlib.sha256(expected.encode()).hexdigest()
 pin_spec = importlib.util.spec_from_file_location("pin_cli", project / "tools/vieneu-pin.py")
 pin_cli = importlib.util.module_from_spec(pin_spec)
 pin_spec.loader.exec_module(pin_cli)

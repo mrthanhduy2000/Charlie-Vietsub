@@ -250,7 +250,10 @@ def prepare(root, args, stage, original):
     new_tag = tag(pin)
     require(new_tag != pin["release"]["tag"], "Release tag collision")
     pin["note"] = "Charlie model. Modified ONNX snapshots use content revisions, not Hugging Face commits."
-    pin["release"] = dict(repo=SLUG, tag=new_tag, version=identity([pin["repos"], catalog["sha256"]]),
+    # The running server can reproduce this from its own model receipt and
+    # catalog, independently of a newer extension waiting to take effect.
+    revision = "\n".join([r["revision"] for r in pin["repos"]] + [catalog["sha256"]])
+    pin["release"] = dict(repo=SLUG, tag=new_tag, version=digest(revision.encode("ascii")),
                           note="Exact model assets on GitHub. The voice catalog ships with the runtime.")
     pin["localCopy"]["bytes"] = sum(f["size"] for r in pin["repos"] for f in r["files"])
     (stage / MANIFEST).write_bytes((json.dumps(pin, ensure_ascii=False, indent=2) + "\n").encode())

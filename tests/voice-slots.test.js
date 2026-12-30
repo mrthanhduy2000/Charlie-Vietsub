@@ -80,7 +80,7 @@ def package(folder, version, *, code=1, weights=1, lock=1, edit_catalog=False):
             item.update(size=len(data), sha256=sha(data))
             write(mirror / item["asset"], data)
     pin["release"]["tag"] = "vieneu-model-" + "-".join(r["revision"][:7] for r in pin["repos"])
-    pin["release"]["version"] = sha(json.dumps([pin["repos"],pin["voices"]["sha256"]], sort_keys=True, separators=(",", ":")).encode())
+    pin["release"]["version"] = sha(chr(10).join([r["revision"] for r in pin["repos"]] + [pin["voices"]["sha256"]]).encode())
     pin["localCopy"]["bytes"] = sum(f["size"] for r in pin["repos"] for f in r["files"])
     write(folder/"manifest.json", json.dumps({"manifest_version":3,"version":version,"name":"Charlie Vietsub"}).encode())
     write(folder/"popup.html", b"popup")
@@ -123,6 +123,9 @@ def environment(folder):
     events.append(("sync", folder))
 u.sync_environment = environment
 def probe(command, **kw):
+    if u.IMPORTS in command:
+        assert Path(kw["cwd"]).parent == slots
+        return SimpleNamespace(returncode=0)
     assert "-c" in command and u.PROBE in command, command
     folder = Path(kw["cwd"])
     meta = json.loads((folder / u.OWNER).read_bytes())
@@ -342,6 +345,22 @@ with patch.object(os,"execve") as execute, patch.object(subprocess,"call") as ca
     call.assert_not_called()
 u.keep_model_current()
 assert active(pin,"4.0.0",True)!=slot
+`);
+
+scenario("a damaged Python dependency triggers a fresh generation before the next launch", `
+pin,_=package(stage,"4.0.0",lock=4)
+u.apply(ext)
+slot=active(pin,"4.0.0",True)
+with patch.object(subprocess,"run",return_value=SimpleNamespace(returncode=1)) as check, patch.object(os,"execve") as execute, patch.object(subprocess,"call") as call:
+    u.launch_selected()
+    execute.assert_not_called()
+    call.assert_not_called()
+    assert u.IMPORTS in check.call_args.args[0]
+assert (slot/u.FAILED).is_file()
+u.keep_model_current()
+repaired=active(pin,"4.0.0",True)
+assert slot!=repaired and not (repaired/u.FAILED).exists()
+assert u.selector()["previous"]==slot.name
 `);
 
 scenario("linked slot roots and linked selectors never redirect writes outside the managed installation", `

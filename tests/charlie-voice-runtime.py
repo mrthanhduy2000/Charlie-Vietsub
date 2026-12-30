@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -55,6 +56,34 @@ class CharlieVoiceTests(unittest.TestCase):
         presets = json.loads(data)["presets"]
         self.assertEqual(len(presets), pin["presets"])
         self.assertTrue(set(pin["used"]).issubset(presets))
+
+    def test_speech_and_health_keep_the_startup_revision_after_update(self):
+        pin = json.loads((ROOT / "tools/share/vieneu-model.json").read_bytes())
+        first, second = pin["repos"]
+        expected = hashlib.sha256(
+            f'{first["revision"]}\n{second["revision"]}\n{pin["voices"]["sha256"]}'.encode()
+        ).hexdigest()
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, HF_HOME=folder):
+            marker = Path(folder) / ".pinned-ok"
+            marker.write_bytes("".join(f'{r["repo"]}@{r["revision"]}\r\n' for r in pin["repos"]).encode())
+            self.api = load_api()
+            with self.client() as client:
+                marker.unlink()
+                self.assertEqual(client.get("/health").json()["voice_revision"], expected)
+                with (patch.object(self.api.ENGINE, "stream", return_value=iter([b"offline"])),
+                      patch.object(self.api.ENGINE, "finish")):
+                    response = client.post("/v1/audio/speech", json={"input": "test"})
+                self.assertEqual(response.content, b"offline")
+                self.assertEqual(response.headers["X-Charlie-Voice-Revision"], expected)
+
+    def test_unpinned_or_incomplete_model_has_no_revision(self):
+        self.assertEqual(self.api._VOICE_REVISION, "")
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, HF_HOME=folder):
+            marker = Path(folder) / ".pinned-ok"
+            self.assertEqual(self.api._pinned_voice_revision(), "")
+            for data in (b"bad", b"author/name@" + b"a" * 40 + b"\n", b"\xff"):
+                marker.write_bytes(data)
+                self.assertEqual(self.api._pinned_voice_revision(), "")
 
     def test_apple_default_and_opt_out(self):
         with (patch.object(self.api.sys, "platform", "darwin"),

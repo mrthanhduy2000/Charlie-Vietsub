@@ -411,6 +411,8 @@ ACTIVE = ".dpd-active.json"
 SLOTS = ".dpd-voices"
 SLOT_NAME = re.compile(r"v-[0-9a-f]{20}")
 OWNER = ".charlie-slot.json"
+FAILED = ".charlie-launch-failed"
+IMPORTS = "from apps import openai_speech; import onnxruntime, numpy, soundfile, vieneu"
 
 
 # BEGIN ENVIRONMENT HELPER
@@ -524,7 +526,8 @@ def smoke_voice(folder, python):
 def slot_ready(folder, meta, pin, tool):
     try:
         required = DEPS | set(VOICE_MODULES) | {PRESETS, "src/vieneu/__init__.py", "src/vieneu/v3turbo.py"}
-        if (meta.get("ready") is not True or type(meta.get("private")) is not bool or
+        if (os.path.lexists(folder / FAILED) or meta.get("ready") is not True or
+                type(meta.get("private")) is not bool or
                 not isinstance(meta.get("files"), dict) or not required.issubset(meta["files"])):
             return False
         slot_python(folder, meta["private"])
@@ -553,6 +556,9 @@ def next_voice(folder, files, pin, build, private, selection, tool, preview):
             active, meta = owned_slot(selection["name"])
             if meta.get("build") == build and slot_ready(active, meta, pin, tool):
                 return []
+            # A broken shared interpreter also needs an isolated repair.
+            if os.path.lexists(active / FAILED):
+                private = True
             previous = active
         except FileNotFoundError:
             pass
@@ -611,6 +617,17 @@ def launch_selected():
         py = slot_python(slot, meta["private"])
         env = voice_env(slot)
         env.update(CHARLIE_VOICE_BASE=str(Path(HERE).resolve()), CHARLIE_VOICE_SLOT=slot.name)
+        # execve cannot return after a Python import error. Probe dependencies
+        # first and ask the next scheduled check to rebuild a damaged slot.
+        try:
+            check = subprocess.run([str(py), "-sB", "-c", IMPORTS], cwd=slot, env=env,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=90)
+            if check.returncode:
+                raise RuntimeError("voice environment failed import check")
+        except (subprocess.TimeoutExpired, RuntimeError, OSError):
+            replace_file(checked(slot, FAILED), b"imports", 0o600)
+            raise
         cmd = [str(py), "-sB", "-m", "apps.openai_speech"]
         if WINDOWS:
             # Keep the original run-vieneu.pyw child attached to its supervisor.
@@ -620,6 +637,7 @@ def launch_selected():
                                    stderr=sys.stderr or subprocess.DEVNULL)
             if code == 0:
                 raise SystemExit(0)
+            replace_file(checked(slot, FAILED), b"startup", 0o600)
             raise RuntimeError("voice process exited with code %s" % code)
         original = os.getcwd()
         try:

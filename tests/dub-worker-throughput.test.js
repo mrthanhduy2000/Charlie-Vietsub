@@ -16,6 +16,12 @@ const take = (bytes, first = 1) => {
     return { wav, duration: 1, sampleRate: 48000 };
 };
 
+function samplePcm() {
+    const pcm = Buffer.alloc(48000);
+    for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(Math.round(5000 * Math.sin(i / 25)), i);
+    return pcm;
+}
+
 test("playback checks VieNeu readiness without a model round trip and keeps full diagnostics", async () => {
     const urls = [];
     const worker = bgEnv(async url => {
@@ -23,6 +29,7 @@ test("playback checks VieNeu readiness without a model round trip and keeps full
         return url.endsWith("/health") ? Response.json({ status: "ok", active: 1, waiting: 2 })
             : Response.json({ data: [{ id: "local" }] });
     });
+    worker.sandbox.CST_COST.LOCAL_TTS.trainedRevision = "";
     const fast = await worker.send({ action: "localTtsStatus", playback: true });
     assert.equal(fast.running, true);
     assert.equal(fast.busy, 3);
@@ -32,6 +39,46 @@ test("playback checks VieNeu readiness without a model round trip and keeps full
     assert.deepEqual(urls, ["/health", "/health", "/v1/models"]);
 });
 
+test("trained voice rejects a stale server and checks each take before returning or caching audio", async () => {
+    const expected = "a".repeat(64), stale = "b".repeat(64);
+    let health, speech, calls = 0, bodies = 0;
+    const urls = [];
+    const worker = bgEnv(async url => {
+        urls.push(url);
+        if (url.endsWith("/health")) return Response.json({ status: "ok", active: 0, voice_revision: health });
+        calls++;
+        const headers = speech ? { "X-Charlie-Voice-Revision": speech } : {};
+        return { ok: true, headers: new Headers(headers), arrayBuffer: async () => { bodies++; return samplePcm().buffer; } };
+    }, {}, { paidTts: false });
+    const local = worker.sandbox.CST_COST.LOCAL_TTS;
+    local.trainedRevision = expected;
+    const store = vm.runInContext("caches.audio", worker.sandbox);
+    const status = () => worker.send({ action: "localTtsStatus", playback: true });
+    const request = () => worker.send({ action: "synthesizeSpeech", engine: "vieneu",
+        text: "Đây là câu thử nghiệm.", parts: [{ key: "trained", weight: 1 }] });
+    for (health of [undefined, stale]) {
+        assert.equal((await status()).running, false);
+        assert.equal((await request()).errorType, "local_error");
+    }
+    assert.equal(calls, 0);
+    health = expected;
+    assert.equal((await status()).running, true);
+    for (speech of [undefined, stale]) {
+        assert.equal((await request()).errorType, "local_error");
+        assert.equal((await worker.send({ action: "localWarm" })).warmed, false);
+        assert.equal(await store.get("trained"), null);
+    }
+    assert.equal(calls, 4);
+    assert.equal(bodies, 0);
+    speech = expected;
+    assert.equal((await request()).ok, true);
+    assert.equal((await request()).fromCache, true);
+    assert.equal(bodies, 1);
+    assert.ok(urls.every(url => url === local.url + "/health" || url === local.url + "/v1/audio/speech"));
+    await store.mutationChain;
+    await store.flushTouches();
+});
+
 test("a blocked audio write holds neither the local reply nor the next synthesis", async () => {
     const started = gate(), release = gate();
     let calls = 0;
@@ -39,10 +86,9 @@ test("a blocked audio write holds neither the local reply nor the next synthesis
         if (url.endsWith("/health")) return Response.json({ active: 0 });
         assert.ok(url.endsWith("/v1/audio/speech"));
         calls++;
-        const pcm = Buffer.alloc(48000);
-        for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(Math.round(5000 * Math.sin(i / 25)), i);
-        return new Response(pcm);
+        return new Response(samplePcm());
     }, {}, { paidTts: false });
+    worker.sandbox.CST_COST.LOCAL_TTS.trainedRevision = "";
     const store = vm.runInContext("caches.audio", worker.sandbox);
     const put = worker.backend.put;
     worker.backend.put = async (...args) => {

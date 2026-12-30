@@ -53,7 +53,7 @@ upstream revision remains in the notice. A mismatched release is never replaced.
 The main workflow builds a candidate, tests installs and voice upgrades and
 promotes only the tested revision. A previous model release remains available
 to old clients. To revert bad weights, commit the previous known-good pin,
-matching catalog, code and lock as a new Charlie version.
+matching catalog, cost-policy.js, code and lock as a new Charlie version.
 
 The updater checks for newer versions every six hours and attempts pending work
 every 30 minutes. It waits until browsers using the unpacked extension close.
@@ -62,7 +62,10 @@ The script verifies local reusable weights, fetches missing bytes and synthesize
 an offline sample. The existing server remains available throughout preparation.
 The journal switches `.dpd-active.json` last. The server waits for quiet before
 the supervisor starts the selected environment. Check `voice_slot` at `/health`
-and `update.log`. A null slot is normal on the initial installation.
+and `update.log`. A null slot is normal on the initial installation. Trained
+builds require the server's `voice_revision` and `X-Charlie-Voice-Revision` to
+match the browser profile. The server reads its local model receipt and catalog
+once at startup. A failed dependency import triggers a rebuild on the next check.
 
 The managed base, active and previous generations stay available. Unselected
 owned folders become eligible for cleanup after 24 hours. Never remove a shared
@@ -72,6 +75,6 @@ allow the updater to retry. No user credentials are required for release assets.
 The 3.3.9 updater rejects changed locks before installing its own replacement.
 For incompatible revisions the generated share places three voice files under
 `vieneu/`. Installers map them back to `extension/tools/`. A client that skipped
-3.4.1 receives the new updater first. Its stamped payload hash triggers the
-second pass at the same version. The first service restart on a pre-3.4.1
+3.4.2 receives the new updater first. Its stamped payload hash triggers the
+second pass at the same version. The first service restart on a pre-3.4.2
 installation can still require a normal sign-in.
