@@ -26,6 +26,15 @@ if [[ ! -x "$APP/.venv/bin/python" ]]; then
     exit 1
 fi
 
+# Keep existing manual, Intel and older installs on their compatible startup path.
+LAZY_ENV=""
+if [[ "$(uname -m)" == arm64 && -f "$APP/apps/idle_worker.py" ]]; then
+    LAZY_ENV='
+        <key>VIENEU_LAZY</key><string>1</string>
+        <key>VIENEU_IDLE_SECONDS</key><string>60</string>
+        <key>VIENEU_ADAPTIVE</key><string>1</string>
+        <key>VIENEU_SINGLE_IDLE_SECONDS</key><string>15</string>'
+fi
 mkdir -p "$HOME/Library/LaunchAgents"
 cat > "$PLIST" <<PLISTEOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -56,7 +65,7 @@ cat > "$PLIST" <<PLISTEOF
         <key>VIENEU_DEVICE</key><string>cpu</string>
         <key>VIENEU_PRECISION</key><string>fp32</string>
         <key>VIENEU_QUEUE</key><string>4</string>
-        <key>VIENEU_QUEUE_TIMEOUT</key><string>20</string>
+        <key>VIENEU_QUEUE_TIMEOUT</key><string>20</string>$LAZY_ENV
     </dict>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>

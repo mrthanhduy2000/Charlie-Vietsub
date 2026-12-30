@@ -68,9 +68,10 @@ jobs:
           $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'DichPhuDe VieNeu'
           "autostart: $run"
           if (-not $run -or -not $run.Contains("$vn\run-vieneu.pyw")) { throw 'autostart missing' }
-          $names = (Get-ChildItem "$vn\src\vieneu\assets\samples").Name -join ' | '
-          if ($names -notmatch [string][char]0x1EAF) { throw "Vietnamese file names lost: $names" }
-          Invoke-RestMethod http://127.0.0.1:8000/health | ConvertTo-Json -Compress
+          if (-not (Test-Path "$vn\apps\idle_worker.py")) { throw 'bundled voice worker missing' }
+          $voiceState = Invoke-RestMethod http://127.0.0.1:8000/health
+          $voiceState | ConvertTo-Json -Compress
+          if ($voiceState.charlie_voice -ne 'optimized-v1' -or $voiceState.lazy -ne $false) { throw 'wrong optimized voice mode on Windows' }
           $body = [Text.Encoding]::UTF8.GetBytes('{"model":"x","input":"Xin ch\u00e0o, \u0111\u00e2y l\u00e0 th\u1eed nghi\u1ec7m gi\u1ecdng \u0111\u1ecdc.","response_format":"wav"}')
           $t = Measure-Command { Invoke-WebRequest -UseBasicParsing -Method Post -Uri http://127.0.0.1:8000/v1/audio/speech -ContentType 'application/json' -Body $body -OutFile "$env:RUNNER_TEMP\t.wav" }
           $n = (Get-Item "$env:RUNNER_TEMP\t.wav").Length
@@ -201,8 +202,8 @@ jobs:
           test -f ~/Library/LaunchAgents/com.damduy.dichphude.update.plist
           launchctl print "gui/$(id -u)/com.damduy.dichphude.update" | grep -E "state|run interval" || true
           test "$(cat ~/VieNeu-TTS/.dichphude-ext)" = "$HOME/DichPhuDe"
-          ls ~/VieNeu-TTS/src/vieneu/assets/samples | grep "Bắc"
-          curl -fsS 127.0.0.1:8000/health; echo
+          test -s ~/VieNeu-TTS/apps/idle_worker.py
+          curl -fsS 127.0.0.1:8000/health | python3 -c 'import json,sys; h=json.load(sys.stdin); print(h); assert h["charlie_voice"] == "optimized-v1" and h["lazy"] is True'
           curl -fsS -o "$RUNNER_TEMP/t.wav" -w 'speech: %{size_download} bytes in %{time_total} s\n' 127.0.0.1:8000/v1/audio/speech \
             -H 'content-type: application/json' -d '{"model":"x","input":"Xin chào, đây là thử nghiệm giọng đọc.","response_format":"wav"}'
           test "$(stat -f%z "$RUNNER_TEMP/t.wav")" -gt 50000

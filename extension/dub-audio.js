@@ -18,6 +18,8 @@
 
     // ---------------- WAV / PCM ----------------
     function base64ToBytes(b64) {
+        // Avoid allocating a full intermediate binary string on modern Chromium.
+        if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(b64);
         if (typeof atob === "function") {
             const bin = atob(b64);
             const out = new Uint8Array(bin.length);
@@ -371,7 +373,7 @@
         // opts.slack (BACKLOG 48): seconds a loose line hands to its punctuation pauses
         // (CST_DUB_PROSODY.pauseSlack), added once per mark to the stop kept there
         const slack = new Map();
-        if (opts.slack > 0 && prosody().pauseSlack) for (const s of prosody().pauseSlack(text, opts.slack).adds) slack.set(s.gap, s.add);
+        if (opts.slack > 0 && prosody().pauseSlack) for (const s of prosody().pauseSlack(text, opts.slack, opts.breath).adds) slack.set(s.gap, s.add);
         const list = [], pauses = [];
         let joined = 0, matched = 0, soft = 0, grown = 0;
         sil.forEach((x, j) => {

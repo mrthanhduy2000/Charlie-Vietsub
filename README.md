@@ -1,14 +1,25 @@
-# Dịch Phụ Đề & Lồng Tiếng AI
+# Charlie Vietsub
 
-[![Cài thử tự động](https://github.com/mrthanhduy2000/vietnamese-subtitle-translator/actions/workflows/install-test.yml/badge.svg)](https://github.com/mrthanhduy2000/vietnamese-subtitle-translator/actions/workflows/install-test.yml)
+[![Cài thử tự động](https://github.com/mrthanhduy2000/Charlie-Vietsub/actions/workflows/install-test.yml/badge.svg)](https://github.com/mrthanhduy2000/Charlie-Vietsub/actions/workflows/install-test.yml)
 
 Tiện ích cho trình duyệt nhân Chromium (Chrome, Cốc Cốc, Edge, Brave, Opera, Vivaldi, Arc) dịch phụ
 đề YouTube và Coursera sang tiếng Việt bằng Gemini, và đọc lồng tiếng Việt bằng giọng
 [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) chạy ngay trên máy: giọng đọc miễn phí, lời
 thoại không gửi ra ngoài để đọc.
 
-Cài bằng **một lệnh**, sau đó bật tiện ích trong trình duyệt theo trang hướng dẫn tự mở (4 bước, có
-nút chép sẵn). Từ đó giọng đọc tự chạy cùng máy và tiện ích tự cập nhật.
+## Tải Charlie Vietsub kèm giọng đọc
+
+**[Tải Charlie-Vietsub.zip](https://github.com/mrthanhduy2000/Charlie-Vietsub/releases/latest/download/Charlie-Vietsub.zip)** gồm tiện ích, bộ chạy VieNeu đã tối ưu, 25 giọng và các tệp mô hình đã kiểm tra. Gói này dành cho Mac chip Apple và Windows 10/11 x64. Lần đầu cần mạng để cài thư viện.
+
+1. Giải nén toàn bộ tệp ZIP. Trên Mac, mở `Cai-Charlie.command`. Trên Windows, mở `Cai-Charlie.cmd`.
+2. Làm theo trang hướng dẫn tự mở. Trong Chrome, vào `chrome://extensions`, bật **Chế độ dành cho nhà phát triển**, chọn **Tải tiện ích đã giải nén** rồi chọn thư mục **DichPhuDe** mà bộ cài vừa tạo.
+3. Muốn kiểm tra giọng, mở [trạng thái giọng](http://127.0.0.1:8000/health) bằng cách dán địa chỉ vào thanh trình duyệt. Khi thấy `"charlie_voice":"optimized-v1"`, bạn đang dùng bộ chạy của Charlie. Thử nghe một câu ở **Cài đặt → Lồng tiếng**.
+
+Nếu đã cài Charlie bằng bộ cài, hãy giữ nguyên thư mục và bấm **Tải lại** trên thẻ tiện ích sau khi cập nhật. Nếu đã tự cài một bộ VieNeu khác, giữ nguyên thư mục đó và kiểm tra nguồn trước khi chuyển bản. Bộ cài không ghi đè dự án riêng.
+
+**Nhờ AI cài giúp** có thể gửi đoạn sau.
+
+> Cài Charlie Vietsub từ https://github.com/mrthanhduy2000/Charlie-Vietsub bằng gói Charlie-Vietsub.zip đầy đủ hoặc lệnh chính thức ở nhánh share. Dùng bản VieNeu tối ưu đi kèm. Không clone VieNeu riêng và không cài gói vieneu từ PyPI. Giữ cài đặt hiện có. Kiểm tra phiên bản tiện ích, trường charlie_voice ở /health trên máy hỗ trợ và thử tạo một câu tiếng Việt trước khi báo kết quả.
 
 ## Tiện ích làm được gì
 
@@ -32,20 +43,20 @@ nút chép sẵn). Từ đó giọng đọc tự chạy cùng máy và tiện í
   video một giọng: Cài đặt > Lồng tiếng > **Giọng theo người nói** > Một giọng cho cả video.
 - Tự hạ tiếng gốc khi giọng Việt đang đọc. Giọng đã tạo được lưu lại, xem lại video không phải tạo lại.
 
-**Phím tắt:** `Alt+S` bật/tắt phụ đề, `Alt+D` bật/tắt lồng tiếng, `Alt+Shift+V` mở bảng điều khiển.
+**Phím tắt** có thể gán trong Cài đặt để bật phụ đề, lồng tiếng hoặc mở bảng điều khiển.
 
 ## Cài đặt: một lệnh
 
 **Mac:** mở ứng dụng **Terminal**, dán lệnh này, nhấn Enter.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mrthanhduy2000/vietnamese-subtitle-translator/share/install-mac.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mrthanhduy2000/Charlie-Vietsub/share/install-mac.sh | bash
 ```
 
 **Windows:** bấm Start, gõ `PowerShell`, mở **Windows PowerShell**, dán lệnh này, nhấn Enter.
 
 ```powershell
-irm https://raw.githubusercontent.com/mrthanhduy2000/vietnamese-subtitle-translator/share/install-windows.ps1 | iex
+irm https://raw.githubusercontent.com/mrthanhduy2000/Charlie-Vietsub/share/install-windows.ps1 | iex
 ```
 
 Lần đầu mất 5 đến 15 phút, cần khoảng 3 GB trống, không cần quyền quản trị. Bộ cài tự tải tiện ích
@@ -70,18 +81,6 @@ trình duyệt đang dùng và chỉ đúng địa chỉ, đúng tên nút của
 Trình duyệt không cho chương trình nào tự bật một tiện ích không qua cửa hàng, nên đây là việc tay duy
 nhất. **Sau đó không cần làm gì nữa:** giọng đọc tự chạy mỗi khi bật máy, bản mới tự tải về và được
 cài vào lần mở trình duyệt kế tiếp.
-
-### Nhờ AI cài giúp
-
-Gửi nguyên đoạn này cho AI chạy được lệnh trên máy (Claude Code, Codex...):
-
-```text
-Cài cho tôi tiện ích theo https://github.com/mrthanhduy2000/vietnamese-subtitle-translator : xác định máy
-là Mac hay Windows rồi chạy đúng MỘT lệnh cài ở mục "Cài đặt: một lệnh" (lần đầu tới 15 phút, đặt
-giới hạn thời gian 20 phút hoặc chạy nền). Nếu bộ cài báo "LỖI"/"LOI", tra bảng "Khi gặp lỗi" ở trang
-đó, sửa đúng nguyên nhân rồi chạy lại lệnh cài; việc gì cần tôi đồng ý thì hỏi trước. Xong thì chỉ tôi
-làm theo trang hướng dẫn vừa mở trong trình duyệt, từng bước. Không hỏi khóa API. Trả lời bằng tiếng Việt.
-```
 
 ## Trình duyệt dùng được
 
@@ -120,8 +119,8 @@ Bản mới chỉ tới máy bạn sau khi lần cài thử đó đạt.
 
 ## Giọng đọc chạy không cần mạng
 
-Mô hình giọng (khoảng 600 MB) được tải một lần từ mục
-[Releases](https://github.com/mrthanhduy2000/vietnamese-subtitle-translator/releases) của trang này, đúng một
+Bản ZIP đầy đủ chứa sẵn mô hình. Khi dùng lệnh cài nhanh, mô hình giọng (khoảng 609 MB) được tải một lần từ mục
+[Releases](https://github.com/mrthanhduy2000/Charlie-Vietsub/releases) của trang này, đúng một
 phiên bản đã khóa, và bộ cài kiểm từng tệp bằng mã băm sha256 trước khi dùng. Sau đó máy chủ giọng
 đọc mô hình ngay trong thư mục `VieNeu-TTS`, không hỏi Hugging Face hay trang nào khác, nên giọng
 không tự đổi khi bên ngoài cập nhật và vẫn đọc được khi mất mạng. Mỗi lần khởi động, máy chủ giọng
@@ -133,7 +132,7 @@ bằng cách tạm tải mô hình từ Hugging Face, và bộ tự cập nhật
 | Bộ cài báo | Cách xử lý |
 |---|---|
 | Cổng 8000 đang bị chương trình khác dùng | Tắt chương trình được nêu tên (thường là một máy chủ lập trình), rồi chạy lại lệnh cài |
-| Thư mục `VieNeu-TTS` hoặc `DichPhuDe` đã có sẵn | Thư mục bạn tự tạo trước đây: đổi tên nó (ví dụ thêm `-cu`), rồi chạy lại lệnh cài |
+| Thư mục `VieNeu-TTS` hoặc `DichPhuDe` đã có sẵn | Giữ nguyên thư mục tự cài và kiểm tra dịch vụ cũ trước khi chuyển bản. Không xóa hoặc ghi đè cài đặt riêng |
 | Thiếu Microsoft Visual C++ Redistributable (Windows) | Cài tại https://aka.ms/vs/17/release/vc_redist.x64.exe, rồi chạy lại lệnh cài |
 | VieNeu chưa phản hồi sau 15 phút, hoặc `uv sync` không thành công | Thường do mạng chậm. Chạy lại lệnh cài: phần đã tải được giữ lại |
 | `CẢNH BÁO`/`CANH BAO`: chưa tải được mô hình giọng | Không phải lỗi chặn: giọng vẫn chạy, tạm tải mô hình từ Hugging Face. Bộ tự cập nhật thử lại sau vài giờ; muốn xong ngay thì chạy lại lệnh cài khi mạng ổn (phần đã tải được giữ lại). Nếu báo thiếu chỗ trống thì dọn bớt ổ đĩa trước |
@@ -153,13 +152,13 @@ trang tiện ích (bản tự cập nhật thì không cần: nó chỉ chép kh
 
 ## Gỡ bỏ
 
-**Mac:** `curl -fsSL https://raw.githubusercontent.com/mrthanhduy2000/vietnamese-subtitle-translator/share/install-mac.sh | bash -s -- --uninstall`
+**Mac:** `curl -fsSL https://raw.githubusercontent.com/mrthanhduy2000/Charlie-Vietsub/share/install-mac.sh | bash -s -- --uninstall`
 
-**Windows:** `$env:DPD_UNINSTALL='1'; irm https://raw.githubusercontent.com/mrthanhduy2000/vietnamese-subtitle-translator/share/install-windows.ps1 | iex`
+**Windows:** `$env:DPD_UNINSTALL='1'; irm https://raw.githubusercontent.com/mrthanhduy2000/Charlie-Vietsub/share/install-windows.ps1 | iex`
 
 Lệnh gỡ tắt VieNeu và tự cập nhật, xóa thư mục `DichPhuDe`, `VieNeu-TTS` (mô hình giọng nằm trong đó)
 và bản mô hình mà các bản cài cũ để trong thư mục `.cache`. Cuối cùng bấm **Xóa** trên thẻ
-"Vietnamese Subtitle Translator" ở trang tiện ích của trình duyệt (`chrome://extensions`,
+"Charlie Vietsub" ở trang tiện ích của trình duyệt (`chrome://extensions`,
 `edge://extensions`...).
 
 ## Quyền riêng tư
@@ -175,10 +174,9 @@ và bản mô hình mà các bản cài cũ để trong thư mục `.cache`. Cu�
 
 ## Ghi chú
 
-- Trong trình duyệt, tiện ích mang tên **Vietnamese Subtitle Translator (Coursera + YouTube)**.
-- Thư mục `vieneu/` chứa một tệp của VieNeu-TTS (giấy phép Apache 2.0) đã được vá để máy chủ giọng
-  không bị kẹt sau khi người xem tua video, và chỉ nghe trên `127.0.0.1` nếu không đặt `HOST` khác.
-  `openai_speech.patch` là phần thay đổi so với bản gốc.
+- Trong trình duyệt, tiện ích mang tên **Charlie Vietsub**.
+- `extension/tools/vieneu-runtime.zip` chứa mã VieNeu đã tối ưu. Trên Mac chip Apple, mô hình chỉ được nạp khi cần và tự giải phóng RAM khi nghỉ. Windows x64 dùng cùng mã xử lý luồng đọc, với chế độ nạp mô hình phù hợp Windows.
+- `vieneu/openai_speech.py` giúp các bản cũ chuyển sang bộ chạy mới. `openai_speech.patch` ghi thay đổi của máy chủ so với mã nguồn gốc. Bộ cài kiểm tra mã SHA-256 của gói và từng tệp mô hình.
 - Mô hình giọng trong mục Releases là bản sao nguyên vẹn của
   [VieNeu-TTS-v3-Turbo](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo) và
   [MOSS-Audio-Tokenizer-Nano-ONNX](https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX),

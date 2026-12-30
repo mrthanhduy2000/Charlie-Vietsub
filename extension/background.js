@@ -17,6 +17,7 @@ try { importScripts("cst-cache.js", "cost-policy.js", "vi-segmenter.js", "dub-pl
 
 // Dấu commit lúc Chrome khởi động (tools/git-autoupdate.js ghi file này; bản cài không có git thì không có)
 try { importScripts("build-stamp.js"); } catch (e) { /* không có file: không có dấu commit */ }
+try { importScripts("vi-quality.js", "lang-detect.js"); } catch (e) { /* optional in isolated tests */ }
 
 const COST = CST_COST;
 const AUDIO = typeof CST_DUB_AUDIO !== "undefined" ? CST_DUB_AUDIO : null;
@@ -75,8 +76,16 @@ async function callTranslateApi(text, sourceLang, targetLang) {
     }
 }
 
-async function callMyMemoryTranslate(text, sourceLang = "en", targetLang = "vi") {
-    const sl = sourceLang === "auto" ? "en" : sourceLang;
+async function callMyMemoryTranslate(text, sourceLang = "auto", targetLang = "vi") {
+    // Google accepts auto. MyMemory needs a language pair, so prefer actual track metadata
+    // and fall back to a text sample. Never force non-Latin scripts through English.
+    let sl = globalThis.CST_LANG?.normCode(sourceLang);
+    if (!/^[a-z]{2,3}$/.test(sl || "")) {
+        const detected = globalThis.CST_LANG?.detectText(text);
+        sl = detected?.confidence >= 0.75 ? detected.lang : "";
+        if (!sl && /[A-Za-z]/.test(text) && !/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(text)) sl = "en";
+    }
+    if (!/^[a-z]{2,3}$/.test(sl) || sl === targetLang) throw new Error("Chưa xác định được ngôn ngữ nguồn");
     const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${sl}|${targetLang}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4000);
@@ -121,7 +130,7 @@ async function translateWithRetry(text, sourceLang, targetLang) {
 // failed), which is what gets an IP rate-limited. When the line count does not come back intact
 // (Google merged or split a line), each sentence is asked alone as before.
 const GOOGLE_BATCH_MAX_CHARS = 4000;
-async function googleTranslateAll(sentences) {
+async function googleTranslateAll(sentences, providers = new Set(), sourceLang = "auto") {
     const idx = sentences.map((s, i) => (s ? i : -1)).filter(i => i >= 0);
     const out = sentences.map(() => "");
     if (!idx.length) return out;
@@ -132,6 +141,7 @@ async function googleTranslateAll(sentences) {
             const back = (await callTranslateApi(joined, "auto", "vi")).text.split("\n").map(s => s.trim());
             if (back.length === idx.length && back.every(Boolean)) {
                 idx.forEach((i, k) => { out[i] = back[k]; });
+                providers.add("google");
                 return out;
             }
         } catch (e) { /* asked one by one below */ }
@@ -139,10 +149,16 @@ async function googleTranslateAll(sentences) {
     // One sentence that fails on every endpoint comes back "" (the page leaves that line
     // untranslated and asks again later) instead of failing the window: one bad sentence used to
     // blank all 16, and Coursera then re-sent each line alone, a Gemini call apiece
-    const settled = await Promise.allSettled(idx.map(i => translateWithRetry(sentences[i], "auto", "vi")));
+    const detected = globalThis.CST_LANG?.detectText(joined);
+    const sl = sourceLang === "auto" && detected?.confidence >= 0.8 && detected.lang !== "vi" ? detected.lang : sourceLang;
+    const settled = await Promise.allSettled(idx.map(i => translateWithRetry(sentences[i], sl, "vi")));
     const failed = settled.filter(r => r.status === "rejected");
     if (failed.length === idx.length) throw failed[0].reason;
-    idx.forEach((i, k) => { if (settled[k].status === "fulfilled") out[i] = settled[k].value.text; });
+    idx.forEach((i, k) => {
+        if (settled[k].status !== "fulfilled") return;
+        out[i] = settled[k].value.text;
+        providers.add(settled[k].value.engine || "google");
+    });
     return out;
 }
 
@@ -331,6 +347,8 @@ async function geminiCall(model, apiKey, body, policy = {}) {
     const timeoutMs = policy.timeoutMs || 15000;
     for (let attempt = 0; ; attempt++) {
         if (policy.signal && policy.signal.aborted) throw new GeminiError("aborted", "Đã hủy");
+        // Reserve each actual attempt, including retries after malformed or truncated answers.
+        const release = policy.reserve ? await policy.reserve() : null;
         const controller = new AbortController();
         let timedOut = false;
         // policy.onLate: on our timeout the caller stops waiting, but the request is left running so
@@ -339,18 +357,18 @@ async function geminiCall(model, apiKey, body, policy = {}) {
         let timer = null;
         const onOuterAbort = () => controller.abort();
         if (policy.signal) policy.signal.addEventListener("abort", onOuterAbort, { once: true });
-        const request = fetch(GEMINI_BASE + encodeURIComponent(model) + ":generateContent", {
-            method: "POST",
-            // Khóa gửi qua header (khuyến nghị của tài liệu): không lộ trong URL, lịch sử, nhật ký mạng
-            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-            body: JSON.stringify(body),
-            signal: controller.signal
-        }).then(async res => ({ res, data: await res.json().catch(() => null) }));
-        const expired = new Promise((_, reject) => {
-            timer = setTimeout(() => { timedOut = true; if (!keepLate) controller.abort(); reject(new Error("timeout")); }, timeoutMs);
-        });
-        let err;
+        let request, err;
         try {
+            request = fetch(GEMINI_BASE + encodeURIComponent(model) + ":generateContent", {
+                method: "POST",
+                // Khóa gửi qua header (khuyến nghị của tài liệu): không lộ trong URL, lịch sử, nhật ký mạng
+                headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+                body: JSON.stringify(body),
+                signal: controller.signal
+            }).then(async res => ({ res, data: await res.json().catch(() => null) }));
+            const expired = new Promise((_, reject) => {
+                timer = setTimeout(() => { timedOut = true; if (!keepLate) controller.abort(); reject(new Error("timeout")); }, timeoutMs);
+            });
             const { res, data } = await Promise.race([request, expired]);
             // Google bills every answered request, also one whose text is later thrown away
             if (res.ok && policy.onBilled) policy.onBilled(data || {});
@@ -377,6 +395,7 @@ async function geminiCall(model, apiKey, body, policy = {}) {
         } finally {
             clearTimeout(timer);
             if (policy.signal) policy.signal.removeEventListener("abort", onOuterAbort);
+            if (release) release();
         }
 
         // Chỉ lỗi TẠM THỜI mới thử lại, có giới hạn, chờ tăng dần + ngẫu nhiên nhẹ
@@ -435,13 +454,9 @@ const AUDIO_CACHE_VERSION = 1;
 // The code is "[[__T0__]]"; models also write "[__T0__]", "[[T0]]", "[[_T0_]]", "[[**T0**]]", full-width brackets
 const PLACEHOLDER_RE = /[\[【「]{1,3}\s*(?:\\?[_*]){0,3}\s*T\s*(\d+)\s*(?:\\?[_*]){0,3}\s*[\]】」]{1,3}/gi;
 
-// The dubbing audio store: 3 GB (2.4.0, was 200 MB), the user's own ceiling. One second of voice is
-// 96 KB (48 kHz, 16 bit, mono) and the voice speaks 0.85 s per second of video (8,353 s over 9,845 s
-// on 2026-09-30), so a 13-minute video is ~61 MB: 200 MB held 3 videos, 3 GB holds ~50 (100 would
-// need ~6 GB). Least recently used goes first (cst-cache.js evict).
-const AUDIO_CACHE_MAX_BYTES = 3 * 1024 * 1024 * 1024;
+const cachePolicy = globalThis.CST_CACHE?.policy;
 const caches = (typeof CST_CACHE !== "undefined")
-    ? CST_CACHE.createCaches({ trVersion: TR_PROMPT_VERSION, audioVersion: AUDIO_CACHE_VERSION, audioMaxBytes: AUDIO_CACHE_MAX_BYTES })
+    ? CST_CACHE.createCaches({ trVersion: TR_PROMPT_VERSION, audioVersion: AUDIO_CACHE_VERSION })
     : null;
 
 // Làm sạch đầu ra của mô hình nhưng GIỮ các mã giữ chỗ có thật trong đầu vào
@@ -510,12 +525,14 @@ function buildUnitPrompt(req) {
 
     const parts = [];
     if (ctx.topic) parts.push(`[CHỦ ĐỀ] ${ctx.topic}`);
-    if (ctx.domain) parts.push(`[LĨNH VỰC] ${ctx.domain}`);
+    if (ctx.domain) parts.push(`[LĨNH VỰC] ${ctx.domain}${ctx.localDomain ? ` (bằng chứng từ khóa: ${ctx.localDomain.confidence}; chỉ gợi ý, xét theo câu thay vì ép nghĩa theo tiêu đề)` : ''}`);
+    if (new Set((ctx.segmentDomains || []).map(d => d.primary)).size > 1) parts.push(`[LĨNH VỰC TỪNG MỤC] ${ctx.segmentDomains.map(d => `${d.item}: ${d.primary} (${d.confidence})`).join('; ')}. Không ép nghĩa sang mục khác.`);
     if (ctx.selfRef === "tôi" || ctx.selfRef === "mình") parts.push(`[XƯNG HÔ] Người nói tự xưng "${ctx.selfRef}" ở các đoạn trước: giữ đúng cách xưng này.`);
     // (2.7.4) An everyday video is talk, not a lecture (ContextSession.buildRequest). Blind A/B over
     // 36 windows of 6 vlogs (tr-lab run reg1): more natural with this line in 30, without it in 2
     if (ctx.register === "talk") parts.push("[VĂN PHONG] Video đời thường: viết như người Việt nói chuyện tự nhiên, gần gũi, không trang trọng kiểu bài giảng hay 'quý vị'.");
     if (ctx.terms && ctx.terms.length) parts.push(`[THUẬT NGỮ ĐÃ THỐNG NHẤT] ${ctx.terms.map(t => `${t.en} = ${t.vi}`).join("; ")}`);
+    if (ctx.termCandidates?.length) parts.push(`[THUẬT NGỮ CHƯA CHẮC, chỉ tham khảo] ${ctx.termCandidates.map(t => `${t.en} = ${t.vi}`).join('; ')}. Chỉ dùng nếu cùng nghĩa trong câu; không coi là quy tắc bắt buộc.`);
     if (ctx.senseHints && ctx.senseHints.length) parts.push(`[GỢI Ý NGHĨA] ${ctx.senseHints.join("; ")}`);
     if (ctx.phraseHints && ctx.phraseHints.length) parts.push(`[CỤM TỪ, THÀNH NGỮ] ${ctx.phraseHints.join("; ")}`);
     // Who or what a pronoun / "the company" in the window points to, from further back (1.8.4)
@@ -527,6 +544,8 @@ function buildUnitPrompt(req) {
     if (req.refine && req.refine.draft) {
         parts.push(`[BẢN NHÁP CẦN SỬA]\n${req.refine.draft.map((s, i) => `${i + 1}. ${s}`).join("\n")}`);
         parts.push(`[VẤN ĐỀ PHÁT HIỆN] ${req.refine.issues.join("; ")}`);
+        if (req.refine.sourceRisk?.length) parts.push("[NGUỒN CẦN KIỂM TRA] Phụ đề nguồn có dấu hiệu cấu trúc bất thường. Chưa đối chiếu với tiếng nói, không mặc định nguồn hay bản dịch là đúng; không tự đoán nội dung để che lỗi nguồn.");
+        parts.push("[KIỂM TRA BẢO TOÀN] Trước khi trả lời, đối chiếu từng mục với chính câu gốc: giữ đủ mệnh đề, dữ kiện, tên/mã, số và đơn vị, phủ định, so sánh, điều kiện và nguyên nhân. Không dịch phần ngữ cảnh sang mục hiện tại. Không bỏ ý để câu gọn hơn. Sửa lỗi được chỉ ra rồi kiểm tra lại toàn bộ nội dung, không chỉ văn phong. Nếu nghi phụ đề gốc nhận dạng sai, chỉ sửa có căn cứ từ ngữ cảnh, không tự đoán dữ kiện.");
         parts.push("Viết lại bản dịch: sửa các vấn đề trên, tự nhiên như người Việt nói, đúng ngữ cảnh, giữ nguyên nội dung.");
     }
     return { sys: sys.join("\n"), user: parts.join("\n") };
@@ -603,7 +622,7 @@ function readUnitAnswer(data, req, allowed) {
         if (empty.length * 4 > translations.length || !empty.every(short)) {
             // which lines came back empty, for cstFallbackLog (content.js noteFallback): the class is
             // told by them, and the window's source is gone once the video is closed
-            throw new GeminiError("bad_output", "Có mục dịch rỗng", { detail: `${empty.length}/${translations.length} rỗng: ` + empty.slice(0, 4).map(i => JSON.stringify(String(req.sentences[i] || "").slice(0, 60))).join(" | ") });
+            throw new GeminiError("bad_output", "Có mục dịch rỗng", { partialTranslations: translations.slice(), detail: `${empty.length}/${translations.length} rỗng: ` + empty.slice(0, 4).map(i => JSON.stringify(String(req.sentences[i] || "").slice(0, 60))).join(" | ") });
         }
         for (const i of empty) translations[i] = String(req.sentences[i] || "").trim();
     }
@@ -668,7 +687,8 @@ async function callGeminiUnit(req, apiKey, model, retries = 2, bill = null, onLa
                 contents: [{ parts: [{ text: user }] }],
                 generationConfig
             };
-            data = await geminiCall(model, apiKey, body, { timeoutMs, retries, backoffMs: 500, timeoutCooldownMs: 15000, onBilled, onLate });
+            const reserve = () => reserveText(metaOf(req), model, Math.ceil((sys.length + user.length) / 3.5), maxTokens, !req.refine && req.tier !== "strong");
+            data = await geminiCall(model, apiKey, body, { timeoutMs, retries, backoffMs: 500, timeoutCooldownMs: 15000, onBilled, onLate, reserve });
         } catch (e) {
             if (e.type === "invalid" && /thinking/i.test(e.message) && thinking) { noThinkingCfg.add(model); continue; }
             if (e.type === "invalid" && /schema|mime/i.test(e.message) && !unitSchemaUnsupported) { unitSchemaUnsupported = true; continue; }
@@ -726,7 +746,13 @@ function usagePatch(model, u) {
 }
 // prev: the estimate charged when this request timed out; its late answer replaces it
 // (lateCalls counts those, so the card can say how many estimates became real numbers)
+let counterEpoch = 0;
+const chargeOrigins = new WeakMap();
 function trackText(meta, model, u, prev, late = true) {
+    // A token count or late answer corrects the original charge, even across
+    // midnight or a user reset. Do not subtract it from a fresh display.
+    const origin = chargeOrigins.get(prev) || { day: localDay(), epoch: counterEpoch };
+    if (u.estimated) chargeOrigins.set(u, origin);
     const patch = usagePatch(model, u);
     if (prev) {
         const was = usagePatch(model, prev);
@@ -734,7 +760,7 @@ function trackText(meta, model, u, prev, late = true) {
         if (late) patch.lateCalls = 1;
         else patch.countedCalls = 1;
     }
-    track(meta, patch, model);
+    track(meta, patch, model, origin);
 }
 // Spend per day, by the machine's own calendar like "Hôm nay" (2.5.6). Until 2.5.5 it was keyed by
 // Google's billing day (Pacific time, 14 to 15 hours behind Vietnam), so this morning's spend sat
@@ -821,13 +847,19 @@ function addByModel(stats, model, patch) {
     const m = (stats.byModel || (stats.byModel = {}))[model] || (stats.byModel[model] = { calls: 0, inTok: 0, outTok: 0, usd: 0 });
     m.calls += patch.trCalls || 0; m.inTok += patch.inTok || 0; m.outTok += patch.outTok || 0; m.usd += patch.trUsd || 0;
 }
-function track(meta, patch, model) {
-    if (!ledgerLoaded) { ledgerReady.then(() => track(meta, patch, model)); return; }
+function track(meta, patch, model, origin) {
+    if (!ledgerLoaded) { ledgerReady.then(() => track(meta, patch, model, origin)); return; }
     rollDay();
-    for (const [k, v] of Object.entries(patch)) { ledger[k] = (ledger[k] || 0) + v; sessionStats[k] = (sessionStats[k] || 0) + v; }
-    if (model) { addByModel(ledger, model, patch); addByModel(sessionStats, model, patch); }
+    const pd = origin?.day || ledger.day;
+    const sameSession = !origin || origin.epoch === counterEpoch;
+    const sameDay = sameSession && pd === ledger.day;
+    for (const [k, v] of Object.entries(patch)) {
+        if (sameDay) ledger[k] = (ledger[k] || 0) + v;
+        if (sameSession) sessionStats[k] = (sessionStats[k] || 0) + v;
+    }
+    if (model && sameDay) addByModel(ledger, model, patch);
+    if (model && sameSession) addByModel(sessionStats, model, patch);
     if (HISTORY_KEYS.some(k => patch[k])) {
-        const pd = ledger.day;
         const h = history[pd] || (history[pd] = { byModel: {} });
         for (const k of HISTORY_KEYS) if (patch[k]) h[k] = (h[k] || 0) + patch[k];
         if (model) addByModel(h, model, patch);
@@ -835,7 +867,7 @@ function track(meta, patch, model) {
         days.slice(0, Math.max(0, days.length - HISTORY_DAYS)).forEach(k => delete history[k]);
     }
     const vk = meta && meta.videoKey;
-    if (vk) {
+    if (vk && sameDay) {
         const v = ledger.videos[vk] || (ledger.videos[vk] = { usd: 0, audioSec: 0, videoSec: 0, title: "" });
         v.usd += (patch.trUsd || 0) + (patch.ttsUsd || 0);
         v.audioSec += patch.audioSec || 0;
@@ -844,10 +876,12 @@ function track(meta, patch, model) {
         v.t = Date.now();
         const keys = Object.keys(ledger.videos);
         if (keys.length > 40) keys.sort((a, b) => ledger.videos[a].t - ledger.videos[b].t).slice(0, keys.length - 40).forEach(k => delete ledger.videos[k]);
+    }
+    if (vk) {
         const usd = (patch.trUsd || 0) + (patch.ttsUsd || 0);
         if (usd) {
             const s = videoSpend[vk] || (videoSpend[vk] = { title: "", videoSec: 0, t: 0, days: {} });
-            s.days[ledger.day] = (s.days[ledger.day] || 0) + usd;
+            s.days[pd] = (s.days[pd] || 0) + usd;
             if (meta.title) s.title = String(meta.title).slice(0, 80);
             if (meta.videoSec) s.videoSec = meta.videoSec;
             s.t = Date.now();
@@ -860,17 +894,39 @@ function track(meta, patch, model) {
     }
     saveLedgerSoon();
 }
-async function budgetState(meta, estUsd = 0) {
+const pendingText = new Set();
+async function budgetState(meta, estUsd = 0, booking = null) {
     await ledgerReady;
-    rollDay();
     const B = COST.BUDGET_DEFAULTS;
-    const cfg = await getSyncCfg({ budgetDailyUsd: B.daily, budgetVideoUsd: B.video });
-    const D = Math.max(0, Number(cfg.budgetDailyUsd) || 0), V = Math.max(0, Number(cfg.budgetVideoUsd) || 0);
-    const day = ledger.trUsd + ledger.ttsUsd;
-    const vid = meta && meta.videoKey && ledger.videos[meta.videoKey] ? ledger.videos[meta.videoKey].usd : 0;
-    const ratio = Math.max(D ? (day + estUsd) / D : 0, V ? (vid + estUsd) / V : 0);
-    const over = ratio > 1;
-    return { allowed: !over, level: over ? "over" : ratio >= B.warnAt ? "warn" : "ok", ratio, spentDay: day, spentVideo: vid, dailyBudget: D, videoBudget: V, runaway: D > 0 && day >= D * 2 };
+    const cfg = await getSyncCfg({ budgetDailyUsd: B.daily, budgetVideoUsd: B.video, budgetStrict: false });
+    // No await between reading reservations and booking this call, even across tabs.
+    rollDay();
+    const amount = (n, fallback) => (typeof n === "number" || (typeof n === "string" && n.trim())) &&
+        Number.isFinite(+n) && +n >= 0 ? +n : fallback;
+    const D = amount(cfg.budgetDailyUsd, B.daily), V = amount(cfg.budgetVideoUsd, B.video);
+    // Resetting the displayed counters must not renew the daily allowance.
+    const recorded = history[ledger.day];
+    const day = Math.max(0, ledger.trUsd + ledger.ttsUsd,
+        (Number(recorded?.trUsd) || 0) + (Number(recorded?.ttsUsd) || 0));
+    const key = meta?.videoKey;
+    const vid = key ? videoSpend[key]?.days?.[ledger.day] ?? ledger.videos[key]?.usd ?? 0 : 0;
+    let held = 0, heldVideo = 0;
+    for (const p of pendingText) {
+        held += p.usd;
+        if (key && key === p.key) heldVideo += p.usd;
+    }
+    const ratio = Math.max(D ? (day + held + estUsd) / D : 0, V ? (vid + heldVideo + estUsd) / V : 0);
+    const over = ratio >= 1;
+    const runaway = D > 0 && day + held >= D * 2;
+    const strict = cfg.budgetStrict === true;
+    if (booking && !runaway && (!over || (booking.standard && !strict))) pendingText.add(booking);
+    return { allowed: !over, level: over ? "over" : ratio >= B.warnAt ? "warn" : "ok", ratio, spentDay: day, spentVideo: vid, dailyBudget: D, videoBudget: V, runaway, strict, pendingUsd: held };
+}
+async function reserveText(meta, model, input, output, standard = false) {
+    const booking = { key: meta.videoKey, usd: COST.estimateTextCost(model, input, output), standard };
+    await budgetState(meta, booking.usd, booking);
+    if (!pendingText.has(booking)) throw new GeminiError("budget", "Đã chạm ngân sách ước tính");
+    return () => pendingText.delete(booking);
 }
 const metaOf = req => ({ videoKey: req.videoKey || "", videoSec: Number(req.videoSec) || 0, title: req.videoTitle || "" });
 
@@ -891,20 +947,73 @@ async function unitCacheKey(req, model, legacy) {
         "tr", TR_PROMPT_VERSION, "en", "vi", model,
         (src || []).map(N),
         ...(legacy ? [(req.placeholders || []).map(p => p.term)] : (req.protectFp ? ["gl:" + req.protectFp] : [])),
+        ...(req.deferredGlossary?.length ? ['deferred:' + [...req.deferredGlossary].sort().join(',')] : []),
         N(c.domain), N(c.topic).slice(0, 120), N(c.prevSource).slice(-200), N(c.nextSource).slice(0, 120),
         // source text, so deterministic; only when present, so every key without it stays as it was
         ...(c.refSource ? [N(c.refSource).slice(0, 200)] : []),
         // the first person asked for (2.7.4): a line read with it is not the one read without
         ...(c.selfRef ? ["self:" + c.selfRef] : []),
-        ...(c.register ? ["reg:" + c.register] : [])
+        ...(c.register ? ["reg:" + c.register] : []),
+        ...(new Set((c.segmentDomains || []).map(d => d.primary)).size > 1 ? ["segments:" + c.segmentDomains.map(d => d.primary).join(',')] : [])
     ]);
 }
 
 // Hai yêu cầu dịch giống hệt nhau cùng lúc (luồng dịch trước + luồng thời gian thực,
 // hai tab cùng video) chỉ gọi Gemini MỘT lần.
 const unitInFlight = new Map();
+let translationEpoch = 0, audioEpoch = 0, unitSequence = 0;
+const workerRun = globalThis.crypto?.randomUUID?.() || String(Date.now()) + Math.random();
+
+// The order is assigned before any storage or network wait. Comparing inside the
+// mutation queue prevents two tabs from both accepting the same draft revision.
+const pendingDrafts = new Map();
+function writeDraft(key, req, entry) {
+    const revision = workerRun + "/" + req.sequence;
+    const newer = current => {
+        if (req.epoch !== translationEpoch) return false;
+        const [owner, order] = String(current?.revision || "").split("/");
+        return owner !== workerRun || Number(order) < req.sequence;
+    };
+    if (!newer(pendingDrafts.get(key)) || !newer(caches.tr.l1Get(key))) return null;
+    // A second tab can open after the first receives its reply but before the
+    // guarded write has reached RAM. Bridge only the bounded write lifetime.
+    const draft = { ...entry, revision };
+    pendingDrafts.set(key, draft);
+    let rejected = false;
+    caches.tr.set(key, draft, {}, current => {
+        rejected = !newer(current);
+        return !rejected;
+    }).then(saved => {
+        if (pendingDrafts.get(key) !== draft) return;
+        pendingDrafts.delete(key);
+        // A failed disk read must not cause another paid call in this worker.
+        // Keep a RAM-only copy, never overwrite an explicitly newer record.
+        if (!saved && !rejected && newer(caches.tr.l1Get(key))) {
+            caches.tr.invalidate(key);
+            caches.tr.l1Set(key, draft);
+        }
+    });
+    return revision;
+}
+
+// Validate current and migrated keys. Keep usable legacy drafts without replaying a
+// contradicted fact or a locally translated note in a speech slot.
+function usableUnit(hit, sources) {
+    if (!Array.isArray(hit?.translations) || hit.translations.length !== sources.length) return null;
+    const q = globalThis.CST_QUALITY;
+    for (let i = 0; i < sources.length; i++) {
+        const raw = hit.translations[i];
+        if (typeof raw !== "string" || (!raw.trim() && sources[i])) return null;
+        if (!q || hit.aligned) continue;
+        const text = raw.replace(/\[\[__T(\d+)__\]\]/g, (token, id) => hit.placeholders?.[id]?.term || token);
+        if (q.legacyConflict(sources[i], text)) return null;
+    }
+    if (!hit.aligned && q?.legacyShiftedRows?.(sources, hit.translations).length) return null;
+    return hit;
+}
 
 async function handleTranslateUnit(request) {
+    const epoch = translationEpoch, sequence = ++unitSequence;
     const sentences = (request.sentences || []).map(s => String(s || "").trim());
     if (!sentences.length || sentences.every(s => !s)) return { ok: true, translations: sentences.map(() => ""), engine: "none" };
 
@@ -916,7 +1025,7 @@ async function handleTranslateUnit(request) {
     const unavailable = await isUnavailableFn(cfg.geminiApiKey);
     const chain = COST.modelChain(tier, cfg, cfg.costMode, unavailable);
     const source = Array.isArray(request.source) && request.source.length === sentences.length ? request.source.map(x => String(x || "").trim()) : null;
-    const req = { ...request, sentences, ...(source ? { source } : {}) };
+    const req = { ...request, epoch, sequence, sentences, ...(source ? { source } : {}) };
     // 1-2. CACHE (RAM -> IndexedDB) theo ĐÚNG model sẽ được gọi (model đầu chuỗi, đã bỏ
     // các model key không gọi được). Lượt dịch lại (refine) thì bỏ qua cache.
     // The later models of the chain are looked up too, but only those priced at or above the first:
@@ -931,20 +1040,26 @@ async function handleTranslateUnit(request) {
         if (key) {
             // the first model alone first (the usual hit), then the rest at once: a slow store
             // costs at most two read timeouts before Gemini is asked
-            const first = await caches.tr.get(key);
-            const rest = first ? [] : await Promise.all(keys.slice(1).map(k => (k ? caches.tr.get(k) : null)));
+            const readUnit = async k => {
+                if (!k) return null;
+                const hit = pendingDrafts.get(k) || await caches.tr.get(k);
+                return usableUnit(pendingDrafts.get(k) || hit, source || sentences);
+            };
+            const first = await readUnit(key);
+            const rest = first ? [] : await Promise.all(keys.slice(1).map(readUnit));
             let at = first ? 0 : rest.findIndex(Boolean) + 1;
             let hit = first || rest[at - 1];
             // a window saved before this change sits under the key that held the codes: found there, it is
             // copied to the new key with the terms it was translated with, so the next glossary update
             // leaves it alone
-            if (!hit && source) {
+            if (!hit && source && !req.customGlossary) {
                 const old = await Promise.all(models.map(m => unitCacheKey(req, m, true).catch(() => null)));
-                const found = await Promise.all(old.map(k => (k ? caches.tr.get(k) : null)));
+                const found = await Promise.all(old.map(readUnit));
                 const j = found.findIndex(Boolean);
                 if (j >= 0) {
                     hit = { ...found[j], placeholders: req.placeholders || [] };
-                    if (keys[j]) caches.tr.set(keys[j], hit);
+                    if (keys[j] && epoch === translationEpoch) caches.tr.set(keys[j], hit, {},
+                        current => !usableUnit(current, source || sentences));
                     at = j;
                 }
             }
@@ -955,7 +1070,7 @@ async function handleTranslateUnit(request) {
                 const got = await Promise.race([late, sleep(LATE_JOIN_MS).then(() => null)]);
                 if (got) { track(meta, { hitsTr: 1, avoided: 1 }); return { ok: true, ...got, fromCache: true, latency: Date.now() - t0, cacheKey: key }; }
             }
-            const flightKey = `${key}|${tier}|${!!request.wantTerms}`;
+            const flightKey = `${epoch}|${key}|${tier}|${!!request.wantTerms}`;
             if (unitInFlight.has(flightKey)) { track(meta, { avoided: 1 }); return unitInFlight.get(flightKey); }
             const p = translateUnitMiss(req, sentences, cfg, tier, meta, budget).finally(() => unitInFlight.delete(flightKey));
             unitInFlight.set(flightKey, p);
@@ -980,13 +1095,24 @@ function lateAnswerKeeper(req, model, tier) {
     return {
         keep(answer) {
             if (!answer) return settle(null);
-            const entry = { ...answer, engine: "gemini", model, tier, placeholders: req.placeholders || [] };
-            keyP.then(k => { if (k && caches) caches.tr.set(k, entry); settle(entry); });
+            const entry = { ...answer, engine: "gemini", model, tier, placeholders: req.placeholders || [], aligned: true };
+            keyP.then(async k => {
+                if (req.epoch !== translationEpoch) return settle(null);
+                let existing;
+                if (k && caches) {
+                    entry.revision = workerRun + "/" + req.sequence;
+                    await caches.tr.set(k, entry, {}, current => {
+                        existing = usableUnit(current, req.source || req.sentences);
+                        return !existing && req.epoch === translationEpoch;
+                    });
+                }
+                settle(req.epoch === translationEpoch ? existing || entry : null);
+            }).catch(() => settle(null));
         },
         // called when the request timed out: from now on a twin request can wait for this answer
         async expect() {
             const k = key || await keyP;
-            if (!k) return;
+            if (!k || req.epoch !== translationEpoch) return;
             lateUnits.set(k, done);
             const drop = setTimeout(() => settle(null), LATE_WAIT_MS + 1000);
             if (drop && drop.unref) drop.unref();
@@ -1003,12 +1129,17 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
     // TÍNH LẠI chuỗi và dùng ngay model Gemini kế tiếp; chỉ khi không còn model Gemini
     // nào gọi được (hoặc lỗi khác) mới dùng Google dự phòng.
     let aiFailedReason = null, aiFailedDetail = "";
+    let partial = null;
     let firstTried = null;
     // Google by choice (Gemini off, no key) is the translation the viewer asked for: "google", kept
     // by the per-video cache. Google because Gemini failed or the budget ran out: "google_fallback",
     // shown now but not kept, so the next visit asks Gemini again (1.7.3; "google" was unreachable).
     let byChoice = false;
-    if (budget.runaway) {
+    if (request.refine && !budget.allowed) {
+        return { ok: false, errorType: "budget", budget: budget.level, error: "Đã chạm ngân sách, giữ bản dịch hiện tại" };
+    } else if (budget.strict && !budget.allowed && cfg.useAi && cfg.geminiApiKey) {
+        aiFailedReason = "Đã chạm ngân sách, tạm dùng bản dịch miễn phí";
+    } else if (budget.runaway) {
         aiFailedReason = "Đã vượt gấp đôi ngân sách ngày, tạm dùng bản dịch miễn phí";
     } else if (cfg.useAi && cfg.geminiApiKey) {
         const tried = new Set();
@@ -1020,20 +1151,31 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
             if (!firstTried) firstTried = model;
             const late = request.refine ? null : lateAnswerKeeper({ ...request, sentences }, model, tier);
             try {
-                const r = await callGeminiUnit({ ...request, sentences }, cfg.geminiApiKey, model, model === firstTried ? 2 : 0, (u, prev, isLate) => trackText(meta, model, u, prev, isLate), late && late.keep);
+                const r = await callGeminiUnit({ ...request, sentences, tier }, cfg.geminiApiKey, model, model === firstTried ? 2 : 0, (u, prev, isLate) => trackText(meta, model, u, prev, isLate), late && late.keep);
                 r.tier = tier;
                 if (model !== firstTried) r.fallbackFrom = firstTried;
                 // Lưu theo ĐÚNG model đã tạo bản dịch; chỉ lưu kết quả đã kiểm tra hợp lệ.
                 // Không chờ ghi xong (RAM có ngay) -> IndexedDB chậm không làm trễ phụ đề.
                 let key = null;
-                if (caches) {
+                if (caches && !request.refine) {
                     try { key = await unitCacheKey({ ...request, sentences }, model); } catch (e) { key = null; }
-                    if (key) caches.tr.set(key, { translations: r.translations, terms: r.terms, engine: r.engine, model: r.model, tier: r.tier, placeholders: request.placeholders || [] });
+                    if (key && request.epoch === translationEpoch) r.revision = writeDraft(key, request, { translations: r.translations, terms: r.terms, engine: r.engine, model: r.model, tier: r.tier, placeholders: request.placeholders || [], aligned: true });
                 }
                 return { ok: true, ...r, cacheKey: key, budget: budget.level };
             } catch (e) {
                 aiFailedReason = e.message;
+                if (e.type === "budget" && tier === "strong" && !request.refine && !budget.strict) {
+                    // A parallel tab may have used the remaining allowance during cache lookup.
+                    tier = "cheap";
+                    continue;
+                }
+                if (e.type === "budget" && request.refine) return { ok: false, errorType: "budget", budget: "over", error: e.message };
                 aiFailedDetail = e.detail || "";
+                // Keep a single aligned answer, never splice competing Gemini interpretations.
+                if (Array.isArray(e.partialTranslations) && e.partialTranslations.length === sentences.length &&
+                    (!partial || e.partialTranslations.filter(Boolean).length > partial.filter(Boolean).length)) {
+                    partial = e.partialTranslations;
+                }
                 if (e.type === "timeout" && late) late.expect();
                 // The next model of the chain is tried when this failure belongs to this model and
                 // passes: gone for this key (404), its own rate limit or daily quota, overloaded
@@ -1062,10 +1204,22 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
     // and asks again later) instead of failing the window: one bad sentence used to blank all 16,
     // and Coursera then re-sent each line alone, a Gemini call apiece.
     const tStart = Date.now();
-    const translations = await googleTranslateAll(sentences);
+    const missing = sentences.map((_, i) => partial && partial[i] ? -1 : i).filter(i => i >= 0);
+    let repaired;
+    const providers = new Set();
+    const sourceLang = /^[a-z]{2,3}(?:-[a-z]+)?$/i.test(request.sourceLang || "") ? request.sourceLang : "auto";
+    try { repaired = await googleTranslateAll(missing.map(i => sentences[i]), providers, sourceLang); }
+    catch (error) {
+        if (!partial || !partial.some(Boolean)) throw error;
+        repaired = missing.map(() => "");
+    }
+    const translations = partial ? partial.slice() : sentences.map(() => "");
+    missing.forEach((i, k) => { translations[i] = repaired[k] || ""; });
     return {
         ok: true, translations, terms: [],
-        engine: byChoice ? "google" : "google_fallback",
+        ...(!byChoice ? { fallbackIndexes: missing } : {}),
+        engine: providers.has("mymemory") ? (byChoice ? "mymemory" : "mymemory_fallback") : (byChoice ? "google" : "google_fallback"),
+        providers: [...providers],
         fallbackReason: aiFailedReason,
         ...(aiFailedDetail ? { fallbackDetail: aiFailedDetail } : {}),
         latency: Date.now() - tStart
@@ -1074,10 +1228,17 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
 
 // Content script đã dịch lại / đưa lên model mạnh: ghi đè bản cuối cùng vào cache
 async function handleTranslateUnitStore(req) {
-    if (!caches || !req.cacheKey || !Array.isArray(req.translations)) return { ok: false };
-    // Bản content gửi về đã khôi phục thuật ngữ -> đánh dấu "restored" để không khôi phục lần nữa
-    await caches.tr.set(req.cacheKey, { translations: req.translations, terms: req.terms || [], engine: "gemini", model: req.model || "", tier: req.tier || "cheap", refined: true, restored: true });
-    return { ok: true };
+    if (!caches || !req.cacheKey || !Array.isArray(req.translations) || !req.translations.length ||
+        req.translations.some(t => typeof t !== "string" || !t.trim())) return { ok: false };
+    if (typeof req.revision !== "string" || !req.revision ||
+        (req.expectedCount != null && req.expectedCount !== req.translations.length)) return { ok: false };
+    // The page has restored terms already. Consume this exact draft only once.
+    const saved = await caches.tr.set(req.cacheKey, {
+        translations: req.translations, terms: req.terms || [], engine: "gemini", model: req.model || "",
+        tier: req.tier || "cheap", refined: true, restored: true, aligned: true, revision: req.revision + "/final"
+    }, {}, current => current?.revision === req.revision && !current.refined &&
+        current.translations?.length === req.translations.length);
+    return { ok: !!saved };
 }
 
 // ============================================================
@@ -1116,6 +1277,8 @@ function ttsRequestProblem(req) {
 }
 
 function bytesToBase64(bytes) {
+    // Avoid the intermediate binary string and argument arrays on large WAVs.
+    if (typeof bytes.toBase64 === "function") return bytes.toBase64();
     let s = "";
     for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(s);
@@ -1132,7 +1295,7 @@ function base64ToBytesBg(b64) {
 // added up. Order of the reply follows parts.
 async function cachedParts(parts) {
     const recs = await Promise.all(parts.map(p => caches.audio.get(p.key).catch(() => null)));
-    if (recs.some(rec => !rec || !rec.wav)) return null;
+    if (!recs.every(CST_CACHE.usableAudio)) return null;
     return parts.map((p, i) => ({ key: p.key, wav: recs[i].wav, duration: recs[i].duration, sampleRate: recs[i].sampleRate }));
 }
 
@@ -1152,7 +1315,9 @@ function splitTtsAudio(b64OrBytes, mime, sr, parts, opts = {}) {
     const split = AUDIO.splitBySilence(samples, sr, parts.map(p => p.weight || 1));
     if (parts.length > 1 && split.confidence < 0.5) return null;
     return parts.map((p, k) => {
-        let piece = AUDIO.slice(samples, sr, split.parts[k].start, split.parts[k].end);
+        // The common single-line request owns the entire decoded Float32Array.
+        // No sibling segment can observe its processing, so avoid copying it.
+        let piece = parts.length === 1 ? samples : AUDIO.slice(samples, sr, split.parts[k].start, split.parts[k].end);
         if (opts.text && parts.length === 1 && AUDIO.shapePauses) piece = AUDIO.shapePauses(piece, sr, opts.text, { maxPause: opts.maxPause, breath: opts.breath, slack: opts.slack }).samples;
         else if (opts.maxPause) piece = AUDIO.compressPauses(piece, sr, { maxPause: opts.maxPause });
         const clean = AUDIO.prepareSpeech(piece, sr);
@@ -1165,14 +1330,43 @@ function partsReply(parts, extra) {
 }
 
 // req: { text, voice, model, jobId, parts:[{ key, weight }] }
-//   parts có mặt (lồng tiếng): kiểm tra kho trước, lưu kho TRƯỚC khi trả lời
+//   Dubbing: check the store first. Preserve paid takes before replying.
+//   Free local takes use the same store without waiting for the disk.
 //   không có parts (nghe thử trong Cài đặt): trả audio thô, không lưu
-async function handleSynthesizeSpeech(req) {
+// Retain revisions only while a key has requests in progress. After a per-video deletion
+// a fresh render must neither join nor reuse an older flight, even during its hash lookup.
+const activeAudioKeys = new Map();
+function currentAudioPart(req, key) {
+    return req.audioEpoch === audioEpoch && req.audioRevisions.get(key) === activeAudioKeys.get(key)?.revision;
+}
+function claimAudioKey(req, key) {
+    if (req.audioRevisions.has(key)) return;
+    const active = activeAudioKeys.get(key) || { revision: 0, readers: 0 };
+    active.readers++;
+    activeAudioKeys.set(key, active);
+    req.audioRevisions.set(key, active.revision);
+}
+async function withAudioRead(req, run) {
+    const audioRevisions = new Map();
+    try { return await run({ ...req, audioEpoch, audioRevisions }); }
+    finally {
+        for (const key of audioRevisions.keys()) {
+            if (--activeAudioKeys.get(key).readers === 0) activeAudioKeys.delete(key);
+        }
+    }
+}
+
+function handleSynthesizeSpeech(req) {
+    return withAudioRead(req, runSpeechRequest);
+}
+
+async function runSpeechRequest(req) {
     const text = String(req.text || "").slice(0, 6000);
     if (!text.trim()) return { ok: false, errorType: "invalid", error: "Không có lời thoại" };
     const problem = ttsRequestProblem(req);
     if (problem) return { ok: false, errorType: "invalid", error: `Yêu cầu tạo giọng không hợp lệ (${problem})` };
     const parts = caches && AUDIO && Array.isArray(req.parts) && req.parts.length ? req.parts : null;
+    if (parts) for (const { key } of parts) claimAudioKey(req, key);
     const engine = req.engine === LOCAL.id ? LOCAL.id : "gemini";
     // Paid voice switched off (cost-policy PAID_TTS): never call Gemini TTS, from any page
     if (engine !== LOCAL.id && !COST.PAID_TTS) return { ok: false, errorType: "disabled", error: "Giọng Gemini trả phí đã tắt, chỉ dùng giọng VieNeu" };
@@ -1182,7 +1376,8 @@ async function handleSynthesizeSpeech(req) {
     if (earlyOwner) ttsRegistering.set(jobId, false);
     let reqKey, stoppedEarly = false;
     try {
-        reqKey = await CST_CACHE.hashKey(["ttsreq", AUDIO_CACHE_VERSION, engine, req.model || "", req.voice || "", text, req.speak || "", parts ? parts.map(p => p.key) : null]);
+        reqKey = await CST_CACHE.hashKey(["ttsreq", AUDIO_CACHE_VERSION, req.audioEpoch, engine, req.model || "", req.voice || "", text, req.speak || "", parts ? parts.map(p => p.key) : null]);
+        if (parts) reqKey += ":" + [...req.audioRevisions.values()].join(",");
     } finally {
         stoppedEarly = ttsRegistering.get(jobId) === true;
         if (earlyOwner) ttsRegistering.delete(jobId);
@@ -1207,6 +1402,7 @@ async function handleSynthesizeSpeech(req) {
             // Kho audio: đủ mọi đoạn thì trả luôn, không gọi TTS
             if (parts) {
                 const hit = await cachedParts(parts);
+                if (!parts.every(p => currentAudioPart(req, p.key))) return ttsAborted();
                 if (hit) { track(metaOf(req), { hitsAudio: parts.length, avoided: 1 }); return partsReply(hit, { fromCache: true }); }
             }
             return engine === LOCAL.id ? synthesizeLocal(req, text, parts, controller.signal) : synthesize(req, text, parts, controller.signal);
@@ -1292,7 +1488,11 @@ async function synthesize(req, text, parts, signal) {
             if (!pieces) return { ok: false, errorType: "split", error: "Không cắt được audio theo từng đoạn" };
             // LƯU KHO NGAY: tab đóng, người dùng tua đi, tin nhắn trả lời bị mất...
             // thì audio đã trả tiền vẫn còn, lần sau không phải tạo lại.
-            for (const p of pieces) await caches.audio.set(p.key, { wav: p.wav, duration: p.duration, sampleRate: p.sampleRate });
+            for (const p of pieces) {
+                if (req.audioEpoch !== audioEpoch) break;
+                if (!currentAudioPart(req, p.key)) continue;
+                await caches.audio.set(p.key, { wav: p.wav, duration: p.duration, sampleRate: p.sampleRate });
+            }
             return partsReply(pieces, { model, budget: budget.level });
         }
         if (last && last.type === "no_audio") break;
@@ -1339,7 +1539,7 @@ function localMarkWarm() {
     localLastOk = Date.now();
     if (sessionArea) { try { sessionArea.set({ [LOCAL_LAST_OK_KEY]: localLastOk }); } catch (e) { /* in-memory is enough */ } }
 }
-async function handleLocalTtsStatus() {
+async function handleLocalTtsStatus(req = {}) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1500);
     try {
@@ -1347,10 +1547,11 @@ async function handleLocalTtsStatus() {
         const data = await res.json().catch(() => ({}));
         const running = res.ok && data.status === "ok";
         let model = "";
-        if (running) {
+        // The player only needs readiness; model metadata is for diagnostics.
+        if (running && req.playback !== true) {
             try { const m = await (await fetch(LOCAL.url + "/v1/models", { signal: controller.signal })).json(); model = ((m.data || [])[0] || {}).id || ""; } catch (e) { model = ""; }
         }
-        return { ok: true, running, backend: data.backend || "", model, busy: (data.active || 0) + (data.waiting || 0), rtf: Math.round(tocDoTaoGiong() * 100) / 100 };
+        return { ok: true, running, backend: data.backend || "", model, busy: (data.active || 0) + (data.waiting || 0), rtf: Math.round(tocDoTaoGiong() * 100) / 100, samples: localSpeed.gan.length };
     } catch (e) {
         return { ok: true, running: false, error: "Máy chủ VieNeu chưa chạy" };
     } finally {
@@ -1430,13 +1631,16 @@ async function localPump() {
     }
 }
 
-// Thời gian chờ theo độ dài câu: bình thường tạo 1 giây lời mất ~0,25 giây (M3). Một lượt vượt
-// xa mức đó là mô hình bị kẹt (log thật: 6 giây audio mất 45 giây, chặn mọi câu khác) ->
-// hủy sớm và tạo lại, thay vì chờ 45 giây rồi bỏ câu.
-function localTimeoutMs(text) {
+// A busy machine can legitimately take longer than real time. Require multiple
+// warm samples and use the median so one stall cannot slow the following queue.
+// Only the existing retry after a timeout gets extra room for a sudden load spike.
+function localTimeoutMs(text, afterTimeout = false) {
     const syl = String(text || "").split(/\s+/).filter(Boolean).length;
     const audioSec = syl / 3.2;
-    return Math.round(Math.min(45, Math.max(8, 4 + audioSec * 0.9)) * 1000);
+    const recent = localSpeed.gan;
+    const median = recent.length >= 3 ? [...recent].sort((a,b) => a-b)[(recent.length - 1) >> 1] : 0;
+    const allowance = Math.max(afterTimeout ? 2 : 0.9, Math.min(2, median * 1.35));
+    return Math.round(Math.min(45, Math.max(8, 4 + audioSec * allowance)) * 1000);
 }
 
 // The server is down: name this OS's way to start it. cst-start.command, which the attempt's own
@@ -1450,7 +1654,9 @@ async function synthesizeLocal(req, text, parts, signal) {
     let last = null;
     // Kẹt / audio bất thường: thử lại một lần (lấy mẫu ngẫu nhiên nên lần sau thường bình thường)
     for (let attempt = 0; attempt < 2; attempt++) {
-        last = await localSerial(() => synthesizeLocalOnce(req, text, parts, signal), signal);
+        const queuedAt = Date.now();
+        const afterTimeout = last?.errorType === "timeout";
+        last = await localSerial(() => synthesizeLocalOnce(req, text, parts, signal, queuedAt, afterTimeout), signal);
         // a dropped connection mid-body is as passing as a stuck take: free, so tried once more
         if (last.ok || !(last.errorType === "timeout" || last.errorType === "runaway" || last.errorType === "dropped")) return withStartHint(last);
         if (signal && signal.aborted) break;
@@ -1502,12 +1708,12 @@ function localHighPass(voice) {
 // seeked to, 3 to 5 s, for a take that needed ~1 s more. A finished take goes to the store.
 const LOCAL_KEEP_RUNNING_S = 4;
 
-async function synthesizeLocalOnce(req, text, parts, signal) {
+async function synthesizeLocalOnce(req, text, parts, signal, queuedAt = Date.now(), afterTimeout = false) {
     const controller = new AbortController();
     let timedOut = false;
     // Cold: a long limit, so the page-in is not cut off and started again
     const cold = await localIsCold();
-    const limit = cold ? Math.max(localTimeoutMs(text), LOCAL_COLD_TIMEOUT_MS) : localTimeoutMs(text);
+    const limit = cold ? LOCAL_COLD_TIMEOUT_MS : localTimeoutMs(text, afterTimeout);
     let timer = null;
     let sentAt = 0;                     // the server holds this request (its slot is taken)
     // How far the take got, for the error code (1.8.9): a failure before any reply is a server that
@@ -1552,6 +1758,8 @@ async function synthesizeLocalOnce(req, text, parts, signal) {
         }
         stage = "body";
         const bytes = new Uint8Array(await res.arrayBuffer());
+        const generatedAt = Date.now();
+        const timing = { queueMs: Math.max(0, sentAt - queuedAt), generationMs: Math.max(0, generatedAt - sentAt), cold };
         stage = "process";
         if (bytes.length < 2000) return { ok: false, errorType: "no_audio", error: "VieNeu không trả audio" };
         const sr = LOCAL.sampleRate;
@@ -1559,14 +1767,16 @@ async function synthesizeLocalOnce(req, text, parts, signal) {
         // Audio dài bất thường so với lời thoại (mô hình lặp / kéo dài âm): không dùng
         const syl = String(text || "").split(/\s+/).filter(Boolean).length;
         if (syl >= 3 && audioSec > 2.5 + syl / 1.6) return { ok: false, errorType: "runaway", error: `audio dài bất thường (${audioSec.toFixed(1)} giây cho ${syl} âm tiết)` };
-        if (!cold) ghiTocDoTao((Date.now() - t0) / 1000, audioSec);
+        timing.rawAudioSeconds = audioSec;
+        if (!cold && timing.generationMs < 60000) ghiTocDoTao(timing.generationMs / 1000, audioSec);
         localMarkWarm();
         track(metaOf(req), { localSec: audioSec });
         const mime = `audio/L16;rate=${sr}`;
         if (!parts) {
             // Nghe thử trong Cài đặt: cùng cách xử lý như khi lồng tiếng (rút khoảng lặng dài)
             const one = splitTtsAudio(bytes, mime, sr, [{ key: "_", weight: 1 }], { maxPause: LOCAL.maxPause, text, clean: true, hpHz: localHighPass(req.voice) });
-            return { ok: true, audio: bytesToBase64(one[0].wav), mimeType: "audio/wav", sampleRate: sr, model: LOCAL.model };
+            timing.processingMs = Date.now() - generatedAt;
+            return { ok: true, audio: bytesToBase64(one[0].wav), mimeType: "audio/wav", sampleRate: sr, model: LOCAL.model, timing };
         }
         // Câu dày chữ: engine xin khoảng nghỉ ngắn hơn (không bỏ chữ); giới hạn trong [0,1 ; mặc định]
         const maxPause = req.maxPause ? Math.max(0.1, Math.min(LOCAL.maxPause, Number(req.maxPause) || LOCAL.maxPause)) : LOCAL.maxPause;
@@ -1577,9 +1787,14 @@ async function synthesizeLocalOnce(req, text, parts, signal) {
         const slack = !req.maxPause && Number(req.slack) > 0 ? Math.min(2, Number(req.slack)) : 0;
         const pieces = splitTtsAudio(bytes, mime, sr, parts, { maxPause, text, breath, slack, clean: true, hpHz: localHighPass(req.voice) });
         if (!pieces) return { ok: false, errorType: "split", error: "Không cắt được audio theo từng đoạn" };
-        // stored together; a write never throws and is capped (cst-cache WRITE_TIMEOUT_MS)
-        await Promise.all(pieces.map(p => caches.audio.set(p.key, { wav: p.wav, duration: p.duration, sampleRate: p.sampleRate })));
-        return partsReply(pieces, { model: LOCAL.model });
+        // A slow disk or the initial store scan must not occupy VieNeu's only slot.
+        for (const p of pieces) {
+            if (currentAudioPart(req, p.key)) {
+                caches.audio.queueAudio(p.key, { wav: p.wav, duration: p.duration, sampleRate: p.sampleRate });
+            }
+        }
+        timing.processingMs = Date.now() - generatedAt;
+        return partsReply(pieces, { model: LOCAL.model, timing });
     } catch (e) {
         if (timedOut) return { ok: false, errorType: "timeout", error: `VieNeu quá ${Math.round(limit / 1000)} giây chưa tạo xong` };
         if (signal && signal.aborted) return ttsAborted();
@@ -1593,24 +1808,42 @@ async function synthesizeLocalOnce(req, text, parts, signal) {
 }
 
 // Xóa audio đã lưu của MỘT video (trang gửi danh sách khóa audio của các đoạn trong video đó)
+let resetSeq = 0;
+// A worker can sleep or restart. Send a unique, content-free signal on the
+// shared storage event bus to retire old page copies without a tab permission.
+function notifyCacheReset(name) {
+    return progressStorage("set", { [name]: workerRun + "/" + ++resetSeq });
+}
 async function handleAudioCacheDelete(req) {
     if (!caches) return { ok: true, removed: 0 };
     // keys checked like the reads (1.9.1): a non-array threw inside the handler, over-long or repeated
     // keys were sent to IndexedDB one by one
     if (!Array.isArray(req.keys)) return { ok: false, errorType: "invalid", error: "Danh sách khóa không hợp lệ", removed: 0 };
-    const keys = [...new Set(req.keys.filter(k => typeof k === "string" && k.length > 0 && k.length <= TTS_KEY_MAX))].slice(0, 5000);
-    return { ok: true, removed: await caches.audio.remove(keys) };
+    // removeNow intersects the candidate set with stored metadata in one scan. A long video
+    // can generate tens of thousands of candidate keys even when very few are stored.
+    const keys = [...new Set(req.keys.filter(k => typeof k === "string" && k.length > 0 && k.length <= TTS_KEY_MAX))];
+    for (const key of keys) {
+        const active = activeAudioKeys.get(key);
+        if (active) active.revision++;
+    }
+    const removed = await caches.audio.remove(keys, { strict: true });
+    if (keys.length) await notifyCacheReset(cachePolicy.audioResetKey);
+    return { ok: true, removed };
 }
 
-async function handleAudioCacheGet(req) {
+function handleAudioCacheGet(req) {
+    return withAudioRead(req, readAudioBatch);
+}
+async function readAudioBatch(req) {
     if (!caches) return { ok: true, hits: {} };
-    const hits = {};
+    const hits = Object.create(null);
     // Validated and read together: a page lookup of 8 keys on a wedged store took 8 x 1.5 s
-    const keys = [...new Set((Array.isArray(req.keys) ? req.keys : []).filter(k => typeof k === "string" && k.length > 0 && k.length <= 256))].slice(0, 12);
+    const keys = [...new Set((Array.isArray(req.keys) ? req.keys : []).filter(k => typeof k === "string" && k.length > 0 && k.length <= TTS_KEY_MAX))].slice(0, TTS_MAX_PARTS);
+    for (const key of keys) claimAudioKey(req, key);
     const recs = await Promise.all(keys.map(k => caches.audio.get(k).catch(() => null)));
     keys.forEach((k, i) => {
         const rec = recs[i];
-        if (rec && rec.wav && rec.wav.length) hits[k] = { wav: bytesToBase64(rec.wav), duration: rec.duration, sampleRate: rec.sampleRate };
+        if (currentAudioPart(req, k) && CST_CACHE.usableAudio(rec)) hits[k] = { wav: bytesToBase64(rec.wav), duration: rec.duration, sampleRate: rec.sampleRate };
     });
     const n = Object.keys(hits).length;
     if (n) track(metaOf(req), { hitsAudio: n, avoided: n });
@@ -1626,44 +1859,69 @@ async function handleAudioCacheGet(req) {
 const REVIEW_MARK = { until: 1791127534084, videos: 45 };      // 2026-10-05, the 6-video batch (2.4.7)
 const YT_SAVED_MAX = 100;
 async function localCacheBytes() {
-    const all = await new Promise(r => chrome.storage.local.get(null, r));
-    let bytes = 0, count = 0;
+    const all = await progressStorage("get", null);
+    let bytes = 0;
+    const keys = [];
     const videos = { count: 0, bytes: 0, fresh: 0, max: YT_SAVED_MAX, reviewed: REVIEW_MARK.videos, until: REVIEW_MARK.until };
     for (const [k, v] of Object.entries(all)) {
-        if (!/^ytcache|^cscache|^ctxterms_/.test(k)) continue;
+        if (!/^ytcache|^cscache|^ctxterms_|^cstprogress/.test(k)) continue;
         const chars = JSON.stringify(v).length;
         bytes += chars * 2;
-        count++;
+        keys.push(k);
         if (!/^ytcache4_/.test(k)) continue;
         videos.count++;
         videos.bytes += Math.round(chars * 1.15);              // UTF-8, as youtube.js ytCacheBytes
         if (((v && v.luc) || 0) > REVIEW_MARK.until) videos.fresh++;
     }
-    return { bytes, count, videos, keys: Object.keys(all).filter(k => /^ytcache|^cscache|^ctxterms_/.test(k)) };
+    return { bytes, count: keys.length, videos, keys };
 }
 
 async function handleCacheStats() {
     if (!caches) return { ok: false, error: "Không có IndexedDB" };
-    const [tr, audio, local] = await Promise.all([caches.tr.info(), caches.audio.info(), localCacheBytes()]);
-    return { ok: true, tr, audio, local: { bytes: local.bytes, count: local.count }, videos: local.videos };
+    // Local video counts remain available even if one of the IndexedDB stores fails.
+    const inspect = cache => cache.info({ strict: true }).catch(() => null);
+    const [tr, audio, local] = await Promise.all([inspect(caches.tr), inspect(caches.audio), localCacheBytes()]);
+    return { ok: true, partial: !tr || !audio, tr, audio, local: { bytes: local.bytes, count: local.count }, videos: local.videos };
 }
 
 async function handleCacheClear(req) {
-    const which = req.which || "all";
+    const which = req.which;
+    if (!["audio", "tr", "reviewed", "all"].includes(which)) {
+        return { ok: false, errorType: "invalid", error: "Chưa chọn đúng bộ nhớ đệm cần xóa." };
+    }
     // "reviewed" (2.4.1): only the saved videos the last review already covered, so that the store
     // holds the new batch alone. Their audio stays (keyed by text, not by video) and ages out.
     if (which === "reviewed") {
-        const all = await new Promise(r => chrome.storage.local.get(null, r));
+        const all = await progressStorage("get", null);
         const keys = Object.keys(all).filter(k => /^ytcache4_/.test(k) && ((all[k] && all[k].luc) || 0) <= REVIEW_MARK.until);
-        if (keys.length) await new Promise(r => chrome.storage.local.remove(keys, r));
+        if (keys.length) await progressStorage("remove", keys);
         return { ...(await handleCacheStats()), removed: keys.length };
     }
-    if (caches && (which === "tr" || which === "all")) await caches.tr.clear();
-    if (caches && (which === "audio" || which === "all")) await caches.audio.clear();
-    if (which === "tr" || which === "all") {
-        const local = await localCacheBytes();
-        if (local.keys.length) await new Promise(r => chrome.storage.local.remove(local.keys, r));
+    const clears = [];
+    if (caches && (which === "tr" || which === "all")) {
+        translationEpoch++;
+        lateUnits.clear();
+        pendingDrafts.clear();
+        clears.push(caches.tr.clear({ strict: true }));
     }
+    if (caches && (which === "audio" || which === "all")) {
+        audioEpoch++;
+        clears.push(caches.audio.clear({ strict: true }).then(() => notifyCacheReset(cachePolicy.audioResetKey)));
+    }
+    if (which === "tr" || which === "all") {
+        // Reserve the checkpoint queue immediately. Saves after this request
+        // must not disappear because the IndexedDB clear happened to be slow.
+        const clear = videoProgressWrites.then(async () => {
+            const local = await localCacheBytes();
+            if (local.keys.length) await progressStorage("remove", local.keys);
+            await notifyCacheReset(cachePolicy.translationResetKey);
+        });
+        videoProgressWrites = clear.catch(() => {});
+        clears.push(clear);
+    }
+    const results = await Promise.allSettled(clears);
+    const error = results.find(r => r.status === "rejected");
+    if (error) throw error.reason;
     return handleCacheStats();
 }
 
@@ -1722,7 +1980,8 @@ async function handleTestKey(req) {
             const data = await geminiCall(model, apiKey, {
                 contents: [{ parts: [{ text: "Dịch sang tiếng Việt, chỉ trả bản dịch: 'Artificial Intelligence'" }] }],
                 generationConfig: { maxOutputTokens: 40, temperature: 0.1 }
-            }, { timeoutMs: 15000, retries: 1, onBilled: data => trackText({}, model, usageOf(data, 80, 25)) });
+            }, { timeoutMs: 15000, retries: 1, reserve: () => reserveText({}, model, 30, 40, true),
+                onBilled: data => trackText({}, model, usageOf(data, 80, 25)) });
             return { ok: true, model, sample: responseText(data).trim(), latency: Date.now() - t0, skipped: tried.slice(0, -1) };
         } catch (e) {
             if (e.type !== "not_found" && e.type !== "unavailable_for_key") return { ok: false, model, errorType: e.type, error: e.message, skipped: tried.slice(0, -1) };
@@ -1831,6 +2090,7 @@ function salvageSpeakerAnswer(raw, n) {
 }
 
 async function handleAnalyzeSpeakers(req, sender) {
+    const epoch = translationEpoch;
     // Speaker lab (tests/harness/speaker-lab.html, docs/TESTING.md): another system prompt, model or
     // part size for one reading, from the extension's own test pages only. Cached apart, charged as
     // any reading
@@ -1856,7 +2116,7 @@ async function handleAnalyzeSpeakers(req, sender) {
     ].filter(Boolean).join("\n");
     const meta = metaOf(req);
     const promptChars = system.length + user.length;
-    const flight = lines.join("\n") + "|" + roster.join("|") + "|" + lastId + "|" + version + "|" + ((lab && lab.model) || "");
+    const flight = epoch + "|" + lines.join("\n") + "|" + roster.join("|") + "|" + lastId + "|" + version + "|" + ((lab && lab.model) || "");
     if (speakerInFlight.has(flight)) return speakerInFlight.get(flight);
     const p = (async () => {
         // The cheapest model the key can call, as translation does: 404 for this key (a new key and
@@ -1879,11 +2139,11 @@ async function handleAnalyzeSpeakers(req, sender) {
             if (!budget.allowed || budget.runaway) return { ok: false, reason: "budget" };
             const entryOf = a => ({ speakers: a.speakers, turns: a.turns, confidence: a.confidence, model, v: version, ...(a.upTo ? { upTo: a.upTo } : {}) });
             // a reading that comes after our timer gave up was paid for: kept for the next ask
-            const keepLate = a => { if (key && caches) caches.tr.set(key, entryOf(a)); };
+            const keepLate = a => { if (key && caches && epoch === translationEpoch) caches.tr.set(key, entryOf(a), {}, current => !current); };
             last = await askSpeakers(model, cfg.geminiApiKey, user, lines.length, meta, promptChars, system, !!lab, temperature, keepLate);
             if (last.ok) {
                 const entry = entryOf(last);
-                if (key && caches) caches.tr.set(key, entry);
+                if (key && caches && epoch === translationEpoch) caches.tr.set(key, entry);
                 return { ok: true, ...entry, ...(lab ? { finish: last.finish, usage: last.usage, raw: last.raw, rawLength: last.rawLength } : {}) };
             }
             if (last.reason !== "not_found" && last.reason !== "unavailable_for_key") break;
@@ -1931,7 +2191,8 @@ async function askSpeakers(model, apiKey, user, n, meta, promptChars, system = S
         let data;
         try {
             // srcChars 0: this answer is no translation, it must not move the output estimate
-            data = await geminiCall(model, apiKey, body, { timeoutMs, retries: 1, onBilled, onLate });
+            const reserve = () => reserveText(meta, model, Math.ceil(promptChars / 3.5), 400 + n * 3);
+            data = await geminiCall(model, apiKey, body, { timeoutMs, retries: 1, onBilled, onLate, reserve });
         } catch (e) {
             if (e.type === "invalid" && /thinking/i.test(e.message) && thinking) { noThinkingCfg.add(model); continue; }
             if (e.type === "invalid" && /schema|mime/i.test(e.message) && !speakerSchemaUnsupported) { speakerSchemaUnsupported = true; continue; }
@@ -2020,7 +2281,8 @@ async function handleReadScreenText(req) {
             generationConfig
         };
         try {
-            const data = await geminiCall(model, cfg.geminiApiKey, body, { timeoutMs: 12000, retries: 1, onBilled });
+            const reserve = () => reserveText(meta, model, Math.ceil(promptChars / 3.5) + SCREEN_IMAGE_TOKENS, 120);
+            const data = await geminiCall(model, cfg.geminiApiKey, body, { timeoutMs: 12000, retries: 1, onBilled, reserve });
             return { ok: true, model, ...readScreenAnswer(data) };
         } catch (e) {
             if (e.type === "invalid" && /thinking/i.test(e.message) && thinking) { noThinkingCfg.add(model); tried.delete(model); continue; }
@@ -2066,6 +2328,13 @@ async function handleCostStats() {
 
 async function handleCostReset() {
     await ledgerReady;                     // a load that finishes after the reset brings the old numbers back
+    rollDay();
+    counterEpoch++;
+    // Older stores can have a ledger but no corresponding history.
+    if (ledger.trUsd + ledger.ttsUsd > 0) {
+        const today = history[ledger.day] ||= { byModel: {} };
+        for (const k of ["trUsd", "ttsUsd"]) today[k] = Math.max(ledger[k], Number(today[k]) || 0);
+    }
     ledger = { day: localDay(), ...emptyStats(), videos: {} };
     sessionStats = emptyStats();
     saveLedgerSoon();
@@ -2206,7 +2475,99 @@ async function handleEnsureYtBridge(req, sender) {
     return { ok: true };
 }
 
+// One worker queue owns the shared checkpoint index across all sites and tabs.
+const VIDEO_PROGRESS_PREFIX = "cstprogress1_";
+const VIDEO_PROGRESS_INDEX = "cstprogressIndex";
+let videoProgressWrites = Promise.resolve();
+function progressStorage(method, value) {
+    return new Promise((resolve, reject) => chrome.storage.local[method](value, result => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message)); else resolve(result);
+    }));
+}
+async function handleVideoProgress(req) {
+    const key = req.key, record = req.record;
+    if (typeof key !== "string" || !key.startsWith(VIDEO_PROGRESS_PREFIX) || key.length > 500) throw new Error("Khóa tiến độ không hợp lệ");
+    if (!req.remove && (!record || record.version !== 1 || typeof record.source !== "string" ||
+        typeof record.scope !== "string" || !Array.isArray(record.vi) || !record.vi.length ||
+        record.vi.some(v => typeof v !== "string") || JSON.stringify(record).length * 2 > cachePolicy.progressRecordBytes)) {
+        throw new Error("Tiến độ không hợp lệ hoặc quá lớn");
+    }
+    const run = videoProgressWrites.then(async () => {
+        const got = await progressStorage("get", [key, VIDEO_PROGRESS_INDEX]);
+        const index = (Array.isArray(got[VIDEO_PROGRESS_INDEX]) ? got[VIDEO_PROGRESS_INDEX] : [])
+            .filter(e => Array.isArray(e) && e[0] !== key && typeof e[0] === "string" && e[0].startsWith(VIDEO_PROGRESS_PREFIX));
+        const old = got[key];
+        const restarted = req.remove ? req.restartedAt : record.restartedAt;
+        if (restarted != null && (!Number.isSafeInteger(restarted) || restarted < 0)) {
+            return { ok: false, error: "Mốc thời gian dịch lại không hợp lệ" };
+        }
+        const sameSource = !req.remove && old?.version === 1 && old.scope === record.scope &&
+            old.source === record.source && !!old.perCueMode === !!record.perCueMode &&
+            Number.isFinite(old.luc) && Date.now() - old.luc <= cachePolicy.progressAge;
+        if ((req.remove || sameSource) && (old?.restartedAt || 0) > (restarted || 0)) return { ok: true, stale: true };
+        if (req.remove) {
+            await progressStorage("remove", key);
+            await progressStorage("set", { [VIDEO_PROGRESS_INDEX]: index });
+            return { ok: true };
+        }
+        record.luc = Date.now();
+        if (sameSource && (old.restartedAt || 0) === (restarted || 0) &&
+            Array.isArray(old.vi) && old.vi.length === record.vi.length) {
+            // Carry forward legacy validation when any previously unchecked line survives.
+            if (!old.aligned && record.vi.some((v, i) => !v && typeof old.vi[i] === "string" && old.vi[i])) record.aligned = false;
+            record.vi = record.vi.map((v, i) => v || (typeof old.vi[i] === "string" ? old.vi[i] : ""));
+        }
+        const bytes = JSON.stringify(record).length * 2;
+        if (bytes > cachePolicy.progressRecordBytes) return { ok: false, error: "Tiến độ quá lớn" };
+        index.push([key, record.luc, bytes]);
+        index.sort((a, b) => a[1] - b[1]);
+        let total = index.reduce((n, e) => n + (Number(e[2]) || 0), 0);
+        const drop = [];
+        while (index.length > 1 && (index.length > cachePolicy.progressEntries || total > cachePolicy.progressBytes || index[0][1] < Date.now() - cachePolicy.progressAge)) {
+            const e = index.shift(); total -= Number(e[2]) || 0; drop.push(e[0]);
+        }
+        await progressStorage("set", { [key]: record, [VIDEO_PROGRESS_INDEX]: index });
+        if (drop.length) await progressStorage("remove", drop);
+        return { ok: true };
+    });
+    videoProgressWrites = run.catch(() => {});
+    return run;
+}
+
+// Merge style fields in one worker queue so concurrent Settings/player edits cannot
+// replace each other's unrelated fields. Ordinary top-level settings are patches too.
+let settingsWriteChain = Promise.resolve();
+async function handleSettingsPatch(req) {
+    const values = req.values;
+    if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Cài đặt không hợp lệ");
+    const safe = key => /^[a-zA-Z][a-zA-Z0-9]*$/.test(key) && !["constructor", "prototype", "__proto__"].includes(key);
+    if (Object.keys(values).some(key => !safe(key))) throw new Error("Tên cài đặt không hợp lệ");
+    if (values.subStyle && (typeof values.subStyle !== "object" || Array.isArray(values.subStyle) || Object.keys(values.subStyle).some(key => !safe(key)))) throw new Error("Kiểu phụ đề không hợp lệ");
+    const run = settingsWriteChain.then(async () => {
+        const patch = { ...values };
+        if (patch.subStyle) {
+            const current = await new Promise((resolve, reject) => chrome.storage.sync.get({ subStyle: {}, dualMode: null }, value => {
+                const error = chrome.runtime.lastError;
+                if (error) reject(new Error(error.message)); else resolve(value);
+            }));
+            patch.subStyle = { ...current.subStyle, ...patch.subStyle };
+            const dual = typeof patch.dualMode === "boolean" ? patch.dualMode : current.dualMode;
+            if (typeof dual === "boolean") patch.subStyle.mode = dual ? "dual" : "single";
+        }
+        await new Promise((resolve, reject) => chrome.storage.sync.set(patch, () => {
+            const error = chrome.runtime.lastError;
+            if (error) reject(new Error(error.message)); else resolve();
+        }));
+        return { ok: true };
+    });
+    settingsWriteChain = run.catch(() => {});
+    return run;
+}
+
 const ROUTES = {
+    videoProgress: handleVideoProgress,
+    settingsPatch: handleSettingsPatch,
     ensureYtBridge: handleEnsureYtBridge,
     translateUnit: handleTranslateUnit,
     translateUnitStore: handleTranslateUnitStore,

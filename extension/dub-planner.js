@@ -513,7 +513,7 @@
                 if (g >= 0.25 && c.end > start && c.end < end) pauses.push({ frac: (c.end - start) / span, dur: g });
             }
             // "Now... / So, um," trong lời gốc: nhịp mở đầu
-            if (i === 0 && OPENERS_EN.test(c.text) && /^\s*\S+(?:\s\S+)?\s*(?:,|\.\.\.|…)/.test(c.text)) {
+            if (i === 0 && c.start >= start - 0.05 && OPENERS_EN.test(c.text) && /^\s*\S+(?:\s\S+)?\s*(?:,|\.\.\.|…)/.test(c.text)) {
                 pauses.push({ frac: 0.06, dur: 0.3, opener: true });
             }
         }
@@ -614,13 +614,13 @@
     // sentence that ends on a colon ("This is even worse: ..."), not a credit ("Translator: Jenny
     // Zurawell" opens every TED talk): in PsihkFWDt3Y those three put 83% of a one-person talk in the
     // other voice. And a label used fewer than TURN_MIN_NAMED times in the whole video is no system.
-    const NAMED_RE = /^([A-Z][A-Za-z.'’ -]{0,28}[A-Za-z.]):\s/;
+    const NAMED_RE = /^(\p{Lu}[\p{L}\p{M}.'’ -]{0,28}[\p{L}\p{M}.]):\s/u;
     // A name in capitals may carry a party or a title after it, the way news transcripts write a
     // speaker's first turn ("TAMARA KEITH, National Public Radio:", "COL. JOEL RAYBURN (RET.):",
     // "REP. MARIA ELVIRA SALAZAR (R-FL):"). Missed, that whole first answer stayed in the host's
     // voice: 4 of 19 news panels lost 15 to 30 points (2026-10-16 speaker lab)
-    const NAMED_CAPS_RE = /^([A-Z][A-Z.'’ -]{1,44}[A-Z.])(?:\s*\([^()]{1,30}\))?(?:,\s+[^:]{1,90})?:\s/;
-    const NOT_A_NAME = /^(?:Note|Step|Example|Tip|Warning|Q|A|Translator|Reviewer|Transcriber|Transcript|Subtitles?|Captions?|Source|Credits?|Update|Edit|Disclaimer)$/i;
+    const NAMED_CAPS_RE = /^(\p{Lu}[\p{Lu}\p{M}.'’ -]{1,44}[\p{Lu}\p{M}.])(?:\s*\([^()]{1,30}\))?(?:,\s+[^:]{1,90})?:\s/u;
+    const NOT_A_NAME = /^(?:Note|Step|Example|Tip|Warning|Q|A|Translator|Reviewer|Transcriber|Transcript|Subtitles?|Captions?|Source|Credits?|Update|Edit|Disclaimer|Ghi chú|Lưu ý|Ví dụ|Bước|Nguồn|Phụ đề|Biên dịch|Người dịch|Cảnh báo|Mẹo|Câu hỏi|Trả lời)$/iu;
     const NAME_PARTICLE = /^(?:de|da|del|der|di|du|la|le|van|von|bin|al|y)$/;
     const TURN_MIN_NAMED = 3;
     const LABEL_SAME_SHARE = 0.25;
@@ -645,16 +645,35 @@
     const TITLE_ABBR = /^(?:Dr|Mr|Mrs|Ms|Mx|Prof|St|Jr|Sr|Rev|Gen|Col|Capt|Sgt|Lt)$/;
     const nameOf = text => {
         const caps = String(text || "").match(NAMED_CAPS_RE);
-        const m = caps && /[A-Z]{2}/.test(caps[1]) ? caps : String(text || "").match(NAMED_RE);
+        const m = caps && /\p{Lu}\p{M}*\p{Lu}/u.test(caps[1]) ? caps : String(text || "").match(NAMED_RE);
         if (!m) return null;
         let name = m[1].trim();
         let cut = -1;
-        for (const e of name.matchAll(/([A-Za-z]+)[.!?…]\s+/g)) if (!TITLE_ABBR.test(e[1])) cut = e.index + e[0].length;
+        for (const e of name.matchAll(/([\p{L}\p{M}]+)[.!?…]\s+/gu)) if (!TITLE_ABBR.test(e[1])) cut = e.index + e[0].length;
         if (cut > 0) name = name.slice(cut);
         if (!name || NOT_A_NAME.test(name)) return null;
         const words = name.split(/\s+/);
-        return words.length <= (m === caps ? 6 : 4) && words.every(w => /^[A-Z]/.test(w) || NAME_PARTICLE.test(w)) ? name : null;
+        return words.length <= (m === caps ? 6 : 4) && words.every(w => /^\p{Lu}/u.test(w) || NAME_PARTICLE.test(w)) ? name.normalize("NFC") : null;
     };
+    const TURN_DASH = /^[-–—][^\S\r\n]+(?=\S)/;
+    // Recognizer markers and dialogue dashes on a fresh caption line are turn evidence.
+    // An inline dash can be punctuation inside a single speaker's sentence.
+    function captionTurnCuts(text) {
+        return Array.from(text.matchAll(/>>|(?<=\n)[^\S\r\n]*(?=[-–—][^\S\r\n]+\S)/g), m =>
+            ({ start: m.index, end: m.index + m[0].length }));
+    }
+    function sourceTurnWordTime(cue, offset) {
+        if (!Array.isArray(cue.words)) return null;
+        let from = 0;
+        for (const word of cue.words) {
+            const text = String(word.text || "").replace(/\s+/g, " ").trim();
+            const at = cue.text.indexOf(text, from);
+            if (!text || at < 0) continue;
+            from = at + text.length;
+            if (at >= offset && text !== ">>" && word.t > cue.start && word.t < cue.end) return word.t;
+        }
+        return null;
+    }
     const turnsMemo = typeof WeakMap === "function" ? new WeakMap() : null;
     // opts.ai: the AI reading for this video ({ turns: [{ t, speaker }], speakers, confidence,
     // until }, speakerHints below), or null
@@ -662,26 +681,28 @@
         const ai = opts.ai || null;
         const memo = turnsMemo && Array.isArray(groups) ? turnsMemo.get(groups) : null;
         if (memo && memo.n === groups.length && memo.ai === ai) return memo.turns;
-        const list = (groups || []).filter(g => g && g.srcCues && g.srcCues.length).sort((a, b) => a.start - b.start);
         const pieces = [];                       // { t, text, kind: null | "anon" | "named", name }
         let endT = 0;
-        for (const g of list) for (const c of g.srcCues) {
+        for (const c of sourceCaptions(groups)) {
             endT = Math.max(endT, c.end);
             const text = String(c.text || "");
-            const parts = text.split(">>");
-            let at = 0;
-            parts.forEach((part, k) => {
-                // a mark's time: where its ">>" stands in the line, by characters
-                const t = c.start + (c.end - c.start) * (text.length ? Math.max(0, at - 2) / text.length : 0);
-                at += part.length + 2;
-                const p = part.trim();
+            let offset = 0;
+            let start = 0;
+            for (const cut of [...captionTurnCuts(text), { start: text.length, end: text.length }]) {
+                const raw = text.slice(start, cut.start).trim();
+                const dash = TURN_DASH.test(raw);
+                const p = dash ? raw.replace(TURN_DASH, "") : raw;
                 const name = nameOf(p);
-                let kind = k > 0 ? "anon" : null;
-                if (name) kind = "named";
-                else if (/^-\s+\S/.test(p)) kind = "anon";
-                pieces.push({ t, text: p, kind, name });
-            });
+                const kind = name ? "named" : (start > 0 || dash ? "anon" : null);
+                const first = !text.slice(0, offset).trim();
+                const wordTime = kind && !first ? sourceTurnWordTime(c, offset) : null;
+                const t = first ? c.start : wordTime ?? (c.start + (c.end - c.start) * offset / text.length);
+                pieces.push({ t, text: p, kind, name, timed: first || wordTime != null });
+                offset = cut.start;
+                start = cut.end;
+            }
         }
+        pieces.sort((a, b) => a.t - b.t);
         const speech = p => !!p && !!p.text && !TURN_NOTE.test(p.text);
         const anon = [];
         for (let j = 0; j < pieces.length; j++) {
@@ -714,10 +735,10 @@
             if (p.kind === "named" && labelled) {
                 if (!named.has(p.name)) named.set(p.name, named.size);
                 idx = named.get(p.name);
-                marks.push({ t: p.t, idx });
+                marks.push({ t: p.t, idx, timed: p.timed });
             } else if (p.kind === "anon" && conversation) {
                 if (spoken) idx = idx === 0 ? 1 : 0;
-                marks.push({ t: p.t, idx });
+                marks.push({ t: p.t, idx, timed: p.timed });
             }
             if (speech(p)) spoken = true;
         }
@@ -733,7 +754,7 @@
         // answers bare) give way to an AI reading: on 4 of 30 news videos they put the whole video
         // in one or two voices (28 to 75% of the words right), the reading 77 to 99%
         let source = "none", genders = [], out = marks;
-        const viaAi = ai && !complete ? acceptAiTurns(ai, endT, anon.map(p => p.t)) : null;
+        const viaAi = ai && !complete ? acceptAiTurns(ai, endT, anon) : null;
         if (viaAi) {
             out = viaAi.marks;
             genders = viaAi.genders;
@@ -786,17 +807,17 @@
         const order = [...talkBySpeaker(turns, endT)].sort((a, b) => b[1].talk - a[1].talk || a[1].first - b[1].first);
         return new Map(order.map(([sp], r) => [sp, r]));
     }
-    function acceptAiTurns(ai, endT, markTimes) {
+    function acceptAiTurns(ai, endT, sourceMarks) {
         if (!ai || ai.confidence === "low" || !Array.isArray(ai.turns)) return null;
         const until = Math.min(endT, Number.isFinite(ai.until) ? ai.until : endT);
         let turns = ai.turns.filter(x => x && Number.isFinite(x.t) && x.speaker != null && x.t <= until)
             .map(x => ({ t: x.t, sp: String(x.speaker) })).sort((a, b) => a.t - b.t);
-        const near = (markTimes || []).slice().sort((a, b) => a - b);
+        const near = (sourceMarks || []).slice().sort((a, b) => a.t - b.t);
         if (near.length) {
             turns = turns.map(x => {
                 let best = null;
-                for (const m of near) if (Math.abs(m - x.t) <= AI_SNAP_S && (best == null || Math.abs(m - x.t) < Math.abs(best - x.t))) best = m;
-                return best == null ? x : { ...x, t: best };
+                for (const m of near) if (Math.abs(m.t - x.t) <= AI_SNAP_S && (best == null || Math.abs(m.t - x.t) < Math.abs(best.t - x.t))) best = m;
+                return best == null ? x : { ...x, t: best.t, timed: best.timed };
             });
         }
         const squash = list => list.filter((x, k) => k === 0 || x.sp !== list[k - 1].sp);
@@ -810,7 +831,7 @@
         }
         const rank = rankByTalk(turns, until);
         if (rank.size < 2) return null;
-        const marks = turns.map(x => ({ t: x.t, idx: voiceIdx(rank.get(x.sp)) }));
+        const marks = turns.map(x => ({ t: x.t, idx: voiceIdx(rank.get(x.sp)), timed: x.timed }));
         // Past the part read (a long video still being read in parts): the main voice
         if (until < endT - 1 && marks.length && marks[marks.length - 1].idx !== 0) marks.push({ t: until, idx: 0 });
         const genders = [];
@@ -828,20 +849,26 @@
     // groups once), sound-only lines left out. The answer names lines by their index in this list.
     // Captions cut into short pieces (half of them under JOIN_SHORT characters, as recognizer
     // captions are) go joined into sentences (joinCaptionLines).
-    function speakerLines(groups) {
-        const seen = new Set();
-        const out = [];
-        for (const g of (groups || []).filter(x => x && x.srcCues).sort((a, b) => a.start - b.start)) {
-            for (const c of g.srcCues) {
-                const text = String(c.text || "").replace(/\s+/g, " ").trim();
-                const key = c.start + "|" + text;
-                if (!text || seen.has(key) || TURN_NOTE.test(text)) continue;
-                seen.add(key);
-                out.push({ start: c.start, end: c.end, text });
-            }
+    function sourceCaptions(groups) {
+        const captions = new Map();
+        for (const g of groups || []) for (const c of g?.srcCues || []) {
+            const text = String(c.text || "").replace(/\s+/g, " ").trim();
+            const key = c.start + "|" + text;
+            if (!captions.has(key)) captions.set(key, c);
         }
+        return [...captions.values()].sort((a, b) => a.start - b.start);
+    }
+
+    function speakerLines(groups) {
+        const out = sourceCaptions(groups)
+            .map(c => {
+                const raw = String(c.text || "").trim();
+                const text = raw.replace(/\s+/g, (white, i) => white.includes("\n") && TURN_DASH.test(raw.slice(i + white.length)) ? "\n" : " ");
+                return { start: c.start, end: c.end, text, words: c.words };
+            })
+            .filter(c => c.text && !TURN_NOTE.test(c.text));
         const sizes = out.map(l => l.text.length).sort((a, b) => a - b);
-        const pieces = splitAtMarks(out);
+        const pieces = splitAtMarks(out).sort((a, b) => a.start - b.start);
         return sizes.length && sizes[sizes.length >> 1] < JOIN_SHORT ? joinCaptionLines(pieces) : pieces;
     }
     // A ">>" inside a caption line opens a line of its own (2.6.6), as it already did when short
@@ -854,14 +881,15 @@
         const out = [];
         for (const l of lines) {
             const text = l.text;
-            const at = [...text.matchAll(/>>/g)].map(m => m.index).filter(i => i > 0);
-            if (!at.length) { out.push(l); continue; }
-            const span = l.end - l.start;
+            const at = captionTurnCuts(text).map(c => c.start).filter(i => i > 0);
+            if (!at.length) { out.push({ start: l.start, end: l.end, text }); continue; }
             const cuts = [0, ...at, text.length];
+            const times = [l.start, ...at.map(pos =>
+                sourceTurnWordTime(l, pos) ?? (l.start + (l.end - l.start) * pos / text.length)), l.end];
             for (let k = 0; k + 1 < cuts.length; k++) {
                 const piece = text.slice(cuts[k], cuts[k + 1]).trim();
-                if (!piece || piece === ">>" || TURN_NOTE.test(piece.replace(/^>>\s*/, ""))) continue;
-                out.push({ start: l.start + span * cuts[k] / text.length, end: l.start + span * cuts[k + 1] / text.length, text: piece });
+                if (!piece || piece === ">>" || TURN_NOTE.test(piece.replace(/^>>\s*/, "").replace(TURN_DASH, ""))) continue;
+                out.push({ start: times[k], end: times[k + 1], text: piece });
             }
         }
         return out;
@@ -876,7 +904,7 @@
     // the right voice moved 0.3 points (noise); on 22 captioned in whole lines joining cost 3.9, so
     // those stay as they are
     const JOIN_SHORT = 40, JOIN_MAX = 160, JOIN_GAP = 1.5;
-    const TURN_OPEN = /^(?:>>|-\s|\p{Lu}[\p{Lu}\p{M}.'’-]*(?:\s+\p{Lu}[\p{Lu}\p{M}.'’-]*){0,4}:\s)/u;
+    const TURN_OPEN = /^(?:>>|[-–—]\s|\p{Lu}[\p{Lu}\p{M}.'’-]*(?:\s+\p{Lu}[\p{Lu}\p{M}.'’-]*){0,4}:\s)/u;
     function joinCaptionLines(caps) {
         const out = [];
         let cur = null;
@@ -1011,6 +1039,7 @@
         // silence up to this long; a longer one is a real break in the video and is followed
         const BRIDGE_MAX = 1.2;
         const SEG_STRETCH = opts.segStretch != null ? opts.segStretch : 2;
+        const SHORT_SENTENCE = { slot: 1.8, gap: 0.18, syllables: 7 };
         const insidePhrase = (seg, next) => {
             const P = prosody();
             return !!(P && SEG) && P.boundaryValue(SEG.cleanText(seg.texts[seg.texts.length - 1]), SEG.cleanText(next.text)) < P.K.minValue;
@@ -1139,8 +1168,9 @@
                 const c = pieces[k];
                 // (a label stands where the source line starts; the translation's line may give its
                 // words less time than they had, the turn then falls just after the piece)
-                const inside = TURNS.marks.find(m => m.t > c.start + 0.15 && m.t < c.end - 0.15) ||
-                    (c.labelAt > 0 ? TURNS.marks.find(m => m.t > c.start + 0.15 && m.t < c.end + 2) : null);
+                const after = Math.max(c.start + 0.15, (c.turnAt ?? -Infinity) + 1e-6);
+                const inside = TURNS.marks.find(m => m.t > after && m.t < c.end - 0.15) ||
+                    (c.labelAt > 0 ? TURNS.marks.find(m => m.t > after && m.t < c.end + 2) : null);
                 if (!inside) continue;
                 const words = String(c.text).split(/\s+/).filter(Boolean);
                 const syl = words.map(w => Math.max(1, tokenSyllables(w.replace(/¦/g, ""))));
@@ -1159,12 +1189,27 @@
                     if (best >= 0) break;
                 }
                 if (best < 0) continue;
-                const at = c.start + (c.end - c.start) * syl.slice(0, best).reduce((a, b) => a + b, 0) / total;
-                pieces.splice(k, 1, { start: c.start, end: at, text: words.slice(0, best).join(" ") }, { start: at, end: c.end, text: words.slice(best).join(" "), turnAt: inside.t });
+                // A turn timed by the source cue or word has its own timestamp. Keep the known word
+                // boundary at that time instead of assuming equal speech rates across languages.
+                const estimate = c.start + (c.end - c.start) * syl.slice(0, best).reduce((a, b) => a + b, 0) / total;
+                // A comma alone is weak evidence in a translated list or a long answer.
+                const secure = JOIN && (best === c.labelAt || TURN_CUTS[0][0].test(words[best - 1]));
+                const anchor = secure && inside.timed && inside.t < c.end - 0.15;
+                const at = anchor ? inside.t : estimate;
+                const left = { start: c.start, end: at, text: words.slice(0, best).join(" ") };
+                const right = { start: at, end: c.end, text: words.slice(best).join(" "), turnAt: inside.t };
+                if (secure) {
+                    left.assignAt = c.assignAt ?? Math.min(mid(left), inside.t - 2e-6);
+                    right.assignAt = inside.t;
+                }
+                pieces.splice(k, 1, left, right);
             }
-            // each piece is read by whoever speaks at its middle (a piece cut at a turn: just after the
-            // turn); a turn between two pieces ends a segment
-            for (const c of pieces) c.speaker = `S${speakerAt(TURNS, c.turnAt != null ? Math.max(c.turnAt, mid(c)) : mid(c)) + 1}`;
+            // A confirmed word boundary belongs to the speakers on either side of the turn.
+            // For an estimated cut, keep the prior midpoint policy.
+            for (const c of pieces) {
+                const assignAt = c.assignAt ?? (c.turnAt != null ? Math.max(c.turnAt, mid(c)) : mid(c));
+                c.speaker = `S${speakerAt(TURNS, assignAt) + 1}`;
+            }
             const turnAfter = (seg, c) => c.speaker !== seg.speaker || turnBetween(TURNS, mid(seg.parts[seg.parts.length - 1]), mid(c));
             // Carry the open segment into this group (free voice): the lines below then cut it by the
             // same rules as inside one group (length, a pause, a source pause). A sentence still
@@ -1181,8 +1226,14 @@
                 const first = pieces[0];
                 const gap = first ? first.start - cur.end : Infinity;
                 const running = !endsSentence(cur.texts[cur.texts.length - 1]);
+                // Keep a short finished sentence with the next one so one take can render its
+                // cadence and pause. The first request after an entry or seek stays short.
+                const shortSentence = JOIN && first && !running && gap <= SHORT_SENTENCE.gap &&
+                    hardFor(cur.start) === SEG_HARD && first.end - cur.start <= SEG_HARD &&
+                    cur.end - cur.start <= SHORT_SENTENCE.slot &&
+                    countSyllables(cur.texts.join(" ")) <= SHORT_SENTENCE.syllables;
                 const carry = JOIN && first && !turnAfter(cur, first) &&
-                    ((gap < PAUSE_SPLIT && (running || g.midLine)) || (running && gap < BRIDGE_MAX && insidePhrase(cur, first)));
+                    (shortSentence || (gap < PAUSE_SPLIT && (running || g.midLine)) || (running && gap < BRIDGE_MAX && insidePhrase(cur, first)));
                 if (!carry) flush();
             }
             pieces.forEach((c, pi) => {
@@ -1265,7 +1316,8 @@
             usedIds.add(id);
             const next = segments[i + 1];
             const subtitleText = (SEG ? SEG.cleanText(s.texts.join(" ")) : s.texts.join(" "));
-            const srcText = s.srcCues.filter(c => c.end > s.start - 0.05 && c.start < s.end + 0.05).map(c => c.text).join(" ");
+            const source = s.srcCues.filter(c => c.end > s.start && c.start < s.end);
+            const srcText = source.map(c => c.text).join(" ");
             const gapAfter = next ? next.start - s.end : 3;
             const slotEnd = next ? Math.max(s.end, Math.min(next.start - 0.12, s.end + 1.6)) : s.end + 2;
             return {
@@ -1277,9 +1329,10 @@
                 speaker: s.speaker,
                 cueCount: s.cueCount,
                 subtitleText,
+                captionParts: s.parts.map(({ start, end, text }) => ({ start, end, text })),
                 speechSource: s.texts.join(" "),
                 srcText,
-                sourcePauses: sourcePausesIn(s.srcCues, s.start, s.end),
+                sourcePauses: sourcePausesIn(source, s.start, s.end),
                 // Câu CHƯA HẾT: không kết thúc bằng dấu câu kết câu, cùng người nói, đoạn sau tới trong
                 // 1,5 giây (trước: chỉ khi khoảng lặng < 0,3 giây -> phụ đề tự động có khoảng ngừng
                 // nhỏ giữa câu bị coi là hết câu, giọng dừng hẳn chờ phụ đề)
@@ -1483,6 +1536,7 @@
             slotEnd: seg.slotEnd,
             text: phrases.map(p => p.text).join(" "),
             subtitleText: seg.subtitleText,
+            captionParts: seg.captionParts,
             srcText: seg.srcText,
             intent: intent.type,
             phrases,
@@ -1528,6 +1582,31 @@
         return smoothRates(plans);
     }
 
+    // Start with the timed pieces of the utterance, including any real speaker cut. Suppress
+    // short visual splits that would interrupt the same breath group.
+    function captionSlices(plan) {
+        const parts = plan.captionParts;
+        if (!parts || !parts.length) return [];
+        const P = prosody();
+        const labels = speakerLabels(plan.srcText);
+        const slices = [];
+        for (const part of parts) {
+            const text = SEG ? SEG.cleanText(part.text) : part.text;
+            const weight = countSyllables(adaptForSpeech(stripSpeakerLabels(part.text, labels)));
+            if (!text || !weight) continue;
+            const previous = slices[slices.length - 1];
+            const join = previous && part.start - previous.end <= 0.25 && part.end - previous.start <= 5.5 &&
+                previous.text.length + text.length + 1 <= 82 && !/[,.?!:;…]["”')\]]*$/.test(previous.text) &&
+                (previous.weight < 3 || weight < 3 || (P && P.boundaryValue(previous.text, text) < P.K.minValue));
+            if (join) {
+                previous.text += " " + text;
+                previous.end = part.end;
+                previous.weight += weight;
+            } else slices.push({ start: part.start, end: part.end, text, weight });
+        }
+        return slices;
+    }
+
     // Captions that are already Vietnamese (a site's official track): one dub group per cue, in the
     // shape the translator makes, so the planner, the pacing and the pauses see no difference.
     // Cues are { start, end, text } or TextTrack cues { startTime, endTime, text }.
@@ -1536,16 +1615,101 @@
         for (const c of cues || []) {
             const start = c.start !== undefined ? c.start : c.startTime;
             const end = c.end !== undefined ? c.end : c.endTime;
-            const text = String((c && c.text) || "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+            const raw = String((c && c.text) || "").replace(/<[^>]+>/g, "").trim();
+            const text = raw.replace(/\s+/g, " ");
             if (!text || !isFinite(start) || !isFinite(end) || end <= start) continue;
-            out.push({ start, end, viText: text, srcCues: [{ start, end, text }], viCues: [{ start, end, text }] });
+            const source = /\n[^\S\r\n]*[-–—][^\S\r\n]+\S/.test(raw) ? raw : text;
+            out.push({ start, end, viText: text, srcCues: [{ start, end, text: source }], viCues: [{ start, end, text }] });
         }
         return out;
     }
 
+    const median = values => {
+        const sorted = values.slice().sort((a, b) => a - b);
+        const i = Math.floor(sorted.length / 2);
+        return sorted.length ? (sorted.length % 2 ? sorted[i] : (sorted[i - 1] + sorted[i]) / 2) : 0;
+    };
+
+    // Recent residuals are kept per voice and text class; isolated bad takes cannot set the pace.
+    class DurationEstimator {
+        constructor() { this.voices = new Map(); }
+        features(plan) {
+            const text = plan.text || '';
+            return [countSyllables(text) >= 24 ? 'long' : 'short', /\d/.test(plan.subtitleText || text) ? 'number' : 'plain',
+                (text.match(/[A-Za-z]+/g) || []).some(word => word.length >= 2 && !SEG.isVietWord(word.toLowerCase())) ? 'latin' : 'vi', /[,;:!?]/.test(text) ? 'marked' : 'plain'].join('/');
+        }
+        observe(plan, actual, base) {
+            if (!(actual >= 1.2 && base > 0.3)) return false;
+            const ratio = actual / base;
+            if (!Number.isFinite(ratio) || ratio < 0.4 || ratio > 2.5) return false;
+            const key = plan.voiceTag || plan.speaker || 'default';
+            const rows = this.voices.get(key) || [];
+            rows.push({ ratio, feature: this.features(plan) });
+            if (rows.length > 31) rows.shift();
+            this.voices.set(key, rows);
+            return true;
+        }
+        predict(plan, base) {
+            const rows = this.voices.get(plan.voiceTag || plan.speaker || 'default') || [];
+            const same = rows.filter(x => x.feature === this.features(plan));
+            const sample = (same.length >= 5 ? same : rows).map(x => x.ratio);
+            const center = sample.length >= 3 ? median(sample) : 1;
+            let pace = null;
+            const accepted = [];
+            for (const ratio of sample) {
+                const previous = median(accepted);
+                const deviation = median(accepted.map(x => Math.abs(x - previous)));
+                const outlier = accepted.length >= 5 && Math.abs(ratio - previous) > Math.max(0.15, deviation * 4.4478);
+                // Keep the rolling raw history above so a sustained voice change eventually becomes typical.
+                accepted.push(ratio);
+                if (!outlier) pace = pace == null ? 1 / ratio : pace * 0.75 + 0.25 / ratio;
+            }
+            const spread = sample.length >= 3 ? median(sample.map(x => Math.abs(x - center))) * 1.4826 : 0.25;
+            return { duration: base * (pace == null ? 1 : 1 / pace), uncertainty: base * Math.max(0.04, spread), samples: sample.length };
+        }
+    }
+
+    // Receding-horizon beam search. Items contain immutable timing, measured/estimated duration,
+    // legal rate/rest bounds and the earliest source entry. Only the first decision is committed.
+    function planParagraph(items, { time = 0, previousRate = 1, previousChange = 0, stepUp = 0.1, stepDown = 0.04, beam = 8 } = {}) {
+        if (!items.length) return null;
+        let states = [{ cost: 0, end: time, rate: previousRate, rest: 0, onset: 0, prevChange: Number(previousChange) || 0, first: null, path: [] }];
+        for (let i = 0; i < items.length; i++) {
+            const item = items[i], next = items[i + 1], expanded = [];
+            for (const state of states) {
+                const start = i === 0 ? time : Math.max(item.earliest, state.end + state.rest + state.onset);
+                const lo = Math.max(item.minRate, i ? state.rate - (item.stepDown ?? stepDown) : item.minRate);
+                const hi = Math.min(item.maxRate, i ? state.rate + (item.stepUp ?? stepUp) : item.maxRate);
+                const lower = Math.min(lo, hi);
+                const fit = item.duration / Math.max(0.5, item.end - start);
+                const candidates = [lower, hi, 1, state.rate, fit, item.reference, (lower + hi) / 2];
+                const rates = [...new Set(candidates.filter(Number.isFinite).map(x => Math.max(lower, Math.min(hi, x))))];
+                const rests = item.minRest < item.rest ? [item.rest, item.minRest] : [item.rest];
+                const onset = Number(item.onset) || 0;
+                for (const rate of rates) for (const rest of rests) {
+                    const end = start + item.duration / rate;
+                    const lag = Math.max(0, start - item.start);
+                    const over = Math.max(0, end - item.end);
+                    const idle = next && next.start - item.end < 1 ? Math.max(0, next.earliest - end - rest - onset) : 0;
+                    const change = rate - state.rate;
+                    const reversal = state.prevChange * change < 0 ? Math.abs(state.prevChange * change) : 0;
+                    const cost = state.cost + 0.7 * Math.min(100, lag * lag) + 0.35 * Math.min(100, over * over)
+                        + 18 * change * change + 24 * reversal + 0.8 * item.duration * (rate - 1) ** 2
+                        + 0.6 * idle * idle + 0.4 * (item.rest - rest);
+                    const choice = { rate, rest, start, end };
+                    expanded.push({ cost, end, rate, rest, onset, prevChange: change, first: state.first || choice, path: [...state.path, choice] });
+                }
+            }
+            expanded.sort((a, b) => a.cost - b.cost);
+            states = expanded.slice(0, beam);
+        }
+        return { ...states[0].first, cost: states[0].cost, path: states[0].path, horizon: items.length };
+    }
+
     const api = {
+        DurationEstimator, planParagraph,
         groupsFromViCues, numberToVietnamese, countSyllables, adaptForSpeech, numberRole, classifyIntent, buildPhrases, speakerTurns, speakerAt, NO_TURNS, MAX_VOICES, speakerLines, speakerHints, mergeSpeakerHints,
-        buildDubScript, stripSoundNotes, notesOnly, speakerLabels, stripSpeakerLabels, stripLabelsAt, planSegment, planAll, smoothRates, speechSeconds, pauseSeconds, rateForSps, rateForSpeedup, speedMultiplier,
+        buildDubScript, captionSlices, stripSoundNotes, notesOnly, speakerLabels, stripSpeakerLabels, stripLabelsAt, planSegment, planAll, smoothRates, speechSeconds, pauseSeconds, rateForSps, rateForSpeedup, speedMultiplier,
         DEFAULT_VOICE_MODEL, LIMITS, INTENT_PROSODY, PAUSE
     };
     if (typeof module === "object" && module.exports) module.exports = api;

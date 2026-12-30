@@ -1,15 +1,15 @@
 # Cai (hoac cap nhat) tien ich "Dich Phu De & Long Tieng AI" va may chu giong VieNeu tren Windows.
-#   irm https://raw.githubusercontent.com/mrthanhduy2000/vietnamese-subtitle-translator/share/install-windows.ps1 | iex
+#   irm https://raw.githubusercontent.com/mrthanhduy2000/Charlie-Vietsub/share/install-windows.ps1 | iex
 # Chay lai bat cu luc nao de cap nhat: cai dat va khoa API trong trinh duyet duoc giu nguyen.
 # Go bo:
-#   $env:DPD_UNINSTALL='1'; irm https://raw.githubusercontent.com/mrthanhduy2000/vietnamese-subtitle-translator/share/install-windows.ps1 | iex
+#   $env:DPD_UNINSTALL='1'; irm https://raw.githubusercontent.com/mrthanhduy2000/Charlie-Vietsub/share/install-windows.ps1 | iex
 #
 # ASCII only on purpose: Windows PowerShell 5.1 reads a BOM-less script as ANSI. Everything sits in
 # one script block that throws instead of calling exit, because `irm | iex` runs in the user's own
 # window and exit would close it. Must stay Windows PowerShell 5.1 compatible (no ??, no ternary).
 # The outcome is left in $global:DPD_RESULT ('ok' or the error) for the CI install test.
 # Overrides, for testing only: DPD_SRC, DPD_REF (a branch, tag or commit of the share repo to
-# download instead of main: the install test sets the commit under test), DPD_EXT_DIR,
+# download instead of share: the install test sets the commit under test), DPD_EXT_DIR,
 # DPD_VIENEU_DIR, DPD_NO_AUTOSTART, DPD_NO_DESKTOP, DPD_NO_OPEN.
 & {
 $ErrorActionPreference = 'Stop'
@@ -17,8 +17,8 @@ $ProgressPreference = 'SilentlyContinue'   # the 5.1 progress bar makes download
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $global:DPD_RESULT = 'running'
 
-$Repo = 'mrthanhduy2000/vietnamese-subtitle-translator'
-# VieNeu is pinned: vieneu\openai_speech.py is a patched copy of this exact commit's file.
+$Repo = 'mrthanhduy2000/Charlie-Vietsub'
+# The bundled Charlie runtime and its voice list are based on this upstream revision.
 $VieNeuCommit = 'd350c63fceb0792d7b2db9a51d61cc040b1f8efa'
 $ExtDir = if ($env:DPD_EXT_DIR) { $env:DPD_EXT_DIR } else { Join-Path $env:USERPROFILE 'DichPhuDe' }
 $VnDir = if ($env:DPD_VIENEU_DIR) { $env:DPD_VIENEU_DIR } else { Join-Path $env:USERPROFILE 'VieNeu-TTS' }
@@ -105,7 +105,7 @@ try {
         Remove-Item $UpdCmd, $OldUpdLink -ErrorAction SilentlyContinue
         Write-Host ''
         Write-Host ' DA GO XONG. Con mot buoc: o trang Tien ich cua trinh duyet (chrome://extensions,'
-        Write-Host ' Edge: edge://extensions), bam "Xoa" tren the "Vietnamese Subtitle Translator".'
+        Write-Host ' Edge: edge://extensions), bam "Xoa" tren the "Charlie Vietsub".'
         $global:DPD_RESULT = 'ok'
         return
     }
@@ -129,6 +129,46 @@ try {
     }
     if (-not (Test-Path "$src\extension\manifest.json")) { throw 'Ban tai ve khong co tien ich (thieu extension\manifest.json).' }
 
+    # Validate the included runtime before modifying the installed extension or stopping the server.
+    if ($withVoice) {
+        if ((Test-Path -LiteralPath $VnDir) -and
+            (-not (Test-Path -LiteralPath "$VnDir\$Mark" -PathType Leaf) -or
+             ((Get-Item -LiteralPath $VnDir).Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+            throw "Thu muc $VnDir da co san nhung khong do bo cai nay tao. Bo cai khong ghi de no."
+        }
+        $runtime = "$src\extension\tools\vieneu-runtime.zip"
+        $sum = "$src\extension\tools\vieneu-runtime.sha256"
+        if (-not (Test-Path -LiteralPath $runtime -PathType Leaf) -or -not (Test-Path -LiteralPath $sum -PathType Leaf)) {
+            throw 'Bo cai thieu goi giong Charlie. Hay tai lai bo cai day du.'
+        }
+        $expected = (Get-Content -LiteralPath $sum -Raw).Trim()
+        if ($expected -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $runtime -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Goi giong Charlie bi loi. Hay tai lai bo cai day du.'
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $archive = [IO.Compression.ZipFile]::OpenRead($runtime)
+        try {
+            foreach ($entry in $archive.Entries) {
+                if ($entry.FullName -cnotmatch '^(\.python-version|uv\.lock|pyproject\.toml|LICENSE|README_PYPI\.md|NOTICE|apps/[A-Za-z0-9_]+\.py|src/([A-Za-z0-9_]+/)+[A-Za-z0-9_]+\.py|src/vieneu/assets/voices_v3_turbo\.json)\z' -or
+                    (($entry.ExternalAttributes -shr 16) -band 0xF000) -eq 0xA000) {
+                    throw 'Goi giong Charlie chua duong dan khong hop le.'
+                }
+            }
+        } finally { $archive.Dispose() }
+        Expand-Archive -LiteralPath $runtime -DestinationPath "$tmp\runtime"
+        foreach ($f in @('.python-version', 'pyproject.toml', 'uv.lock', 'LICENSE', 'apps\openai_speech.py', 'apps\idle_worker.py',
+                         'src\vieneu\_v3_turbo_engine\onnx_runtime_lite.py', 'src\vieneu\assets\voices_v3_turbo.json')) {
+            if (-not (Test-Path -LiteralPath "$tmp\runtime\$f" -PathType Leaf) -or (Get-Item -LiteralPath "$tmp\runtime\$f").Length -eq 0) {
+                throw "Bo cai thieu $f. Hay tai lai bo cai day du."
+            }
+        }
+    }
+    if ((Test-Path -LiteralPath $ExtDir) -and
+       (((Get-Item -LiteralPath $ExtDir).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-Item -LiteralPath $ExtDir).FullName -eq (Get-Item -LiteralPath "$src\extension").FullName)) {
+        throw 'Chon thu muc cai tien ich rieng voi thu muc nguon.'
+    }
+
     # 2. Extension. Files are replaced inside the same folder: the browser ties the extension's
     # settings and the Gemini key to this exact path.
     $update = $false
@@ -144,9 +184,6 @@ try {
 
     # 3. VieNeu
     if ($withVoice) {
-        if ((Test-Path $VnDir) -and -not (Test-Path "$VnDir\$Mark")) {
-            throw "Thu muc $VnDir da co san nhung khong do bo cai nay tao. Bo cai khong ghi de no: doi ten thu muc do roi chay lai."
-        }
         # A running server keeps its .pyd files locked, and uv sync would fail on them
         if (Test-Path "$VnDir\$Mark") { Invoke-Autostart '-Stop' | Out-Null; Start-Sleep -Seconds 2 }
         $busy = Test-Port
@@ -167,20 +204,16 @@ try {
             if (-not (Test-Path $uv)) { throw 'Cai uv khong thanh cong.' }
         }
 
-        $have = if (Test-Path "$VnDir\$Mark") { (Get-Content "$VnDir\$Mark" -Raw).Trim() } else { '' }
-        if ($have -ne $VieNeuCommit) {
-            Say 'Dang tai VieNeu-TTS...'
-            Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/pnnbao97/VieNeu-TTS/zip/$VieNeuCommit" -OutFile "$tmp\vieneu.zip"
-            Expand-Archive "$tmp\vieneu.zip" -DestinationPath "$tmp\vieneu"
-            New-Item -ItemType Directory -Path $VnDir -Force | Out-Null
-            Copy-Item "$tmp\vieneu\VieNeu-TTS-$VieNeuCommit\*" $VnDir -Recurse -Force
-        }
-        # The patch frees a stream slot left behind when the viewer seeks (else every later request 429s)
-        Copy-Item "$src\vieneu\openai_speech.py" "$VnDir\apps\openai_speech.py" -Force
+        # The base revision can stay the same across releases. Always refresh the bundled
+        # code, keeping the virtual environment and any existing checked model files.
+        Say 'Dang cai VieNeu toi uu tu goi Charlie Vietsub...'
+        New-Item -ItemType Directory -Path $VnDir -Force | Out-Null
+        Get-ChildItem -LiteralPath "$tmp\runtime" -Force | Copy-Item -Destination $VnDir -Recurse -Force
+        Set-Content -LiteralPath "$VnDir\$Mark" -Value $VieNeuCommit -NoNewline
 
         Say 'Dang cai thu vien cho VieNeu (lan dau vai phut)...'
         Push-Location $VnDir
-        try { & $uv sync --quiet; $code = $LASTEXITCODE } finally { Pop-Location }
+        try { & $uv sync --frozen --quiet; $code = $LASTEXITCODE } finally { Pop-Location }
         if ($code -ne 0) { throw 'uv sync khong thanh cong. Xem thong bao o tren.' }
 
         # onnxruntime needs the Microsoft Visual C++ runtime, absent on some fresh Windows installs.
@@ -203,7 +236,6 @@ try {
                 throw 'Thieu Microsoft Visual C++ Redistributable. Cai tai https://aka.ms/vs/17/release/vc_redist.x64.exe roi chay lai bo cai.'
             }
         }
-        Set-Content -Path "$VnDir\$Mark" -Value $VieNeuCommit -NoNewline
 
         # The voice model (~600 MB), pinned and checked file by file (size + sha256): from this
         # project's GitHub release, else from Hugging Face at the pinned revision. A failure is not
@@ -211,12 +243,21 @@ try {
         # background updater tries again. Python prints everything on stdout; 'Continue' keeps 5.1
         # from turning a stray native stderr line into a fatal error. Write-Host, not Out-Host: the
         # install test captures it (6>&1) to see that a re-run downloads nothing.
-        Say 'Dang tai mo hinh giong da khoa phien ban (lan dau khoang 600 MB, cac lan sau chi kiem tra)...'
-        $pinCode = & {
-            $ErrorActionPreference = 'Continue'
-            & "$VnDir\.venv\Scripts\python.exe" "$ExtDir\tools\vieneu-pin.py" --install --vieneu $VnDir | ForEach-Object { Write-Host $_ }
-            $LASTEXITCODE
-        }
+        $previousModelUrl = $env:DPD_MODEL_URL
+        try {
+            if ((Test-Path -LiteralPath "$src\model-files" -PathType Container) -and -not $previousModelUrl) {
+                Say 'Dang kiem tra va cai mo hinh giong co san trong bo cai...'
+                $env:DPD_MODEL_URL = & "$VnDir\.venv\Scripts\python.exe" -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$src\model-files"
+                if ($LASTEXITCODE -ne 0) { throw 'Khong doc duoc duong dan mo hinh trong bo cai.' }
+            } else {
+                Say 'Dang tai mo hinh giong da khoa phien ban (lan dau khoang 600 MB, cac lan sau chi kiem tra)...'
+            }
+            $pinCode = & {
+                $ErrorActionPreference = 'Continue'
+                & "$VnDir\.venv\Scripts\python.exe" "$ExtDir\tools\vieneu-pin.py" --install --vieneu $VnDir | ForEach-Object { Write-Host $_ }
+                $LASTEXITCODE
+            }
+        } finally { $env:DPD_MODEL_URL = $previousModelUrl }
         $pinned = Test-Path (Join-Path $VnDir $PinMark)
         if ($pinCode -ne 0) {
             if ($pinned) { Say 'CANH BAO: chua tai duoc ban mo hinh giong moi. Giong van dung ban da khoa truoc do; bo tu cap nhat se thu lai sau.' }
@@ -252,7 +293,7 @@ try {
     if ($withVoice) { Remove-Item $UpdCmd, $OldUpdLink -ErrorAction SilentlyContinue }
     elseif (-not $env:DPD_NO_DESKTOP) {
         @('@echo off',
-          "powershell -NoProfile -ExecutionPolicy Bypass -NoExit -Command `"irm https://raw.githubusercontent.com/$Repo/main/install-windows.ps1 | iex`"") |
+          "powershell -NoProfile -ExecutionPolicy Bypass -NoExit -Command `"irm https://raw.githubusercontent.com/$Repo/share/install-windows.ps1 | iex`"") |
             Set-Content -Path $UpdCmd -Encoding ASCII
         Remove-Item $OldUpdLink -ErrorAction SilentlyContinue
     }
@@ -275,7 +316,7 @@ try {
     Write-Host '=================================================================='
     if ($update) {
         Write-Host " DA CAP NHAT len ban $version. Thoat han trinh duyet roi mo lai la dung ban moi"
-        Write-Host ' (hoac bam Tai lai tren the "Vietnamese Subtitle Translator" o trang'
+        Write-Host ' (hoac bam Tai lai tren the "Charlie Vietsub" o trang'
         Write-Host ' chrome://extensions). Dung go tien ich roi cai lai: se mat cai dat va khoa API.'
     } else {
         Write-Host " DA CAI ban $version. Con mot buoc lam bang tay trong trinh duyet: lam theo"

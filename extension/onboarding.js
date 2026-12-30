@@ -32,28 +32,43 @@
         }
     }
 
+    let keyEdited = false;
     async function testKey() {
         const key = $("apiKey").value.trim();
         const st = $("keyStatus"), btn = $("btnTest");
+        if (btn.disabled) return;
+        keyEdited = true;
         if (!key) { setStatus(st, "err", "Chưa dán khóa."); $("apiKey").focus(); return; }
         btn.disabled = true;
+        $("apiKey").disabled = true;
         setStatus(st, "", "Đang kiểm tra...");
-        const r = await send({ action: "testKey", key });
-        btn.disabled = false;
-        if (r && r.ok) {
-            try { await chrome.storage.sync.set({ geminiApiKey: key }); } catch (e) { /* storage unavailable */ }
+        try {
+            const r = await send({ action: "testKey", key });
+            if (!r?.ok) {
+                markDone("key", false);
+                setStatus(st, "err", keyProblem(r));
+                return;
+            }
+            await chrome.storage.sync.set({ geminiApiKey: key });
+            $("apiKey").value = "";
             setStatus(st, "ok", "Khóa hoạt động" + (r.model ? " (model " + r.model + ")" : "") + ", đã lưu.");
             markDone("key", true);
-        } else {
+        } catch {
             markDone("key", false);
-            setStatus(st, "err", keyProblem(r));
+            setStatus(st, "err", "Khóa hoạt động nhưng Chrome chưa lưu được. Hãy thử lưu lại.");
+        } finally {
+            btn.disabled = false;
+            $("apiKey").disabled = false;
         }
     }
 
+    let voiceRequest = 0;
     async function checkVoice() {
+        const request = ++voiceRequest;
         const st = $("voiceStatus");
         setStatus(st, "", "Đang kiểm tra...");
         const r = await send({ action: "localTtsStatus" });
+        if (request !== voiceRequest) return;
         const L = window.CST_COST && window.CST_COST.LOCAL_TTS;
         if (r && r.running) {
             setStatus(st, "ok", "Giọng VieNeu đang chạy trên máy này, sẵn sàng lồng tiếng.");
@@ -73,7 +88,7 @@
     // A key saved earlier (reopening this page): show the step as done without echoing the key
     try {
         chrome.storage.sync.get({ geminiApiKey: "" }, c => {
-            if (c && c.geminiApiKey) {
+            if (!keyEdited && !$("apiKey").value && c && c.geminiApiKey) {
                 markDone("key", true);
                 setStatus($("keyStatus"), "ok", "Đã có khóa được lưu. Dán khóa mới nếu muốn đổi.");
             }

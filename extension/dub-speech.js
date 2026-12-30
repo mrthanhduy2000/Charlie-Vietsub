@@ -3624,6 +3624,8 @@
     function loadGlossaryNames() {
         const groups = root && root.CST_GLOSSARY_GROUPS;
         if (!groups) return;
+        // A cached Vietnamese track can start speaking before translation is requested.
+        root.CST_GLOSSARY_EXTRA_FLUSH?.();
         for (const g of Object.values(groups)) {
             const vi = g.vi || {};
             for (const t of g.terms || []) {

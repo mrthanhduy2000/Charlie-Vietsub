@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Chào mừng - Vietnamese Subtitle Translator</title>
+    <title>Chào mừng - Charlie Vietsub</title>
     <script src="chrome-shim.js"></script>
     <script src="theme.js"></script>
     <link href="ui-tokens.css" rel="stylesheet">
@@ -86,7 +86,7 @@
 <body>
 <main>
     <h1>Cài xong rồi, còn ba bước nhỏ</h1>
-    <p class="lead">Bước 1 và 3 là đủ để dịch phụ đề. Bước 2 chỉ cho lồng tiếng.</p>
+    <p class="lead">Bạn có thể thử dịch ngay ở bước 3. Hai bước đầu dành cho dịch bằng Gemini và lồng tiếng trên máy.</p>
 
     <div class="stepper" id="stepper" data-done="0" aria-hidden="true">
         <div class="stepper-fill"></div>
@@ -98,19 +98,19 @@
     <ol>
         <li class="step" id="stepKey">
             <h2>Nhập khóa Gemini để dịch tự nhiên hơn</h2>
-            <p class="muted">Khóa miễn phí. Chưa có khóa vẫn dịch được bằng Google Dịch.</p>
+            <p class="muted">Gemini có thể tính phí theo mức sử dụng. Khi Gemini tắt hoặc không khả dụng, phụ đề có thể được gửi tới Google Dịch, sau đó tới MyMemory nếu Google Dịch gặp lỗi.</p>
             <ol class="muted" style="list-style: decimal; padding-left: 20px; margin: 0 0 8px;">
                 <li>Mở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> và đăng nhập.</li>
                 <li>Bấm "Create API key", rồi sao chép chuỗi bắt đầu bằng <code>AIza</code>.</li>
-                <li>Dán vào ô bên dưới và bấm "Lưu và kiểm tra".</li>
+                <li>Dán vào ô bên dưới và bấm "Kiểm tra và lưu".</li>
             </ol>
             <div class="row">
                 <label for="apiKey" hidden>Khóa Gemini</label>
                 <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Dán khóa Gemini (AIza...)">
-                <button type="button" class="btn btn-primary" id="btnTest">Lưu và kiểm tra</button>
+                <button type="button" class="btn btn-primary" id="btnTest">Kiểm tra và lưu</button>
             </div>
             <div class="status" id="keyStatus" role="status" aria-live="polite"></div>
-            <p class="muted" style="margin-top:10px">Khóa chỉ lưu trên máy bạn và chỉ gửi tới Google khi dịch. <a href="https://github.com/mrthanhduy2000/vietnamese-subtitle-translator/blob/main/docs/PRIVACY.md" target="_blank" rel="noopener">Xem dữ liệu nào rời khỏi máy</a>.</p>
+            <p class="muted" style="margin-top:10px">Tiện ích gửi khóa tới Google để kiểm tra và gọi Gemini. Chrome lưu khóa cùng cài đặt và có thể đồng bộ sang thiết bị khác nếu bạn bật đồng bộ tiện ích. <a href="https://github.com/mrthanhduy2000/Charlie-Vietsub/blob/main/docs/PRIVACY.md" target="_blank" rel="noopener">Xem dữ liệu nào rời khỏi máy</a>.</p>
         </li>
 
         <li class="step" id="stepVoice">

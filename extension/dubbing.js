@@ -37,17 +37,26 @@
     // ---------- Kho audio phía trang: L1 RAM (giữ qua các lần bật/tắt lồng tiếng) ----------
     // L2 bền vững (IndexedDB) nằm ở service worker (cst-cache.js): đọc qua tin nhắn,
     // còn GHI do chính service worker làm ngay khi nhận audio từ Gemini TTS.
-    // Capped by bytes too (1.7.3): at 48 kHz a take is ~0.5 to 1 MB, so 40 entries could hold ~40 MB
-    // in the page, on top of the engine's own copies of what is playing. 16 MB is ~170 s of speech;
-    // anything older comes back from the service worker's store.
+    // Bound the backing allocation as well as the count: a small view can
+    // retain a much larger WAV. Older takes come back from the worker.
     const audioL1 = new Map();
-    const AUDIO_L1_MAX = 40;
-    const AUDIO_L1_BYTES = 16 * 1024 * 1024;
-    let audioL1Bytes = 0;
-    const recBytes = rec => (rec && rec.wav && rec.wav.byteLength) || 0;
+    const pageReads = new Map();
+    const policy = window.CST_CACHE?.policy;
+    const AUDIO_L1_MAX = policy?.pageAudioEntries ?? 40;
+    const AUDIO_L1_BYTES = policy?.pageAudioBytes ?? 8 * 1024 * 1024;
+    let audioL1Bytes = 0, audioRevision = 0;
+    const recBytes = rec => rec?.wav?.buffer?.byteLength ?? rec?.wav?.byteLength ?? 0;
+    function forgetPageCache() {
+        audioRevision++;
+        pageReads.clear();
+        audioL1.clear();
+        audioL1Bytes = 0;
+    }
+    const validTake = window.CST_CACHE?.usableAudio ?? (rec => !!recBytes(rec));
     function l1Put(key, rec) {
         if (audioL1.has(key)) audioL1Bytes -= recBytes(audioL1.get(key));
         audioL1.delete(key);
+        if (!recBytes(rec) || recBytes(rec) > AUDIO_L1_BYTES) return;
         audioL1.set(key, rec);
         audioL1Bytes += recBytes(rec);
         while (audioL1.size > AUDIO_L1_MAX || (audioL1Bytes > AUDIO_L1_BYTES && audioL1.size > 1)) {
@@ -56,32 +65,58 @@
             audioL1.delete(oldest);
         }
     }
+    // Rewinds and restarts can overlap a previous page-to-worker request.
+    // Decode each reply once. A stalled message must not own the key forever.
+    function readAudioBatch(keys, revision) {
+        const retire = () => {
+            for (const key of keys) if (pageReads.get(key) === batch) pageReads.delete(key);
+        };
+        const batch = sendMessage({ action: "audioCacheGet", keys }).then(reply => {
+            const rows = new Map();
+            if (revision !== audioRevision) return rows;
+            for (const key of keys) {
+                if (pageReads.get(key) !== batch || audioL1.has(key)) continue;
+                const hit = reply?.hits?.[key];
+                if (typeof hit?.wav !== "string" || !hit.wav) continue;
+                let wav;
+                try { wav = window.CST_DUB_AUDIO.base64ToBytes(hit.wav); } catch { continue; }
+                const rec = { wav, duration: hit.duration, sampleRate: hit.sampleRate };
+                if (!validTake(rec)) continue;
+                l1Put(key, rec);
+                rows.set(key, rec);
+            }
+            return rows;
+        }).finally(() => { clearTimeout(timer); retire(); });
+        for (const key of keys) pageReads.set(key, batch);
+        const timer = setTimeout(retire, window.CST_DUB_ENGINE?.SYNC?.lookupTimeout ?? 4000);
+    }
     let startSeq = 0;
     const audioCache = {
+        get revision() { return audioRevision; },
         async get(keys) {
+            const revision = audioRevision;
             const out = {};
-            const miss = [];
+            const miss = [], needed = [];
             // a hit moves to the newest end (1.8.9): a take replayed on every rewind was otherwise
             // the first one evicted, however often it was used
-            for (const k of keys) { if (audioL1.has(k)) { out[k] = audioL1.get(k); l1Put(k, out[k]); } else miss.push(k); }
-            if (miss.length) {
-                const r = await sendMessage({ action: "audioCacheGet", keys: miss });
-                const hits = r && r.hits && typeof r.hits === "object" ? r.hits : {};
-                for (const k of miss) {
-                    const h = hits[k];
-                    if (!h || typeof h.wav !== "string" || !h.wav) continue;
-                    // one corrupt record is a miss for its line; it used to throw away every hit
-                    let wav;
-                    try { wav = window.CST_DUB_AUDIO.base64ToBytes(h.wav); } catch (e) { continue; }
-                    if (!wav || !wav.length) continue;
-                    const rec = { wav, duration: h.duration, sampleRate: h.sampleRate };
-                    l1Put(k, rec);
-                    out[k] = rec;
-                }
+            for (const k of new Set(keys)) {
+                if (audioL1.has(k)) { out[k] = audioL1.get(k); l1Put(k, out[k]); continue; }
+                needed.push(k);
+                if (!pageReads.has(k)) miss.push(k);
             }
+            if (miss.length) readAudioBatch(miss, revision);
+            if (needed.length) await Promise.all(needed.map(async key => {
+                const rows = await pageReads.get(key);
+                // A fresh synthesis can finish while the store lookup is pending.
+                const rec = audioL1.get(key) || rows?.get(key);
+                if (rec) out[key] = rec;
+            }));
+            if (revision !== audioRevision) return {};
             return out;
         },
-        put(key, rec) {
+        put(key, rec, revision = audioRevision) {
+            if (revision !== audioRevision || !validTake(rec)) return;
+            pageReads.delete(key);
             l1Put(key, rec);
         }
     };
@@ -91,9 +126,12 @@
         const eng = dub.engine;
         if (!eng) return { ok: false, error: "Video này chưa bật lồng tiếng" };
         const keys = await eng.audioKeysForVideo();
-        keys.forEach(k => { if (audioL1.has(k)) { audioL1Bytes -= recBytes(audioL1.get(k)); audioL1.delete(k); } });
         const r = await sendMessage({ action: "audioCacheDelete", keys });
-        eng.forgetRendered();
+        if (r?.ok) {
+            // Do not depend on the relative order of storage events and replies.
+            forgetPageCache();
+            if (dub.engine === eng) eng.forgetRendered();
+        }
         return { ok: !!(r && r.ok), removed: (r && r.removed) || 0 };
     }
 
@@ -137,11 +175,14 @@
     // hệ thống làm dự phòng (miễn phí, offline). Thêm provider mới chỉ cần
     // tạo theo cùng giao diện trong dub-engine.js.
     // Video đang xem (chi phí ước tính theo video, chỉ lưu trên máy)
-    function videoMeta(video) {
+    function pageVideoKey() {
         // same key as content.js currentVideoMeta: other sites get the host in front
         let key = /(^|\.)(youtube\.com|coursera\.org)$/.test(location.hostname) ? location.pathname : location.hostname + location.pathname;
         try { const v = new URL(location.href).searchParams.get("v"); if (v) key = "yt:" + v; } catch (e) { /* bỏ qua */ }
-        return { videoKey: key, videoSec: video && isFinite(video.duration) ? Math.round(video.duration) : 0, videoTitle: String(typeof pageVideoTitle === "function" ? pageVideoTitle() : document.title || "").slice(0, 80) };
+        return key;
+    }
+    function videoMeta(video) {
+        return { videoKey: pageVideoKey(), videoSec: video && isFinite(video.duration) ? Math.round(video.duration) : 0, videoTitle: String(typeof pageVideoTitle === "function" ? pageVideoTitle() : document.title || "").slice(0, 80) };
     }
 
     async function buildProviders(s, video) {
@@ -157,19 +198,23 @@
             return r;
         };
         const env = { speechSynthesis: window.speechSynthesis, SpeechSynthesisUtterance: window.SpeechSynthesisUtterance, sendMessage: send };
-        const system = E.createWebSpeechProvider(env);
-        // Giọng Việt trên máy (VieNeu): miễn phí nên dùng được ở mọi chế độ có lồng tiếng,
-        // chỉ khi máy chủ cục bộ đang chạy. Kiểm tra SONG SONG với giọng hệ thống (danh sách
-        // giọng hệ thống có thể mất tới 1,5 giây mới có) -> bật lồng tiếng nhanh hơn.
         // Paid voice off (cost-policy PAID_TTS): VieNeu is the only voice, whatever an old setting says
         const COSTP = window.CST_COST || {};
         const localOnly = !COSTP.PAID_TTS;
+        const systemOk = s.dubSystemFallback !== false;
+        const system = !localOnly || systemOk ? E.createWebSpeechProvider(env) : null;
         const wantLocal = localOnly || s.dubProvider === "auto" || s.dubProvider === "vieneu";
         const local = wantLocal && E.createVieneuProvider ? E.createVieneuProvider(env, { localVoice: s.dubLocalVoice, localVoice2: s.dubLocalVoice2 }) : null;
-        const [hasSystem, hasLocal] = await Promise.all([system.init(s.dubVoiceName), local ? local.init() : false]);
-        // A cold server pages its model in during the 1-2 s before the first translated line (BACKLOG
-        // 20); the service worker does nothing when the server is warm or already busy. Not awaited.
-        if (hasLocal) sendMessage({ action: "localWarm", voice: s.dubLocalVoice }).catch(() => {});
+        // An empty browser voice catalog can take 1.5 s to populate. Discover a
+        // permitted backup in parallel, but never delay a ready local voice for it.
+        let hasSystem = false;
+        const systemReady = (async () => {
+            try { hasSystem = !!(system && await system.init(s.dubVoiceName)); }
+            catch { hasSystem = false; }
+            return hasSystem ? system : null;
+        })();
+        const hasLocal = local ? await local.init() : false;
+        if (!localOnly || !hasLocal) await systemReady;
         // Chế độ "Tiết kiệm": không dùng Gemini TTS (chỉ giọng miễn phí)
         const canGemini = !localOnly && !!(s.useAi && s.geminiApiKey) && mode.tts === "gemini";
         // Model TTS mà API key này gọi được thật (key mới không dùng được 2.5 TTS): khóa kho
@@ -187,7 +232,6 @@
         const loc = hasLocal ? local : null;
         // The browser voice is a free fallback for a machine that cannot run VieNeu; it hands back to VieNeu
         // by itself once the server answers (doiVieNeuSanSang). dubSystemFallback off keeps VieNeu-only.
-        const systemOk = s.dubSystemFallback !== false;
         if (localOnly) primary = loc || (systemOk ? sys : null);
         else if (s.dubProvider === "system") primary = sys || loc || gemini;
         else if (s.dubProvider === "gemini") primary = gemini || loc || sys;
@@ -196,7 +240,8 @@
         // chuyển sang Gemini (tránh tốn tiền ngoài ý muốn)
         const fallback = (localOnly ? systemOk && primary === loc : (primary === gemini || primary === loc)) && sys ? sys : null;
         const localMissing = (localOnly || s.dubProvider === "vieneu") && !hasLocal;
-        return { primary, fallback, hasSystem, canGemini, hasLocal, localMissing };
+        const pendingFallback = localOnly && hasLocal && systemOk && !hasSystem ? systemReady : null;
+        return { primary, fallback, hasSystem, canGemini, hasLocal, localMissing, pendingFallback };
     }
 
     // Bật lồng tiếng có nhiều bước CHỜ (đọc cài đặt, hỏi máy chủ VieNeu, hỏi model). Trong lúc chờ,
@@ -239,7 +284,7 @@
                 { actionLabel: "Mở Cài đặt", onAction: () => sendMessage({ action: "openOptions" }) });
             return false;
         }
-        const { primary, fallback, hasSystem, canGemini, localMissing } = await buildProviders(s, opts.video);
+        const { primary, fallback, hasSystem, canGemini, localMissing, pendingFallback } = await buildProviders(s, opts.video);
         if (outdated()) return false;
         // 1.8.1, paid voice off: VieNeu is the only voice. Its server is down: say so once, then wait
         // for it and start by itself (no Gemini, no system voice in between)
@@ -282,6 +327,7 @@
         const engine = new E.DubEngine({
             video: opts.video,
             getGroups: opts.getGroups,
+            setPrepareWait: enabled => { s.dubPrepareWait = enabled; },
             providers: { primary, fallback },
             now: () => performance.now(),
             setInterval: (f, ms) => setInterval(f, ms),
@@ -300,12 +346,12 @@
                 const v = opts.video;
                 setTimeout(() => {
                     const e = dub.engine;
-                    if (!e || v.paused || e.isReadyAt(v.currentTime)) return;
+                    if (e !== engine || !s.dubPrepareWait || v.paused || e.isReadyAt(v.currentTime)) return;
                     prepareHold(v, () => { const en = dub.engine; return !en || en.isReadyAt(v.currentTime); }, { container: dub.container, reason: "seek" });
                 }, 0);
             },
             log: (...a) => console.warn("[Lồng tiếng]", ...a)
-        }, { duck: level(s.dubDuck, 0.2), volume: level(s.dubVolume, 1), playerOwnsVolume: /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname), secondVoice: s.dubSpeakers !== "one", maxRate: Number(s.dubMaxRate) || null, prefetchMax: smartPrefetch(mode, opts.video) });
+        }, { keepAllSpeech: true, duck: level(s.dubDuck, 0.2), volume: level(s.dubVolume, 1), playerOwnsVolume: /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname), secondVoice: s.dubSpeakers !== "one", maxRate: Number(s.dubMaxRate) || null, prefetchMax: smartPrefetch(mode, opts.video) });
         dub.engine = engine;
         dub.enabled = true;
         dub.starting = false;
@@ -316,6 +362,17 @@
         startDebug(engine);
         dub.container = opts.container || null;
         engine.start();
+        // Cold priming and real speech share a serial server queue. Only fill
+        // idle time while waiting for translations, never displace the first take.
+        if (primary.id === "vieneu" && !engine.plans?.some(p => engine.queuedPlan(p))) {
+            sendMessage({ action: "localWarm", voice: s.dubLocalVoice }).catch(() => {});
+        }
+        if (pendingFallback) pendingFallback.then(backup => {
+            if (!backup || outdated() || dub.engine !== engine || engine.provider !== primary) return;
+            engine.fallback = engine.d.providers.fallback = backup;
+            if (engine.fallbackReason === "errors" && engine.consecutiveErrors >= 3) engine.switchToFallback("errors");
+        });
+        if (!opts.quiet && s.dubPrepareWait && primary.id === "vieneu") prepareManualEntry(engine, opts.video);
         readSpeakers(engine, s, opts);
         showDubBadge(dub.container);
         console.log(`[Lồng tiếng] Bắt đầu: ${primary.label} (${primary.voiceLabel || ""})${fallback ? ", dự phòng: giọng hệ thống" : ""}`);
@@ -330,12 +387,13 @@
     // only: there the whole caption track is known before the first line is read (Coursera's groups
     // come as they are translated, and a lecture is one person). Each part goes to the engine as it
     // arrives; a restart (a setting changed) reuses the reading.
-    const speakerReadings = new Map();      // video + caption track -> { hints, done }
+    const speakerReadings = new Map();      // latest analyzed caption track per video
+    let speakerReceiver = null;
     const SPEAKER_PART = 900;                // lines per request (background.js SPEAKER_MAX_LINES)
     function readSpeakers(engine, s, opts) {
         const PLAN = window.CST_DUB_PLAN;
         // what the reading did, for the debug snapshot (startDebug): skipped and why, asking, read
-        const note = x => { dub.speakerRead = { ...x, at: Date.now() }; };
+        const note = x => { if (dub.engine === engine) dub.speakerRead = { ...x, at: Date.now() }; };
         if (!PLAN || !PLAN.speakerLines || s.dubSpeakers === "one" || s.dubSpeakerAi === false || !(s.useAi && s.geminiApiKey)) return note({ state: "skip", why: "off" });
         if (!/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)) return note({ state: "skip", why: "site" });
         const groups = (opts.getGroups && opts.getGroups()) || [];
@@ -345,13 +403,28 @@
         // as they are: no reading paid for (2.5.3)
         if (PLAN.speakerTurns(groups).complete) return note({ state: "skip", why: "labels" });
         const meta = videoMeta(opts.video);
-        const key = `${meta.videoKey}|${lines.length}|${lines[0].text}|${lines[lines.length - 1].text}`;
-        const give = hints => { if (hints && dub.engine === engine) engine.setSpeakerHints(hints); };
+        const key = meta.videoKey;
+        const track = JSON.stringify(lines);
+        const publish = (hints, status) => {
+            if (dub.engine !== engine || videoMeta(opts.video).videoKey !== key) return;
+            if (status) note(status);
+            if (hints) engine.setSpeakerHints(hints);
+        };
         let entry = speakerReadings.get(key);
-        if (entry) { give(entry.hints); entry.done.then(() => give(entry.hints)); return; }
-        entry = { hints: null, done: null };
+        if (entry && entry.track === track) {
+            speakerReceiver = { entry, publish };
+            publish(entry.hints, entry.status);
+            return;
+        }
+        entry = { track, hints: null, status: null };
         speakerReadings.set(key, entry);
-        entry.done = (async () => {
+        speakerReceiver = { entry, publish };
+        const report = (status, hints = null) => {
+            entry.status = status;
+            if (speakerReceiver?.entry === entry) speakerReceiver.publish(hints, status);
+        };
+        const discard = () => { if (speakerReadings.get(key) === entry) speakerReadings.delete(key); };
+        void (async () => {
             // parts of one size, SPEAKER_PART lines at most: 1289 lines are 645 + 644, not 900 + 389
             // (a short last part reads with little to go on; the speaker lab measured parts of
             // about 800 lines). A part whose answer was cut off (upTo, background.js
@@ -364,22 +437,20 @@
                 const roster = entry.hints ? entry.hints.speakers.map(x => ({ id: x.id, label: x.label, gender: x.gender })) : [];
                 const said = entry.hints && entry.hints.turns.length ? entry.hints.turns[entry.hints.turns.length - 1] : null;
                 const t0 = Date.now();
-                note({ state: "asking", from, lines: lines.length, ask });
+                report({ state: "asking", from, lines: lines.length, ask });
                 const r = await sendMessage({ action: "analyzeSpeakers", lines: part.map(l => l.text), roster, last: said ? { id: said.speaker } : null, ...meta });
                 if (!r || !r.ok) {
-                    note({ state: "failed", from, lines: lines.length, ask, ms: Date.now() - t0, why: (r && (r.reason || r.error)) || "no answer", error: String((r && r.error) || "").slice(0, 160) });
+                    report({ state: "failed", from, lines: lines.length, ask, ms: Date.now() - t0, why: (r && (r.reason || r.error)) || "no answer", error: String((r && r.error) || "").slice(0, 160) });
                     // no reading this time (budget, network): the next start may ask again
-                    if (!entry.hints) speakerReadings.delete(key);
+                    if (!entry.hints) discard();
                     break;
                 }
-                note({ state: "read", from, lines: lines.length, ask, ms: Date.now() - t0, cached: !!r.fromCache, upTo: r.upTo || 0, turns: (r.turns || []).length, speakers: (r.speakers || []).length });
                 const upTo = Number.isInteger(r.upTo) && r.upTo > 0 && r.upTo < part.length ? r.upTo : part.length;
                 entry.hints = PLAN.mergeSpeakerHints(entry.hints, PLAN.speakerHints(lines, r, from, upTo));
-                const e = dub.engine;
-                if (e && e.setSpeakerHints && e.d && e.d.video === opts.video) e.setSpeakerHints(entry.hints);
+                report({ state: "read", from, lines: lines.length, ask, ms: Date.now() - t0, cached: !!r.fromCache, upTo: r.upTo || 0, turns: (r.turns || []).length, speakers: (r.speakers || []).length }, entry.hints);
                 from += upTo;
             }
-        })().catch(e => { note({ state: "error", why: String((e && e.message) || e).slice(0, 200) }); speakerReadings.delete(key); });
+        })().catch(e => { report({ state: "error", why: String((e && e.message) || e).slice(0, 200) }); discard(); });
     }
 
     // Video dài (> 30 phút): tạo trước dè dặt hơn (người xem hay tua, audio xa dễ bị bỏ phí)
@@ -405,12 +476,17 @@
     }
 
     function stop() {
+        if (hold.manual) hold.release();
+        speakerReceiver = null;
+        clearInterval(debugTimer);
+        debugTimer = null;
         if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
         clearInterval(slowTimer);
         startSeq++;                               // lượt bật đang chờ (nếu có) tự hủy, không tạo bộ đọc nữa
         dub.starting = false;
         if (dub.engine) { try { dub.engine.stop(); } catch (e) { /* bỏ qua */ } }
         dub.engine = null;
+        dub.container = null;
         dub.enabled = false;
         hideDubBadge();
     }
@@ -418,14 +494,22 @@
     // Cài đặt đổi (trang tùy chọn tự lưu): áp dụng ngay khi đang lồng tiếng
     try {
         chrome.storage.onChanged.addListener((changes, area) => {
+            // The same audio key can be shared by multiple videos and tabs.
+            // Retire reusable copies only. Never interrupt another tab's playback.
+            if (area === "local" && changes[policy?.audioResetKey ?? "cstAudioReset"]) forgetPageCache();
             if (area !== "sync" || !dub.engine) return;
             const e = dub.engine;
+            if (changes.dubPrepareWait) {
+                const enabled = changes.dubPrepareWait.newValue !== false;
+                e.d.setPrepareWait?.(enabled);
+                if (!enabled && hold.manual) hold.release();
+            }
             if (changes.dubDuck) e.settings.duck = level(changes.dubDuck.newValue, 0.2);
             if (changes.dubVolume) e.settings.volume = level(changes.dubVolume.newValue, 1);
             if (changes.dubMaxRate) e.settings.maxRate = Number(changes.dubMaxRate.newValue) || null;   // next sentence on
             // Đổi giọng / nhà cung cấp: khởi động lại engine với cùng nguồn
             if (changes.dubSpeakers || changes.dubSpeakerAi || changes.dubProvider || changes.dubSystemFallback || changes.dubGeminiVoice || changes.dubGeminiVoice2 || changes.dubVoiceName || changes.dubTtsModel || changes.costMode || changes.dubLocalVoice || changes.dubLocalVoice2) {
-                const src = { video: e.d.video, getGroups: e.d.getGroups, container: dub.container };
+                const src = { video: e.d.video, getGroups: e.d.getGroups, container: dub.container, quiet: true };
                 start(src);
             }
         });
@@ -448,7 +532,7 @@
             if (dub.engine !== engine || dub.slowWarned || !v) { clearInterval(slowTimer); return; }
             let h = null;
             try { h = engine.health(v.currentTime); } catch (e) { return; }
-            const advice = h && !h.live ? HW.slowAdvice({ rtf: h.rtf, playbackRate: v.playbackRate }) : null;
+            const advice = h && !h.live ? HW.slowAdvice({ rtf: h.rtf, samples: h.samples, playbackRate: v.playbackRate }) : null;
             slowHits = advice ? slowHits + 1 : 0;
             if (slowHits < 2) return;                           // two checks in a row: one slow take is noise
             dub.slowWarned = true;
@@ -466,21 +550,34 @@
     let watchTimer = null;
     function doiVieNeuSanSang(opts) {
         if (watchTimer) return;
+        const seq = startSeq;
         const hetHan = Date.now() + 5 * 60 * 1000;
         const nhip = Number(window.CST_DUB_WATCH_MS) || 8000;      // rút ngắn được khi kiểm thử
-        watchTimer = setInterval(async () => {
-            const hetGio = Date.now() > hetHan;
-            if (!dub.enabled || hetGio) { clearInterval(watchTimer); watchTimer = null; return; }
-            if (document && document.hidden) return;           // tab ẩn: chờ, không hỏi liên tục
-            const r = await sendMessage({ action: "localTtsStatus" });
-            if (!r || !r.running) return;
-            clearInterval(watchTimer);
-            watchTimer = null;
-            const s = await readSettings();
-            if (window.CST_COST && window.CST_COST.PAID_TTS && s.dubProvider !== "vieneu" && s.dubProvider !== "auto") return;
-            if (window.CST_UI && window.CST_UI.toast) window.CST_UI.toast("Giọng VieNeu đã sẵn sàng, đang chuyển sang giọng này.");
-            start(opts);
+        let checking = false;
+        const current = () => watchTimer === timer && startSeq === seq && dub.enabled && Date.now() <= hetHan;
+        const timer = setInterval(async () => {
+            if (!current()) {
+                clearInterval(timer);
+                if (watchTimer === timer) watchTimer = null;
+                return;
+            }
+            if (checking || document.hidden) return;
+            checking = true;
+            try {
+                const r = await sendMessage({ action: "localTtsStatus", playback: true });
+                if (!current() || !r?.running) return;
+                const s = await readSettings();
+                if (!current()) return;
+                clearInterval(timer);
+                watchTimer = null;
+                if (window.CST_COST && window.CST_COST.PAID_TTS && s.dubProvider !== "vieneu" && s.dubProvider !== "auto") return;
+                if (window.CST_UI && window.CST_UI.toast) window.CST_UI.toast("Giọng VieNeu đã sẵn sàng, đang chuyển sang giọng này.");
+                start({ ...opts, quiet: true });
+            } finally {
+                checking = false;
+            }
         }, nhip);
+        watchTimer = timer;
     }
 
     // A stored 0..1 level. 0 is a real choice ("mute the original"), so `Number(x) || fallback`
@@ -498,10 +595,19 @@
         const voice = st && st.voice ? `Giọng ${st.voice}` : "Đang bật";
         let h;
         try { h = e.health(e.d.video.currentTime); } catch (err) { return { text: voice, warn: false }; }
+        if (h.waitingTranslation) return { text: `${voice} · đang chờ bản dịch để đọc đúng thứ tự`, warn: false };
+        if (h.draining) return { text: `${voice} · video đã kết thúc, đang đọc nốt phần còn lại`, warn: false };
+        if (h.keepAllSpeech && h.lag > 0.5) return { text: `${voice} · đọc đủ lời, đang chậm ${h.lag.toFixed(1).replace(".", ",")} giây so với video`, warn: false };
         if (h.live) return { text: `${voice} · đọc trực tiếp, không chuẩn bị trước`, warn: false };
-        const skipped = h.dropped ? `, đã bỏ ${h.dropped} câu để bắt kịp` : "";
-        if (h.rtf != null && h.rtf >= 0.8) {
+        const skipped = h.dropped ? (h.keepAllSpeech ? `, có ${h.dropped} câu lỗi tạo giọng` : `, đã bỏ ${h.dropped} câu để bắt kịp`) : "";
+        if (h.timing && h.timing.queueMs >= 1000 && h.ahead < 1) {
+            return { text: `${voice} · vừa chờ hàng đợi tạo giọng ${(h.timing.queueMs / 1000).toFixed(1).replace(".", ",")} giây${skipped}`, warn: true };
+        }
+        if (h.rtf != null && h.rtf >= 0.8 && (h.samples == null || h.samples >= 4)) {
             return { text: `${voice} · máy chủ giọng chậm (1 giây lời mất ${h.rtf.toFixed(1).replace(".", ",")} giây)${skipped}`, warn: true };
+        }
+        if (h.keepAllSpeech && h.forecastLag >= 1) {
+            return { text: `${voice} · các câu sắp tới có thể chậm khoảng ${h.forecastLag.toFixed(1).replace(".", ",")} giây so với video${skipped}`, warn: true };
         }
         // The video speaks fast and the voice keeps up with it (dub-engine paceLimits): say so, or a
         // quicker voice than usual looks like a fault
@@ -510,7 +616,7 @@
         // makes fewer seconds of audio for the same words (measured, 1.9.9: late starts 59 -> 3 with a
         // 5.3 syllables/s voice instead of 3.6 on a fast talk), so it is suggested by name
         const alts = h.paceHigh != null && h.paceHigh >= SLOW_VOICE_PACE && st ? fasterVoices(st.voice) : [];
-        const hint = alts.length ? ` · giọng này đọc chậm so với video, thử ${alts.join(" hoặc ")} để đỡ trễ và bỏ câu` : "";
+        const hint = alts.length ? ` · giọng này đọc chậm so với video, thử ${alts.join(" hoặc ")} ${h.keepAllSpeech ? "để giảm độ trễ" : "để đỡ trễ và bỏ câu"}` : "";
         if (h.ahead >= 1) return { text: `${voice} · đã chuẩn bị trước ${Math.round(h.ahead)} giây${hint || fast}${skipped}`, warn: !!h.dropped || !!hint };
         const v = e.d.video;
         if (v && !v.paused) return { text: `${voice} · đang tạo giọng…${skipped}`, warn: !!h.dropped };
@@ -671,6 +777,19 @@
         return { el, paint };
     }
 
+    // Manual activation can land midway through a line. Pause only a playing
+    // source and never rewind it or transfer the resume to a new video or ad.
+    function prepareManualEntry(engine, video) {
+        if (!video || hold.active || video.paused !== false || video.seeking ||
+            typeof video.pause !== "function" || typeof video.play !== "function" || !document.body) return;
+        const source = video.currentSrc, key = pageVideoKey();
+        const current = () => video.isConnected !== false && !video.ended && !video.error &&
+            source === video.currentSrc && key === pageVideoKey() && !engine.d.adShowing();
+        if (!current()) return;
+        prepareHold(video, () => dub.engine !== engine || engine.provider.id !== "vieneu" ||
+            engine.isReadyAt(video.currentTime), { manual: true, current });
+    }
+
     function prepareHold(video, ready, opts = {}) {
         if (!video || hold.active) return false;
         if (document.querySelector(".ad-showing")) return false;       // đang quảng cáo: chuẩn bị trong lúc đó
@@ -678,12 +797,18 @@
         const maxMs = opts.maxMs || 5000;
         const t0 = performance.now();
         const shouldResume = opts.initial || !video.paused;
+        let finished = false;
         hold.active = true;
+        hold.manual = !!opts.manual;
         hold.byUs = true;
         const pauseNow = () => { try { hold.byUs = true; video.pause(); } catch (e) { /* bỏ qua */ } };
         if (!video.paused) pauseNow();
         const onPlay = () => {
-            if (!hold.active) return;
+            if (finished) return;
+            if (opts.manual) {
+                if (!video.paused) end(false);
+                return;
+            }
             // Trình phát tự phát trong ~1,5 giây đầu (tự động phát video mới): giữ tạm dừng
             if (performance.now() - t0 < 1500) pauseNow();
             else end(false);                                            // người xem tự bấm phát
@@ -711,14 +836,25 @@
         const canListen = typeof document.addEventListener === "function";
         if (canListen) document.addEventListener("fullscreenchange", mountCard);
         const iv = setInterval(() => {
+            if (finished) return;
+            if (opts.current && !opts.current()) return end(false);
             place();
             const counts = readyCounts(video.currentTime);
             if (counts) card.paint(counts);
-            if (ready() || performance.now() - t0 >= maxMs) end(true);
+            const engine = dub.engine;
+            const firstLocalTake = opts.initial && !opts.maxMs && engine && engine.provider &&
+                engine.provider.id === "vieneu" && engine.jobs && engine.jobs.size > 0 &&
+                engine.rendered && engine.rendered.size === 0;
+            const limit = firstLocalTake ? Math.max(maxMs, window.CST_DUB_ENGINE.SYNC.prepareColdMaxMs) : maxMs;
+            if (ready() || performance.now() - t0 >= limit) end(true);
         }, 100);
         function end(resume) {
-            if (!hold.active) return;
+            if (finished) return;
+            finished = true;
+            if (opts.current && !opts.current()) resume = false;
             hold.active = false;
+            hold.manual = false;
+            hold.cancel = hold.release = null;
             clearInterval(iv);
             video.removeEventListener("play", onPlay);
             card.el.remove();
@@ -739,5 +875,11 @@
         document.querySelectorAll(".cst-dub-badge").forEach(b => b.remove());
     }
 
-    window.CST_DUB = { dub, start, stop, describeHealth, diagnostics, fasterVoices, level, forgetVideoAudio, showDubBadge, hideDubBadge, readSettings, prepareHold, hold };
+    function caption(video) {
+        const e = dub.engine;
+        if (!dub.enabled || !video || video.seeking || e?.d?.video !== video) return null;
+        return e.captionFrame?.() || null;
+    }
+
+    window.CST_DUB = { dub, start, stop, caption, describeHealth, diagnostics, fasterVoices, level, forgetVideoAudio, showDubBadge, hideDubBadge, readSettings, prepareHold, hold };
 })();

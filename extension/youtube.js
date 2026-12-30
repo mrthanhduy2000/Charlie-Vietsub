@@ -61,7 +61,8 @@ const yt = {
     soNhomDaDich: 0,
     tongSoNhom: 0,
     vfcId: null,
-    daGanSuKien: false,
+    syncOwner: null,
+    unbindVideo: null,
     panelOpen: false,     // bản chép lời đang mở: phụ đề nhường chỗ
     screen: null          // on-screen subtitle reader (ytBatDauDocChuTrenHinh) while it runs
 };
@@ -142,7 +143,7 @@ const YT_CACHE_CU = "ytcache";
 // 2026-09-30), so 100 videos are ~15 MB. storage.local alone holds 10 MB: the manifest asks for
 // "unlimitedStorage". The byte cap is only a guard against a runaway store.
 const YT_CACHE_TOI_DA = 100;
-const YT_CACHE_MAX_BYTES = 64 * 1048576;
+const YT_CACHE_MAX_BYTES = window.CST_CACHE?.policy?.videoBytes ?? 64 * 1048576;
 // UTF-8 bytes of a stored value, near enough: Vietnamese text is 1.15 bytes a character (measured)
 const ytCacheBytes = v => Math.round(JSON.stringify(v).length * 1.15);
 // Videos this page knows are in the per-video cache (read from it, or saved once already). Saving
@@ -152,22 +153,66 @@ const ytCacheBytes = v => Math.round(JSON.stringify(v).length * 1.15);
 // (ytSweepCacheDaily) catches the rest.
 const ytStoredVideos = new Set();
 
+function ytProgressKey() { return VIDEO_PROGRESS_PREFIX + "yt_" + yt.currentVideoId; }
+function ytProgressScope() { return JSON.stringify([yt.srcTrack || "", state.glossaryFp || ""]); }
+function ytSaveProgress() {
+    if (yt.session?.stamp && !savedTranslationMatches(yt.session.stamp)) return Promise.resolve(false);
+    if (!yt.currentVideoId || !yt.groups.length || (yt.daDichXong && yt.groups.every(g => g.translated && !g.fallback))) return Promise.resolve(false);
+    return saveVideoProgress(ytProgressKey(), yt.groups,
+        yt.groups.map(g => g.translated && !g.fallback ? g.viText || "" : ""), ytProgressScope(), yt.session?.restartedAt);
+}
+
 async function ytDocCache(videoId) {
     if (!videoId) return null;
     try {
+        const revision = translationCacheRevision;
         const key = YT_CACHE_PREFIX + videoId;
         const kq = await chrome.storage.local.get(key);
+        if (revision !== translationCacheRevision) return null;
         const data = kq[key];
-        if (!data || !Array.isArray(data.vi) || !Array.isArray(data.cues)) return null;
+        if (!savedTranslationMatches(data) || !Array.isArray(data.vi) || !Array.isArray(data.cues)) return null;
+        const repair = data.aligned ? null : ytLegacyRepair(data);
         ytStoredVideos.add(videoId);
-        return data;
+        return repair ? { ...data, repair } : data;
     } catch (e) {
         return null;
     }
 }
 
+function readCachedSourceCue(c) {
+    const cue = { start: c[0], end: c[1], text: c[2] };
+    if (Array.isArray(c[3])) {
+        const words = c[3].filter(w => Array.isArray(w) && Number.isFinite(w[0]) && typeof w[1] === "string");
+        if (words.length) cue.words = words.map(([t, text]) => ({ t, text }));
+    }
+    return cue;
+}
+
+function ytLegacyRepair(data, restart = null) {
+    // Only compare known pairs. Display cues may have been split differently in each language.
+    let rows = data.g;
+    if (!rows?.length) {
+        if (data.cues.length !== data.vi.length ||
+            !data.cues.every((c, i) => c[0] === data.vi[i][0] && c[1] === data.vi[i][1])) return null;
+        rows = data.cues.map((c, i) => [c[0], c[1], data.vi[i][2], [c]]);
+    }
+    const original = rows.map(g => g[2]);
+    const vi = restart ? restart.vi : checkedLegacyRows(original, i => rows[i][3].map(c => c[2]).join(" "));
+    if (vi === original) return null;
+    // Resume with the saved sentence boundaries, even if the segmenter has since changed.
+    const cues = [];
+    const groups = rows.map(g => {
+        const indexes = g[3].map(c => cues.push(readCachedSourceCue(c)) - 1);
+        if (g[5]) cues[indexes[0]].midLine = true;
+        return { ...makeGroup(cues, indexes), translated: false, viCues: null };
+    });
+    if (restart && (vi.length !== groups.length || restart.source !== progressSource(groups))) return null;
+    return { cues, groups, vi };
+}
+
 async function ytGhiCache(videoId) {
     if (!videoId || yt.viCues.length === 0) return;
+    if (yt.session?.stamp && !savedTranslationMatches(yt.session.stamp)) return;
     if (yt.groups.some(g => g.fallback)) {
         console.log("[AI Subtitle] Có đoạn dịch tạm bằng Google: không lưu bản dịch video này, lần sau dịch lại bằng Gemini");
         ytNoteSaveSkip(videoId, "fallback", yt.groups.filter(g => g.fallback).length);
@@ -176,21 +221,53 @@ async function ytGhiCache(videoId) {
     try {
         const r = x => Math.round(x * 1000) / 1000;
         const key = YT_CACHE_PREFIX + videoId;
-        await chrome.storage.local.set({
+        const revision = translationCacheRevision;
+        const restartedAt = yt.session?.restartedAt || 0;
+        // Freeze the whole result before waiting for another tab to finish saving.
+        const snapshot = {
             [key]: {
                 luc: Date.now(),
-                src: yt.srcTrack || "",     // the track translated (2.6.4): another choice later retranslates
+                startedAt: yt.session?.startedAt || Date.now(),
+                restartedAt,
+                aligned: true,
+                glossaryFp: state.glossaryFp,
+                perCueMode: !!state.perCueMode,
+                src: yt.srcTrack || "",     // first-choice cache identity; an actual fallback may differ
+                sourceTrack: yt.trackInfo && yt.trackInfo.provenanceKnown !== false ? { languageCode: yt.trackInfo.languageCode, kind: yt.trackInfo.kind || '' } : null,
                 cues: yt.cues.map(c => [r(c.start), r(c.end), c.text]),
                 vi: yt.viCues.map(c => [r(c.start), r(c.baseEnd != null ? c.baseEnd : c.end), c.lines.join("\n")]),
                 // Nhóm câu + bản dịch có ngữ cảnh: lồng tiếng xem lại không phải dịch lại
                 g: yt.groups.filter(g => g.translated && g.viText).map(g => [
                     r(g.start), r(g.end), g.viText,
-                    g.srcCues.map(c => [r(c.start), r(c.end), c.text]),
+                    g.srcCues.map(c => {
+                        const cue = [r(c.start), r(c.end), c.text];
+                        // Store word timing only when it can locate an explicit speaker change.
+                        if (Array.isArray(c.words) && />>|\n[^\S\r\n]*[-–—][^\S\r\n]+\S/.test(c.text)) {
+                            const words = c.words.filter(w => Number.isFinite(w.t) && typeof w.text === "string");
+                            if (words.length) cue.push(words.map(w => [r(w.t), w.text]));
+                        }
+                        return cue;
+                    }),
                     g.viCues.map(c => [r(c.start), r(c.end), c.text]),
                     g.midLine ? 1 : 0
                 ])
             }
-        });
+        };
+        const save = async () => {
+            const previous = (await chrome.storage.local.get(key))[key];
+            if (revision !== translationCacheRevision) return false;
+            const next = snapshot[key];
+            if (previous && supersededVideoSave(previous, next) && previous.src === next.src &&
+                previous.sourceTrack?.languageCode === next.sourceTrack?.languageCode &&
+                previous.sourceTrack?.kind === next.sourceTrack?.kind &&
+                JSON.stringify(previous.cues) === JSON.stringify(next.cues)) return false;
+            await chrome.storage.local.set(snapshot);
+            return true;
+        };
+        const saved = await (typeof navigator !== "undefined" && navigator.locks?.request
+            ? navigator.locks.request("cst-ytcache:" + key, save) : save());
+        if (!saved || revision !== translationCacheRevision) return;
+        removeVideoProgress(VIDEO_PROGRESS_PREFIX + "yt_" + videoId, restartedAt);
         // only a save that adds a video sweeps (see ytStoredVideos)
         if (!ytStoredVideos.has(videoId)) {
             ytStoredVideos.add(videoId);
@@ -214,18 +291,20 @@ function ytNoteSaveSkip(videoId, why, n) {
 // Giu lai cac video gan day nhat, xoa bot cai cu va toan bo cache phien ban cu
 async function ytDonCache() {
     try {
+        const revision = translationCacheRevision;
         const tatCa = await chrome.storage.local.get(null);
+        if (revision !== translationCacheRevision) return;
         const cu = Object.keys(tatCa).filter(k => k.startsWith(YT_CACHE_CU) && !k.startsWith(YT_CACHE_PREFIX));
         // Terms unused for 60 days go, and so does an empty list: none is written since 2.3.1, and
         // 43 of the user's 51 lists were left empty from before (a missing list reads the same).
         // So does a channel list from before the stamp (content.js YT_TERMS_STAMP, 2.3.8)
         const ctxCu = Object.keys(tatCa).filter(k => k.startsWith("ctxterms_") &&
-            (Date.now() - ((tatCa[k] || {}).luc || 0) > 60 * 864e5 || !((tatCa[k] || {}).terms || []).length ||
+            (!tatCa[k]?.terms?.length ||
                 !termsListUsable(k, tatCa[k])));
         cu.push(...ctxCu);
         if (cu.length) await chrome.storage.local.remove(cu);
         const keys = Object.keys(tatCa).filter(k => k.startsWith(YT_CACHE_PREFIX));
-        keys.sort((a, b) => (tatCa[a].luc || 0) - (tatCa[b].luc || 0));
+        keys.sort((a, b) => (tatCa[a]?.luc || 0) - (tatCa[b]?.luc || 0));
         // oldest first, until both the count and the bytes fit; the newest video always stays
         let bytes = keys.reduce((n, k) => n + ytCacheBytes(tatCa[k]), 0);
         const xoa = [];
@@ -233,7 +312,7 @@ async function ytDonCache() {
             bytes -= ytCacheBytes(tatCa[keys[xoa.length]]);
             xoa.push(keys[xoa.length]);
         }
-        if (xoa.length) await chrome.storage.local.remove(xoa);
+        if (xoa.length && revision === translationCacheRevision) await chrome.storage.local.remove(xoa);
     } catch (e) { /* bo qua */ }
 }
 
@@ -363,21 +442,45 @@ function ytChonTrack(tracks, skipSameLang = true, ctx = {}) {
 const YT_ALT_TRACK_TRIES = 4;
 async function ytFindUsableTrack(first, firstCues, tracks, ctx) {
     const unusable = (t, c) => !!c.blank || (t.kind === "asr" && c.length > 0 && ctx.broken(t, c));
-    if (!unusable(first, firstCues)) return null;
+    const LD = window.CST_LANG;
+    const assess = (t, c) => LD?.assessSource ? LD.assessSource(c, { metaLang: t.languageCode, spoken: ctx.spoken, asr: t.kind === 'asr' }) : null;
+    const firstQuality = assess(first, firstCues);
+    const hardFailure = unusable(first, firstCues) || firstQuality?.status === 'unusable';
+    const compareOnly = !hardFailure && firstQuality?.status !== 'suspect';
     let rest = tracks.filter(t => t !== first);
-    let fallback = null;
-    for (let tries = 0; rest.length && tries < YT_ALT_TRACK_TRIES; tries++) {
-        const pick = ytChonTrack(rest, false, { audio: ctx.audio });
+    if (compareOnly) {
+        if (!LD?.compareSources) return null;
+        rest = rest.filter(t => LD.normCode(t.languageCode) === LD.normCode(first.languageCode));
+        if (!rest.length) return null;
+    }
+    let fallback = null, best = null;
+    for (let tries = 0; rest.length && tries < (compareOnly ? 1 : YT_ALT_TRACK_TRIES); tries++) {
+        const pick = ytChonTrack(rest, false, { audio: ctx.audio, spoken: ctx.spoken });
         const alt = pick && pick.track;
         if (!alt) break;
         rest = rest.filter(t => t !== alt);
-        const altCues = await ctx.load(alt).catch(() => []);
+        const pending = ctx.load(alt).catch(() => []);
+        let timer, altCues;
+        try {
+            // A healthy source must not wait through a slow alternate's full retry budget.
+            altCues = compareOnly ? await Promise.race([pending, new Promise(resolve => {
+                timer = setTimeout(() => resolve([]), ctx.comparisonWaitMs ?? 1200);
+            })]) : await pending;
+        } finally { if (timer != null) clearTimeout(timer); }
         if (ctx.stale()) return null;
         if (!altCues.length) continue;
-        if (!unusable(alt, altCues)) return { track: alt, cues: altCues };
+        const quality = assess(alt, altCues);
+        const comparison = LD?.compareSources ? LD.compareSources(firstCues, altCues, { firstLang: first.languageCode, secondLang: alt.languageCode }) : null;
+        if (ctx.onReview && comparison && !hardFailure && !unusable(alt, altCues) && quality?.status !== 'unusable') ctx.onReview({ language: alt.languageCode, comparison });
+        const preferred = hardFailure || LD?.preferSource?.(firstQuality, quality, { comparison, sameLanguage: LD.normCode(first.languageCode) === LD.normCode(alt.languageCode) });
+        if (!unusable(alt, altCues) && quality?.status !== 'unusable' && preferred) {
+            const candidate = { track: alt, cues: altCues, quality, comparison };
+            if (!quality || quality.integrityScore === 100) return candidate;
+            if (!best || quality.integrityScore > best.quality.integrityScore) best = candidate;
+        }
         if (!fallback) fallback = { track: alt, cues: altCues };
     }
-    return firstCues.length ? null : fallback;
+    return best || (firstCues.length ? null : fallback);
 }
 
 // ---------- Tai va doc ban chep loi ----------
@@ -717,16 +820,21 @@ function ytVePhuDe(overlay, viCue, enText, opts = {}) {
     const s = ytChuanHoaKieu(ytSubStyle);
     const isDual = s.mode === "dual" || state.dualMode;
     const blocks = [];
+    const showEn = !!enText && (isDual || !viCue);
+    const englishPrimary = showEn && !!viCue && !!state.originalFirst;
+    const viStyle = window.CST_STYLE.lineAppearance(s, englishPrimary);
+    const origStyle = window.CST_STYLE.lineAppearance(s, !!viCue && !englishPrimary);
     if (viCue) {
-        const lines = ytVuaKhung(viCue.lines && viCue.lines.length ? viCue.lines : [viCue.text], viCue.text, overlay, 1);
-        blocks.push(ytTaoKhoiChu(lines, "cst-vi"));
+        const lines = ytVuaKhung(viCue.lines && viCue.lines.length ? viCue.lines : [viCue.text], viCue.text, overlay, viStyle.scale);
+        const viCss = viStyle.css;
+        blocks.push(ytTaoKhoiChu(lines, "cst-vi", viCss));
     }
-    if (enText && (isDual || !viCue)) {
-        const scale = viCue ? s.origScale / 100 : 1;
+    if (showEn) {
+        const scale = viCue ? origStyle.scale : 1;
         const seg = window.CST_VI_SEG;
         const enLines = seg ? ytVuaKhung([enText], enText, overlay, scale) : [enText];
         const css = viCue
-            ? `font-size:${scale.toFixed(2)}em;color:${s.origColor};font-weight:400;margin-top:0.12em;`
+            ? `${origStyle.css}margin-top:0.12em;`
             : "opacity:0.85;";
         const block = ytTaoKhoiChu(enLines, "cst-orig", css);
         if (viCue && state.originalFirst) {
@@ -951,14 +1059,14 @@ function ytRepairCachedLeaks() {
 // engine: who produced the translation. A context-free Google fallback (Gemini briefly failing) is
 // shown, but the video is then not saved to the per-video cache (ytGhiCache), or it would come back
 // on every later visit instead of the Gemini translation
-function ytGanBanDich(groups, idxs, translations, engine) {
+function ytGanBanDich(groups, idxs, translations, engine, fallbackIndexes) {
     idxs.forEach((gi, k) => {
         const vi = translations[k];
         if (!vi) return;
         const nextStart = groups[gi + 1] ? groups[gi + 1].start : undefined;
         const g = groups[gi];
         if (!g.translated) yt.soNhomDaDich++;
-        g.fallback = engine === "google_fallback";
+        g.fallback = /_fallback$/.test(engine) && (!Array.isArray(fallbackIndexes) || fallbackIndexes.includes(k));
         g.viText = vi;                 // bản dịch có ngữ cảnh (còn dấu ngắt nghỉ ¦) cho lồng tiếng
         g.viCues = segmentGroupVi(g, vi, nextStart);
         g.translated = true;
@@ -966,6 +1074,7 @@ function ytGanBanDich(groups, idxs, translations, engine) {
     ytTrimLeaks(groups, idxs);
     ytGhepViCues();
     yt.renderKey = "";
+    if (groups === yt.groups && !yt.huyDich) ytSaveProgress();
     // (2.7.2) Saved the moment the last group lands, not when the prefetch loop next wakes (it
     // sleeps 1 s between looks, longer in a hidden tab): a viewer who moves on to the next video
     // right at the end (autoplay) turned the run off first, and the whole video was never saved
@@ -1002,7 +1111,7 @@ async function ytDichNhom(gIdx, heal = false) {
             // Ban dich lai (sau khi phat hien dau hieu dich may) ve sau thi thay the
             onRefined: better => {
                 if (yt.huyDich || yt.groups !== groups) return;
-                ytGanBanDich(groups, idxs, better.translations, better.engine);
+                ytGanBanDich(groups, idxs, better.translations, better.engine, better.fallbackIndexes);
                 console.log(`[AI Subtitle] Đã dịch lại tự nhiên hơn cho nhóm ${idxs.join(", ")}`);
                 ytSaveAfterRefine(groups);
             }
@@ -1010,7 +1119,7 @@ async function ytDichNhom(gIdx, heal = false) {
         // Nguoi dung da tat dich hoac chuyen video trong luc cho
         if (yt.huyDich || yt.groups !== groups) return false;
         if (!r.translations || r.translations.every(t => !t)) return false;
-        ytGanBanDich(groups, idxs, r.translations, r.engine);
+        ytGanBanDich(groups, idxs, r.translations, r.engine, r.fallbackIndexes);
         return true;
     } catch (e) {
         console.warn(`Dịch nhóm ${idxs.join(",")} lỗi:`, e.message);
@@ -1032,7 +1141,7 @@ function ytDichKhanCap(cueIdx) {
     if (cueIdx < 0 || cueIdx >= yt.cues.length) return;
     const gIdx = yt.cueToGroupMap.get(cueIdx);
     if (gIdx === undefined) return;
-    ytDichNhom(gIdx);
+    return ytDichNhom(gIdx);
 }
 
 // The player marks an ad with a class on itself. Found once, looked up again if YouTube replaced it
@@ -1045,16 +1154,21 @@ function ytAdShowing() {
 function ytBatDauDongBo() {
     ytDungDongBo();
 
+    // A pending frame may already be queued when stop runs. A new session can
+    // reuse the same video element before that old callback is delivered.
+    const owner = yt.syncOwner = { video: yt.videoEl };
+    const current = () => yt.syncOwner === owner && yt.active && !yt.dead && yt.videoEl === owner.video;
+    let lastMissingCue = -1;
     const capNhat = () => {
-        if (!yt.active) return;
+        if (!current()) return;
 
         const video = yt.videoEl;
         const overlay = yt.overlay;
         if (!video || !overlay) return;
 
-        // An ad plays in this same <video> and its clock is not the lecture's (1.9.3): nothing is
-        // drawn and nothing is sent for translation until it is over
+        // The ad uses this same element and its own clock. Clear the lecture's overlay.
         if (ytAdShowing()) {
+            lastMissingCue = -1;
             if (yt.renderKey !== "ad") { yt.renderKey = "ad"; ytVePhuDe(overlay, null, ""); }
             return;
         }
@@ -1062,89 +1176,91 @@ function ytBatDauDongBo() {
         const t = video.currentTime;
         const viIdx = ytTimTrong(yt.viCues, t);
         const enIdx = ytTimCue(t);
-        const isDual = ytSubStyle.mode === "dual" || state.dualMode;
-        const key = `${viIdx}|${isDual ? enIdx : ""}|${viIdx === -1 ? enIdx : ""}`;
-        if (key === yt.renderKey) return;
-        yt.renderKey = key;
-
-        const enText = enIdx !== -1 ? yt.cues[enIdx].text : "";
-
-        if (viIdx !== -1) {
-            const viCue = yt.viCues[viIdx];
-            ytVePhuDe(overlay, viCue, isDual ? enText : "");
-            return;
-        }
-
-        if (enIdx === -1) {
-            ytVePhuDe(overlay, null, "");
-            return;
-        }
-
-        // Câu hiện tại chưa dịch kịp:
-        // 1. Kích hoạt dịch khẩn cấp ngay lập tức (ưu tiên số 1) và dịch trước 2 nhóm kế
-        // 2. Hiện tạm câu gốc để người xem KHÔNG bị mất phụ đề
-        const gIdx = yt.cueToGroupMap.get(enIdx);
+        const gIdx = viIdx === -1 && enIdx !== -1 ? yt.cueToGroupMap.get(enIdx) : undefined;
         const group = gIdx !== undefined ? yt.groups[gIdx] : null;
-        if (group && !group.translated) {
+        const needsTranslation = !!group && !group.translated;
+        // Request translation at the video playhead even if the overlay follows a delayed take.
+        if (needsTranslation && (enIdx !== lastMissingCue || !yt.renderKey)) {
             ytDichNhom(gIdx);
-            // the next two groups too, unless they sit in a later window that plays far enough ahead
-            // to wait for this one's translation (the prefetch sends it then)
             for (const k of [gIdx + 1, gIdx + 2]) {
                 if (k < yt.groups.length && !ytWaitForWindowBefore(yt.groups, k, t)) ytDichNhom(k);
             }
-            ytVePhuDe(overlay, null, enText, { dim: true });
-        } else {
-            ytVePhuDe(overlay, null, "");
         }
+        lastMissingCue = needsTranslation ? enIdx : -1;
+
+        const dubbed = window.CST_DUB?.caption?.(video);
+        const isDual = ytSubStyle.mode === "dual" || state.dualMode;
+        const originalIdx = dubbed ? (isDual ? ytTimCue(dubbed.sourceTime) : -1) : enIdx;
+        const key = dubbed ? `dub|${dubbed.key}|${originalIdx}`
+            : `${viIdx}|${isDual || viIdx === -1 ? enIdx : ""}`;
+        if (key === yt.renderKey) return;
+        yt.renderKey = key;
+
+        const viCue = dubbed?.vi || (viIdx !== -1 ? yt.viCues[viIdx] : null);
+        const showSource = viCue ? isDual : needsTranslation;
+        const enText = showSource && originalIdx !== -1 ? yt.cues[originalIdx].text : "";
+        ytVePhuDe(overlay, viCue, enText, { dim: !viCue && needsTranslation });
     };
 
-    if (yt.videoEl && typeof yt.videoEl.requestVideoFrameCallback === "function") {
+    if (owner.video && typeof owner.video.requestVideoFrameCallback === "function") {
         const vong = () => {
-            if (!yt.active) return;
+            if (!current()) return;
             capNhat();
-            yt.vfcId = yt.videoEl.requestVideoFrameCallback(vong);
+            if (current()) yt.vfcId = owner.video.requestVideoFrameCallback(vong);
         };
-        yt.vfcId = yt.videoEl.requestVideoFrameCallback(vong);
-        // requestVideoFrameCallback dung khi video tam dung: van can cap nhat khi tua/doi kieu
+        yt.vfcId = owner.video.requestVideoFrameCallback(vong);
+        // Audio can advance between video frames, including while the voice drains after EOF.
         const vongCham = () => {
-            if (!yt.active) return;
-            if (yt.videoEl && yt.videoEl.paused) capNhat();
-            yt.rafId = setTimeout(vongCham, 250);
+            if (!current()) return;
+            const dubbing = window.CST_DUB?.dub?.enabled;
+            if (owner.video.paused || dubbing) capNhat();
+            if (current()) yt.rafId = setTimeout(vongCham, dubbing ? 100 : 250);
         };
         yt.rafId = setTimeout(vongCham, 250);
     } else {
         const vong = () => {
-            if (!yt.active) return;
+            if (!current()) return;
             capNhat();
-            yt.rafId = requestAnimationFrame(vong);
+            if (current()) yt.rafId = requestAnimationFrame(vong);
         };
         yt.rafId = requestAnimationFrame(vong);
     }
 
     // Tua hoac doi toc do phat thi phai tinh lai ngay
-    if (yt.videoEl && !yt.daGanSuKien) {
+    if (yt.videoEl) {
+        const video = yt.videoEl;
         const datLai = () => {
+            if (!current()) return;
             yt.renderKey = "";
             yt.lastSpokenVi = null;
+            // Ads can seek and change playback rate on the same video element.
+            if (ytAdShowing()) return;
             // Khi tua, kích hoạt dịch khẩn cấp ngay tại thời điểm mới
             if (yt.videoEl) {
                 const seekIdx = ytCueTaiHoacSau(yt.videoEl.currentTime);
                 if (seekIdx !== -1) ytDichKhanCap(seekIdx);
             }
         };
-        yt.videoEl.addEventListener("seeked", datLai);
-        yt.videoEl.addEventListener("ratechange", datLai);
-        yt.daGanSuKien = true;
+        video.addEventListener("seeked", datLai);
+        video.addEventListener("ratechange", datLai);
+        yt.unbindVideo = () => {
+            video.removeEventListener?.("seeked", datLai);
+            video.removeEventListener?.("ratechange", datLai);
+        };
     }
 }
 
 function ytDungDongBo() {
-    if (yt.rafId) {
-        cancelAnimationFrame(yt.rafId);
-        clearTimeout(yt.rafId);
+    const video = yt.syncOwner?.video || yt.videoEl;
+    yt.syncOwner = null;
+    yt.unbindVideo?.();
+    yt.unbindVideo = null;
+    if (yt.rafId != null) {
+        if (yt.vfcId != null) clearTimeout(yt.rafId);
+        else if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(yt.rafId);
     }
-    if (yt.vfcId && yt.videoEl && typeof yt.videoEl.cancelVideoFrameCallback === "function") {
-        yt.videoEl.cancelVideoFrameCallback(yt.vfcId);
+    if (yt.vfcId != null && typeof video?.cancelVideoFrameCallback === "function") {
+        video.cancelVideoFrameCallback(yt.vfcId);
     }
     yt.rafId = null;
     yt.vfcId = null;
@@ -1174,6 +1290,18 @@ function ytFallbackToHeal(groups, curTime, horizon) {
     return -1;
 }
 
+// Only catch up on groups that can still block the current complete-speech queue.
+// A seek moves the entry point, so never backfill an entire skipped stretch of video.
+function ytSpeechCursor(video) {
+    const dub = window.CST_DUB?.dub;
+    const engine = dub?.enabled && dub.engine;
+    if (!engine || !video || video.seeking || engine.d?.video !== video || !engine.keepsSpeech?.()) return null;
+    const session = engine.session?.() || engine;
+    if (session.ad || session.phase === "stopped") return null;
+    const cursor = session.lastSpokenStart ?? session.entryAt;
+    return Number.isFinite(cursor) ? cursor : null;
+}
+
 async function ytChayTienTrinhPrefetch(groups) {
     yt.tongSoNhom = groups.length;
     yt.soNhomDaDich = groups.filter(g => g.translated).length;
@@ -1183,11 +1311,13 @@ async function ytChayTienTrinhPrefetch(groups) {
     // (không dịch cả video khi người xem có thể chỉ xem vài phút).
     const ahead = () => (window.CST_COST ? window.CST_COST.getMode(state.costMode).translateAhead : 120);
 
-    const worker = async (workerId) => {
-        while (!yt.huyDich && yt.groups === groups) {
+    const current = () => !yt.dead && !yt.huyDich && yt.groups === groups;
+    const worker = async () => {
+        while (current()) {
             const video = yt.videoEl;
             const curTime = video ? video.currentTime : 0;
             const horizon = curTime + ahead();
+            const cursor = ytSpeechCursor(video);
 
             // Tìm nhóm chưa dịch có độ ưu tiên cao nhất gần playhead nhất
             let bestGroupIdx = -1;
@@ -1197,7 +1327,8 @@ async function ytChayTienTrinhPrefetch(groups) {
                 const g = groups[i];
                 if (g.translated || yt.inFlightGroups.has(i)) continue;
                 if (g.retryAt && g.retryAt > Date.now()) continue;
-                if (g.end < curTime - 5) continue;
+                const pendingSpeech = cursor != null && g.end > cursor && g.start < curTime;
+                if (g.end < curTime - 5 && !pendingSpeech) continue;
                 const win = ytWindows(groups).wins[ytWindows(groups).of[i]];
                 if (groups[win[win.length - 1]].start > horizon) continue;   // all of its window, or wait
                 if (win.some(k => yt.inFlightGroups.has(k))) continue;        // a mate is being translated
@@ -1207,7 +1338,9 @@ async function ytChayTienTrinhPrefetch(groups) {
 
                 // Trọng số ưu tiên: các câu sắp phát trong 0s -> 45s có điểm số cao nhất
                 let score = 0;
-                if (diff >= -2 && diff <= 45) {
+                if (pendingSpeech) {
+                    score = -3 + diff;
+                } else if (diff >= -2 && diff <= 45) {
                     score = diff; // Cực kỳ gần playhead
                 } else if (diff > 45) {
                     score = 100 + diff; // Trong tương lai
@@ -1234,6 +1367,7 @@ async function ytChayTienTrinhPrefetch(groups) {
                         g.healAt = Date.now() + YT_HEAL.gapMs * g.heals;
                     }
                     await ytDichNhom(heal, true);
+                    if (!current()) return;
                     if (groups.every(x => x.translated && !x.fallback)) ytSaveAfterRefine(groups);
                     continue;
                 }
@@ -1246,6 +1380,7 @@ async function ytChayTienTrinhPrefetch(groups) {
             // The group's fixed window (ytCanonicalWindows), wherever the viewer is
             const win = ytWindows(groups).wins[ytWindows(groups).of[bestGroupIdx]];
             const ok = await ytDichNhom(bestGroupIdx);
+            if (!current()) return;
             if (!ok && !groups[bestGroupIdx].translated) {
                 // Lỗi mạng/hạn ngạch: đánh dấu tạm để không lặp vô hạn. Câu sắp phát (trong 30
                 // giây tới) thử lại sau 2 rồi 4, 8 giây: chờ cố định 15 giây từng làm phụ đề và
@@ -1257,14 +1392,8 @@ async function ytChayTienTrinhPrefetch(groups) {
                 const retryAt = Date.now() + (near ? Math.min(8000, 1000 * 2 ** fails) : 15000);
                 for (const k of win) if (!groups[k].translated) { groups[k].fails = fails; groups[k].retryAt = retryAt; }
                 await new Promise(r => setTimeout(r, 400));
+                if (!current()) return;
                 if (groups.every(g => g.translated || (g.retryAt && g.retryAt > Date.now()))) await new Promise(r => setTimeout(r, 2000));
-            }
-
-            // Kích hoạt hiển thị ngay khi nhóm đầu tiên hoàn thành
-            if (!yt.active && yt.soNhomDaDich > 0) {
-                yt.active = true;
-                ytBatDauDongBo();
-                ytDatTrangThaiNut("on");
             }
 
             // Nghỉ ngắn để nhường luồng trình duyệt
@@ -1311,6 +1440,7 @@ function ytHienThiNguyenTiengViet(viCues, originalCues = viCues) {
     if (window.CST_STYLE && window.CST_STYLE.lingerCues) window.CST_STYLE.lingerCues(yt.viCues);
     yt.dubGroups = window.CST_DUB_PLAN.groupsFromViCues(viCues);
     yt.daDichXong = true;
+    if (yt.trackInfo && !yt.trackInfo.reliability) ytBaoNguonThua(yt.trackInfo, originalCues);
     ytKichHoatHienThi();
 }
 
@@ -1402,12 +1532,13 @@ async function ytNhanDienNgonNgu(info) {
 
 async function ytTuDongDich() {
     const ma = ytLayMaVideo();
+    const seq = yt.offSeq || 0;
     ytChanDoan("Auto", `start;id=${ma};auto=${ytSettings.autoTranslate};active=${yt.active};tried=${yt.autoTried === ma}`);
     if (yt.dead || !ytSettings.autoTranslate || !ma || yt.active || yt.autoTried === ma) return null;
     // The video just left may still be loading (ytBatDauDich stops at its next wait): wait for it
     // rather than skip this video for good, which is what returning on `busy` did
     for (let i = 0; i < 40 && yt.busy && ytLayMaVideo() === ma; i++) await new Promise(r => setTimeout(r, 250));
-    if (yt.busy || yt.active || yt.autoTried === ma || ytLayMaVideo() !== ma) return null;
+    if (yt.dead || !ytSettings.autoTranslate || (yt.offSeq || 0) !== seq || yt.busy || yt.active || yt.autoTried === ma || ytLayMaVideo() !== ma) return null;
     yt.autoTried = ma;
     // Chờ chuẩn bị (Cài đặt > Lồng tiếng): giữ video mới ở trạng thái dừng tối đa 5 giây trong
     // lúc tải phụ đề + dịch + tạo giọng cho đoạn đầu, rồi phát -> có tiếng Việt ngay từ câu đầu
@@ -1416,7 +1547,8 @@ async function ytTuDongDich() {
     const holding = !!(ytSettings.prepareWait && ytSettings.dubEnabled && api && api.prepareHold && vid &&
         api.prepareHold(vid, () => { const e = api.dub.engine; return !!(e && e.isReadyAt(vid.currentTime)); },
             { initial: true, container: document.querySelector("#movie_player") }));
-    const buongCho = () => { if (holding && api.hold.active) api.hold.release(); };
+    const release = holding && api.hold.release;
+    const buongCho = () => { if (holding && api.hold.active && api.hold.release === release) api.hold.release(); };
     try {
         return await ytTuDongDichSau(ma);
     } finally {
@@ -1426,12 +1558,14 @@ async function ytTuDongDich() {
 }
 
 async function ytTuDongDichSau(ma) {
+    const seq = yt.offSeq || 0;
+    const stale = () => yt.dead || !ytSettings.autoTranslate || (yt.offSeq || 0) !== seq || ytLayMaVideo() !== ma;
     // Trình phát chưa nạp xong dữ liệu video mới (danh sách phụ đề trống / còn của video cũ):
     // hỏi lại mỗi 0,4 giây, tối đa ~8 giây, thay vì chờ cố định rồi bỏ cuộc
     let info = null;
     for (let i = 0; i < 20; i++) {
         try { info = await ytHoiDanhSachPhuDe(); } catch (e) { info = null; }
-        if (ytLayMaVideo() !== ma) return null;
+        if (stale()) return null;
         if (info && info.videoId === ma && info.tracks && info.tracks.length) break;
         ytChanDoan("Auto", `tracks;try=${i};got=${info ? (info.error || (info.tracks ? info.tracks.length : "?") + "/" + info.videoId) : "null"}`);
         info = null;
@@ -1439,12 +1573,14 @@ async function ytTuDongDichSau(ma) {
     }
     if (!info || yt.active || yt.busy) { ytChanDoan("Auto", "no-tracks"); return null; }
     const q = await ytNhanDienNgonNgu(info);
+    if (stale() || yt.active || yt.busy) return null;
     ytChanDoan("Auto", `decision=${q.action};lang=${q.lang}`);
     yt.langDecision = q;
     console.log(`[AI Subtitle] Ngôn ngữ video: ${q.lang} (${Math.round(q.confidence * 100)}%, theo ${q.source}) -> ${q.action === "translate" ? "tự động dịch" : q.action === "skip" ? "đã là tiếng Việt, không dịch" : "chưa chắc chắn, không tự dịch"}`);
     if (q.action !== "translate") return q;
     yt.emptyCaptionsFor = null;
     const ok = await ytBatDauDich({ auto: true });
+    if (stale()) return null;
     ytDatTrangThaiNut(ok ? "on" : "idle");
     if (ok && ytLayMaVideo() === ma) await ytTuBatLongTieng();
     else if (!ok && yt.emptyCaptionsFor === ma) ytRetryEmptyCaptions(ma, 0);
@@ -1470,6 +1606,7 @@ function ytRetryEmptyCaptions(ma, attempt) {
         if (yt.busy) { ytRetryEmptyCaptions(ma, attempt); return; }
         yt.emptyCaptionsFor = null;
         const ok = await ytBatDauDich({ auto: true });
+        if (yt.dead || ytLayMaVideo() !== ma || (yt.offSeq || 0) !== seq) return;
         ytDatTrangThaiNut(ok ? "on" : "idle");
         if (ok && ytLayMaVideo() === ma) await ytTuBatLongTieng();
         else if (!ok && yt.emptyCaptionsFor === ma) ytRetryEmptyCaptions(ma, attempt + 1);
@@ -1497,6 +1634,7 @@ async function ytTuBatLongTieng() {
 
 // opts.auto: gọi tự động khi mở video -> lỗi chỉ ghi ra console, không bật hộp thoại chặn trang
 async function ytBatDauDich(opts = {}) {
+    const startedAt = Date.now();
     const baoLoi = msg => { if (opts.auto) console.warn("[AI Subtitle] " + msg); else ytBao(msg, { warn: true }); };
     if (yt.busy || yt.dead) return false;
     yt.busy = true;
@@ -1507,11 +1645,23 @@ async function ytBatDauDich(opts = {}) {
     // checked before: after any other one, the old run drew its captions over the new video and sent
     // its lines to Gemini, while its `busy` made the new video's auto-translate give up.
     const ma0 = ytLayMaVideo();
-    const stale = () => yt.huyDich || yt.dead || ytLayMaVideo() !== ma0;
+    const seq = yt.offSeq || 0;
+    const stale = () => yt.huyDich || yt.dead || (yt.offSeq || 0) !== seq || ytLayMaVideo() !== ma0;
 
     try {
-        const info = await ytHoiDanhSachPhuDe();
+        let info = await ytHoiDanhSachPhuDe();
         if (stale()) return false;
+        // During SPA navigation the bridge can still expose the previous player response.
+        for (let attempt = 0; ma0 && info.videoId !== ma0 && attempt < 4; attempt++) {
+            await new Promise(resolve => setTimeout(resolve, 250));
+            if (stale()) return false;
+            info = await ytHoiDanhSachPhuDe();
+            if (stale()) return false;
+        }
+        if (ma0 && info.videoId !== ma0) {
+            baoLoi("YouTube chưa chuyển xong video. Hãy chờ vài giây rồi bấm dịch lại.");
+            return false;
+        }
 
         // A video spoken in Vietnamese is not subtitled (checked before the cache: a translation
         // saved by an older version must not come back). Asked by hand: say why, offer to go on.
@@ -1538,6 +1688,7 @@ async function ytBatDauDich(opts = {}) {
         }
 
         yt.currentVideoId = info.videoId || "";
+        yt.trackInfo = null;
         yt.videoTitle = info.title || "";
         yt.videoEl = document.querySelector("#movie_player video") || document.querySelector("video");
 
@@ -1547,6 +1698,7 @@ async function ytBatDauDich(opts = {}) {
             const viCues = await ytTaiBanChepLoi(chon.track.baseUrl);
             if (stale()) return false;
             if (viCues.length > 0) {
+                yt.trackInfo = { languageCode: chon.track.languageCode, kind: chon.track.kind || "", viSan: true };
                 ytHienThiNguyenTiengViet(viCues);
                 return true;
             }
@@ -1579,8 +1731,10 @@ async function ytBatDauDich(opts = {}) {
         }
 
         // Xem lai video da dich thi lay ngay tu bo nho dem
+        const revision = translationCacheRevision;
         let cache = await ytDocCache(yt.currentVideoId);
         if (stale()) return false;
+        if (opts.retranslate) cache = null;
         // A copy made from another track than the one chosen now is dropped: before 2.6.4 a video
         // whose tracks are mostly dub transcripts was translated from one of those (no `src` then)
         yt.srcTrack = ytMaTrack(chon.track);
@@ -1589,7 +1743,15 @@ async function ytBatDauDich(opts = {}) {
             console.log("[AI Subtitle] Bản dịch đã lưu làm từ phụ đề khác, dịch lại");
             cache = null;
         }
-        if (cache) {
+        const record = cache ? await readProgressRecord(ytProgressKey(), ytProgressScope()) : undefined;
+        if (stale()) return false;
+        if (revision !== translationCacheRevision) cache = null;
+        // A partial restart supersedes the previous translation, but can still reuse
+        // its source captions when the saved sentence boundaries match exactly.
+        const restarted = cache && newerRestart(record, cache);
+        const repair = restarted ? ytLegacyRepair(cache, record) : cache?.repair;
+        if (restarted && !repair) cache = null;
+        if (cache && !repair) {
             yt.cues = cache.cues.map(c => ({ start: c[0], end: c[1], text: c[2] }));
             yt.groups = [];
             yt.viCues = cache.vi.map(c => {
@@ -1599,7 +1761,7 @@ async function ytBatDauDich(opts = {}) {
             if (window.CST_STYLE && window.CST_STYLE.lingerCues) window.CST_STYLE.lingerCues(yt.viCues);
             yt.dubGroups = (cache.g || []).map(g => ({
                 start: g[0], end: g[1], viText: g[2],
-                srcCues: g[3].map(c => ({ start: c[0], end: c[1], text: c[2] })),
+                srcCues: g[3].map(readCachedSourceCue),
                 viCues: g[4].map(c => ({ start: c[0], end: c[1], text: c[2] })),
                 ...(g[5] ? { midLine: true } : {})     // starts inside a caption line (2.3.2)
             }));
@@ -1607,26 +1769,32 @@ async function ytBatDauDich(opts = {}) {
             yt.daDichXong = true;
             // the menu names the source captions; the cache branch used to leave this unset
             yt.trackInfo = { languageCode: chon.track.languageCode, kind: chon.track.kind || "", viSan: !!chon.daCoTiengViet };
+            if (cache.sourceTrack) Object.assign(yt.trackInfo, cache.sourceTrack);
+            yt.trackInfo.provenanceKnown = !!cache.sourceTrack;
             ytKichHoatHienThi();
-            ytBaoNguonThua(chon.track, yt.cues);      // a saved copy of a source that heard almost nothing
+            ytBaoNguonThua(yt.trackInfo, yt.cues);      // a saved copy of a source that heard almost nothing
             console.log("Lay ban dich tu bo nho dem, khong can dich lai");
             return true;
         }
 
-        let track = chon.track;
+        let track = repair ? { ...chon.track, ...cache.sourceTrack } : chon.track;
         // Which track we ended up on decides how good the translation can be: machine-heard captions
         // are the usual reason a line comes out wrong, so the menu says which one is in use
         yt.trackInfo = { languageCode: track.languageCode, kind: track.kind || "", viSan: !!chon.daCoTiengViet };
+        if (repair) yt.trackInfo.provenanceKnown = !!cache.sourceTrack;
         console.log(`Dung ban chep loi: ${track.languageCode}${track.kind === "asr" ? " (tu dong)" : ""}`);
 
-        let cues = await ytTaiBanChepLoi(track.baseUrl);
+        let cues = repair ? repair.cues : await ytTaiBanChepLoi(track.baseUrl);
         if (stale()) return false;
         // (2.7.9) A machine transcript that heard nothing usable (CST_LANG.brokenTranscript: mostly dots,
         // or not in its own language's script) gives way to the best other track. yt.srcTrack stays the
         // first choice's, so the saved copy is found again on the next visit, which chooses the same way
         const LD = window.CST_LANG;
-        const better = await ytFindUsableTrack(track, cues, info.tracks, {
+        const sourceComparisons = [];
+        const better = !repair && await ytFindUsableTrack(track, cues, info.tracks, {
             audio: info.audio,
+            spoken: sp.confidence >= 0.7 ? sp.lang : "",
+            onReview: review => sourceComparisons.push(review),
             load: t => ytTaiBanChepLoi(t.baseUrl),
             broken: (t, c) => !!(LD && LD.brokenTranscript && LD.brokenTranscript(t.languageCode, c.slice(0, 120).map(x => x.text).join(" ")).broken),
             stale
@@ -1638,6 +1806,7 @@ async function ytBatDauDich(opts = {}) {
             cues = better.cues;
             yt.trackInfo = { languageCode: track.languageCode, kind: track.kind || "", viSan: false };
         }
+        if (yt.trackInfo) yt.trackInfo.comparisons = sourceComparisons;
         if (cues.length === 0 && cues.blank) {
             // nothing to wait for: playing, reloading or trying again gives the same blank track
             baoLoi("Phụ đề của video này trống (người đăng tải lên một bản không có chữ), không có gì để dịch.");
@@ -1655,16 +1824,22 @@ async function ytBatDauDich(opts = {}) {
         // Phụ đề nguồn đã là tiếng Việt (theo mã track hoặc nội dung): hiển thị nguyên,
         // không gửi Gemini dịch Việt sang Việt
         const LANG = window.CST_LANG;
-        if (LANG && LANG.decide({ metaLang: track.languageCode, sample: cues.slice(0, 40).map(c => c.text).join(" ") }).action === "skip") {
+        if (!repair && LANG && LANG.decide({ metaLang: track.languageCode, sample: cues.slice(0, 40).map(c => c.text).join(" ") }).action === "skip") {
             ytHienThiNguyenTiengViet(cues);
             return true;
         }
 
         // groups close where sentences do, also inside a caption line (content.js, 2.3.2)
-        yt.cues = splitCuesAtSentenceEnds(cues);
+        let groups;
+        if (repair) {
+            yt.cues = repair.cues;
+            groups = repair.groups;
+        } else {
+            yt.cues = splitCuesAtSentenceEnds(cues);
+            groups = groupCuesIntoSentences(yt.cues, state.perCueMode).map(g => ({ ...g, translated: false, viCues: null }));
+        }
         yt.viCues = [];
         yt.dubGroups = null;
-        const groups = groupCuesIntoSentences(yt.cues, state.perCueMode).map(g => ({ ...g, translated: false, viCues: null }));
         yt.groups = groups;
         yt.cueToGroupMap.clear();
         yt.inFlightGroups.clear();
@@ -1675,15 +1850,36 @@ async function ytBatDauDich(opts = {}) {
         });
 
         // Ngu canh video: tieu de, kenh, mo ta; thuat ngu da thong nhat luu theo kenh
-        yt.session = await createContextSession({
+        const session = await createContextSession({
             title: info.title || "",
             channel: info.author || "",
             description: info.description || "",
             keywords: info.keywords || [],
             lang: track.languageCode || ""          // the source's own "I" (ContextSession saysI)
         }, info.channelId ? `yt_${info.channelId}` : (info.author ? `yt_${info.author}` : ""));
-        if (yt.session) yt.session.setUnits(groups.map(g => g.text));
         if (yt.groups !== groups || stale()) return false;
+        yt.session = session;
+        if (session) {
+            session.setUnits(groups.map(g => g.text));
+            session.sourceQuality = yt.trackInfo?.reliability || null;
+            session.isCurrent = () => yt.groups === groups && !stale();
+            session.noCache = !!opts.retranslate;
+            session.startedAt = startedAt;
+            if (opts.retranslate) session.restartedAt = startedAt;
+            session.stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode, cacheRevision: session.cacheRevision };
+        }
+
+        const checkpoint = opts.retranslate ? null : await readVideoProgress(ytProgressKey(), groups, ytProgressScope(), session, record);
+        // Restart rows have already passed checkedLegacyRows in readVideoProgress.
+        // Merging raw restart.vi here would put rejected source mismatches back.
+        const progress = repair && !restarted ? repair.vi.map((v, i) => checkpoint?.[i] || v) : checkpoint;
+        if (yt.groups !== groups || stale()) return false;
+        if (progress?.some(Boolean)) {
+            const idxs = progress.map((v, i) => v ? i : -1).filter(i => i >= 0);
+            ytGanBanDich(groups, idxs, idxs.map(i => progress[i]), "progress");
+            if (yt.session) yt.session.record(idxs, { translations: idxs.map(i => progress[i]), terms: [] });
+            ytBao(`Đã khôi phục ${idxs.length}/${groups.length} nhóm phụ đề. Tiếp tục dịch phần còn lại.`);
+        }
 
         console.log(`Đã nạp ${cues.length} dòng thành ${groups.length} nhóm câu. Lĩnh vực: ${yt.session ? yt.session.domain.primary : "?"}. Kích hoạt phụ đề Real-time.`);
 
@@ -1692,26 +1888,32 @@ async function ytBatDauDich(opts = {}) {
 
         // Kích hoạt dịch khẩn cấp ngay cho câu hiện tại
         const curIdx = ytCueTaiHoacSau(yt.videoEl ? yt.videoEl.currentTime : 0);
-        if (curIdx !== -1) ytDichKhanCap(curIdx);
+        if (curIdx !== -1) {
+            const firstWindow = ytDichKhanCap(curIdx);
+            opts.onFirstWindow?.(firstWindow);
+        }
 
         // Chạy đa luồng sliding-window prefetcher trong nền
         ytChayTienTrinhPrefetch(groups);
 
         return true;
     } catch (err) {
+        if (stale()) return false;
         console.error("Dich YouTube that bai:", err);
         if (opts.auto || !window.CST_UI || !window.CST_UI.explainError) baoLoi(`Không dịch được: ${err.message}`);
         else { const why = window.CST_UI.explainError(err); ytBao(why.text, { warn: true, actionLabel: why.actionLabel, onAction: why.onAction }); }
         return false;
     } finally {
-        yt.busy = false;
+        if ((yt.offSeq || 0) === seq) yt.busy = false;
     }
 }
 
 function ytTatDich() {
+    ytSaveProgress();
     yt.active = false;
     yt.huyDich = true;
     yt.offSeq = (yt.offSeq || 0) + 1;      // a pending ytRetryEmptyCaptions gives up
+    yt.busy = false;                       // the old request cannot release the next run's lock
     ytDungDocChuTrenHinh();
     clearTimeout(yt.refineSaveTimer);
     yt.refineSaveTimer = null;
@@ -1726,8 +1928,10 @@ function ytTatDich() {
     yt.cueToGroupMap.clear();
     yt.inFlightGroups.clear();
     yt.daDichXong = false;
+    yt.soNhomDaDich = 0;
+    yt.tongSoNhom = 0;
 
-    if (window.CST_DUB && window.CST_DUB.dub.enabled) {
+    if (window.CST_DUB && (window.CST_DUB.dub.enabled || window.CST_DUB.dub.starting)) {
         window.CST_DUB.stop();
         ytDatTrangThaiNutLongTieng(false);
     }
@@ -1761,6 +1965,8 @@ function ytBatDauDocChuTrenHinh(byHand) {
     ytBao("Video này không có phụ đề gốc (YouTube chỉ có phụ đề của bản lồng tiếng AI), nên tiện ích đọc chữ in trên hình để dịch. Phụ đề hiện chậm khoảng 1 giây và không có lồng tiếng.");
 
     const ma = ytLayMaVideo();
+    const seq = yt.offSeq || 0;
+    const current = () => !yt.dead && yt.active && ytLayMaVideo() === ma && (yt.offSeq || 0) === seq;
     const before = [];
     const seen = { found: 0, played: 0, lastT: video.currentTime, warned: false };
     const read = async image => {
@@ -1771,6 +1977,7 @@ function ytBatDauDocChuTrenHinh(byHand) {
                 videoKey: ma, videoSec: Math.round(video.currentTime), videoTitle: yt.videoTitle
             });
         } catch (e) { return null; } // dead context or asleep worker: skip this frame, the next one retries
+        if (!current()) return null;
         if (!r || !r.ok) {
             if (r && (r.reason === "no_key" || r.reason === "budget") && !seen.warned) {
                 seen.warned = true;
@@ -1788,7 +1995,7 @@ function ytBatDauDocChuTrenHinh(byHand) {
         return r;
     };
     const show = r => {
-        if (!yt.active || !yt.overlay) return;
+        if (!current() || !yt.overlay) return;
         if (!r || !r.vi) { ytVePhuDe(yt.overlay, null, ""); return; }
         const seg = window.CST_VI_SEG;
         const viCue = { text: r.vi, lines: seg ? seg.breakLines(r.vi) : [r.vi] };
@@ -1798,7 +2005,7 @@ function ytBatDauDocChuTrenHinh(byHand) {
     const fallBack = why => {
         console.log(`[AI Subtitle] Thôi đọc chữ trên hình (${why}), dịch phụ đề của bản lồng tiếng`);
         setTimeout(() => {
-            if (ytLayMaVideo() !== ma) return;
+            if (!current()) return;
             ytTatDich();
             ytBatDauDich({ noScreen: true, auto: !byHand }).then(ok => ytDatTrangThaiNut(ok ? "on" : "idle"));
         }, 0);
@@ -2060,10 +2267,20 @@ function ytMoMenuNhanh(player, btn) {
     modeBox.appendChild(seg);
     menu.appendChild(modeBox);
 
+    // Share the popup's reading-order setting and keep the existing visual roles.
+    const originalFirstRow = congTac("Tiếng Anh ở trên", "", () => {
+        state.originalFirst = !state.originalFirst;
+        yt.renderKey = "";
+        chrome.storage.sync.set({ originalFirst: state.originalFirst });
+        capNhat();
+    });
+    originalFirstRow.cstSub.textContent = "Đảo thứ tự câu gốc lên trước tiếng Việt";
+    modeBox.appendChild(originalFirstRow);
+
     const size = CST_UI_KIT().buildStepper(document, {
         label: "Cỡ chữ", min: 50, max: 300, step: 10,
         get: () => ytChuanHoaKieu(ytSubStyle).fontSize,
-        set: n => { ytSubStyle = ytChuanHoaKieu({ ...ytSubStyle, fontSize: n }); return chrome.storage.sync.set({ subStyle: ytSubStyle }); },
+        set: n => { ytSubStyle = ytChuanHoaKieu({ ...ytSubStyle, fontSize: n }); return chrome.runtime.sendMessage({ action: "settingsPatch", values: { subStyle: { fontSize: n } } }); },
         format: n => `${n}%`
     });
     menu.appendChild(size.el);
@@ -2097,6 +2314,7 @@ function ytMoMenuNhanh(player, btn) {
             : yt.active && tienDo ? `Đã dịch ${tienDo.xong}/${tienDo.tong} đoạn`
                 : yt.active ? "Đang bật" : "Đang tắt") + hauTo;
         rowSub.cstSub.style.color = yt.active && nguon && nguon.canhBao ? "var(--cst-warn)" : "";
+        rowSub.cstSub.title = window.CST_LANG?.sourceNotice?.(yt.trackInfo?.reliability) || "";
         rowDub.setAttribute("aria-checked", String(isDub));
         const st = dubApi && dubApi.dub ? dubApi.dub.lastStatus : null;
         const suc = isDub && dubApi.describeHealth ? dubApi.describeHealth() : null;
@@ -2108,6 +2326,9 @@ function ytMoMenuNhanh(player, btn) {
         const dual = ytSubStyle.mode === "dual" || state.dualMode;
         btnSingle.setAttribute("aria-pressed", String(!dual));
         btnDual.setAttribute("aria-pressed", String(dual));
+        originalFirstRow.style.display = dual ? "flex" : "none";
+        originalFirstRow.disabled = !dual;
+        originalFirstRow.setAttribute("aria-checked", String(!!state.originalFirst));
         // Giọng đọc: chỉ hiện khi dùng giọng VieNeu trên máy (giọng Gemini / hệ thống chọn trong Cài đặt)
         const localProv = !st || st.provider === "vieneu";
         voiceBox.style.display = localProv ? "block" : "none";
@@ -2119,8 +2340,8 @@ function ytMoMenuNhanh(player, btn) {
         else if (st && st.fallback) msg = st.reason === "budget"
             ? "Đã chạm ngân sách giọng AI nên đang dùng giọng hệ thống."
             : "Giọng chính không dùng được nên đang dùng giọng hệ thống.";
-        else if (lastAi && lastAi.engine === "google_fallback") msg = `Gemini lỗi (${lastAi.fallbackReason || "không rõ"}), đang dịch tạm bằng Google. Bấm Cài đặt để kiểm tra Key.`;
-        else if (lastAi && lastAi.engine === "google" && /API Key/.test(lastAi.fallbackReason || "")) msg = "Chưa có API Key Gemini nên đang dịch bằng Google (không theo ngữ cảnh). Bấm Cài đặt để thêm Key.";
+        else if (lastAi && /_fallback$/.test(lastAi.engine)) msg = `Gemini lỗi (${lastAi.fallbackReason || "không rõ"}), đang dịch tạm bằng ${translationProviderLabel(lastAi)}. Bấm Cài đặt để kiểm tra Key.`;
+        else if (lastAi && /^(google|mymemory)$/.test(lastAi.engine) && /API Key/.test(lastAi.fallbackReason || "")) msg = `Chưa có API Key Gemini nên đang dịch bằng ${translationProviderLabel(lastAi)} (không theo ngữ cảnh). Bấm Cài đặt để thêm Key.`;
         canhBao.textContent = msg;
         canhBao.style.display = msg ? "block" : "none";
     }
@@ -2158,14 +2379,14 @@ function ytMoMenuNhanh(player, btn) {
     btnSingle.addEventListener("click", async () => {
         ytSubStyle.mode = "single";
         state.dualMode = false;
-        await chrome.storage.sync.set({ subStyle: ytSubStyle, dualMode: false });
+        await chrome.runtime.sendMessage({ action: "settingsPatch", values: { subStyle: { mode: "single" }, dualMode: false } });
         yt.renderKey = "";
         capNhat();
     });
     btnDual.addEventListener("click", async () => {
         ytSubStyle.mode = "dual";
         state.dualMode = true;
-        await chrome.storage.sync.set({ subStyle: ytSubStyle, dualMode: true });
+        await chrome.runtime.sendMessage({ action: "settingsPatch", values: { subStyle: { mode: "dual" }, dualMode: true } });
         yt.renderKey = "";
         capNhat();
     });
@@ -2197,6 +2418,8 @@ function ytTranscriptAdapter() {
         box: () => ytPlayerEl(),
         videoEl: () => yt.videoEl || document.querySelector("video"),
         lines: () => (window.CST_TRANSCRIPT ? window.CST_TRANSCRIPT.mergeLines(yt.viCues, yt.cues) : []),
+        termsSession: () => yt.active ? "youtube:" + (yt.offSeq || 0) + ":" + yt.currentVideoId : null,
+        terms: () => yt.active ? transcriptTerms(ytNhomLongTieng(), yt.session) : [],
         title: () => pageVideoTitle(),
         dual: () => ytSubStyle.mode === "dual" || state.dualMode,
         theme: () => ytSettings.uiTheme || "auto",
@@ -2215,6 +2438,18 @@ function ytTranscriptAdapter() {
 function ytBaoNguonThua(track, cues) {
     const LD = window.CST_LANG;
     if (!LD || !LD.sparseTranscript || !cues.length) return null;
+    if (yt.trackInfo && LD.assessSource) {
+        const known = yt.trackInfo.provenanceKnown !== false;
+        const quality = LD.assessSource(cues, { metaLang: known ? track?.languageCode : '', asr: known && track?.kind === 'asr', duration: yt.videoEl?.duration });
+        quality.comparisons = yt.trackInfo.comparisons || [];
+        if (quality.comparisons.some(x => x.comparison.status === 'conflict')) {
+            quality.signals.push({ code: 'track-conflict', level: 'warning', detail: 'Các track cùng ngôn ngữ có nội dung không thống nhất; chưa biết bản nào khớp tiếng nói.' });
+            if (quality.status !== 'unusable') quality.status = 'suspect';
+        }
+        quality.provenance = known ? 'selected-track' : 'legacy-cache-unknown';
+        yt.trackInfo.reliability = quality;
+        if (yt.session) yt.session.sourceQuality = quality;
+    }
     const v = document.querySelector("#movie_player video") || document.querySelector("video");
     const lastEnd = Math.max(...cues.map(c => c.end || 0));
     const seconds = v && Number.isFinite(v.duration) && v.duration > 0 ? v.duration : lastEnd;
@@ -2240,6 +2475,8 @@ function ytBaoNguonThua(track, cues) {
 function ytNguonPhuDe() {
     const info = yt.trackInfo;
     if (!info) return null;
+    if (info.reliability && ['suspect', 'unusable'].includes(info.reliability.status)) return { nhan: 'Phụ đề nguồn cần kiểm tra', canhBao: true };
+    if (info.provenanceKnown === false) return { nhan: 'Phụ đề đã lưu, chưa rõ track gốc', canhBao: false };
     if (info.kind === "screen") return { nhan: "Chữ in trên hình (Gemini đọc)", canhBao: false };
     if (info.sparse) return { nhan: (info.kind === "asr" ? "Phụ đề máy nghe tự động" : "Phụ đề") + " gần như không có lời", canhBao: true };
     if (info.kind === "asr") return { nhan: "Phụ đề máy nghe tự động", canhBao: true };
@@ -2322,6 +2559,8 @@ function ytTheoDoi() {
         maHienTai = ma;
 
         if (yt.active || yt.busy) ytTatDich();
+        else yt.offSeq = (yt.offSeq || 0) + 1;
+        yt.autoTried = null;
         yt.currentVideoId = ma;
         yt.videoTitle = "";
         setTimeout(() => {
@@ -2391,6 +2630,17 @@ async function ytKhoiDong() {
     // Lắng nghe thay đổi tùy chọn trực tiếp từ options page
     try {
         chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === "local") {
+                if (changes[window.CST_CACHE?.policy?.translationResetKey ?? "cstTranslationReset"]) {
+                    ytStoredVideos.clear();
+                    clearTimeout(yt.refineSaveTimer);
+                }
+                // Reviewed or evicted copies can disappear in another tab.
+                for (const key of Object.keys(changes)) {
+                    if (key.startsWith(YT_CACHE_PREFIX) && changes[key].newValue == null)
+                        ytStoredVideos.delete(key.slice(YT_CACHE_PREFIX.length));
+                }
+            }
             if (area === "sync") {
                 if (changes.subStyle) {
                     ytSubStyle = ytChuanHoaKieu({ ...ytSubStyle, ...changes.subStyle.newValue });

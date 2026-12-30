@@ -129763,3 +129763,225 @@ BCG matrix|ma trận BCG
 email deliverability|khả năng gửi email vào hộp thư đến
 IEP
 `);
+
+// Applied marketing, coursework, quantitative methods and recurring video subjects.
+CST_GLOSSARY_EXTRA_ADD("marketing", null, `
+social media|mạng xã hội
+engaged-view conversion|lượt chuyển đổi từ lượt xem có tương tác
+click-through conversion|lượt chuyển đổi sau khi nhấp
+cross-device conversion|lượt chuyển đổi trên nhiều thiết bị
+conversion value|giá trị chuyển đổi
+conversion action|hành động chuyển đổi
+conversion tracking tag|thẻ theo dõi lượt chuyển đổi
+conversion value rule|quy tắc về giá trị chuyển đổi
+conversion lift|mức tăng chuyển đổi
+incremental conversion|lượt chuyển đổi tăng thêm
+incremental revenue|doanh thu tăng thêm
+incremental reach|phạm vi tiếp cận tăng thêm
+incremental return on ad spend|tỷ suất doanh thu tăng thêm trên chi phí quảng cáo
+return on advertising spend|tỷ suất doanh thu trên chi phí quảng cáo
+target return on ad spend|tỷ suất doanh thu mục tiêu trên chi phí quảng cáo
+target cost per acquisition|chi phí mục tiêu cho mỗi lượt chuyển đổi
+cost per conversion|chi phí cho mỗi lượt chuyển đổi
+cost per qualified lead|chi phí cho mỗi khách hàng tiềm năng đủ điều kiện
+cost per thousand impressions|chi phí cho mỗi nghìn lượt hiển thị
+cost per completed view|chi phí cho mỗi lượt xem hết
+cost per install|chi phí cho mỗi lượt cài đặt
+search impression share|thị phần hiển thị trên mạng tìm kiếm
+absolute top impression rate|tỷ lệ hiển thị ở vị trí đầu tiên
+search terms report|báo cáo cụm từ tìm kiếm
+search query report|báo cáo truy vấn tìm kiếm
+keyword match type|loại đối sánh từ khóa
+negative keyword list|danh sách từ khóa phủ định
+broad match keyword|từ khóa đối sánh rộng
+exact match keyword|từ khóa đối sánh chính xác
+phrase match keyword|từ khóa đối sánh cụm từ
+keyword cannibalization|tình trạng các trang cùng cạnh tranh một từ khóa
+responsive display ad|quảng cáo hiển thị thích ứng
+dynamic search ad|quảng cáo tìm kiếm động
+display campaign|chiến dịch hiển thị
+search campaign|chiến dịch tìm kiếm
+campaign budget|ngân sách chiến dịch
+average daily budget|ngân sách trung bình hằng ngày
+shared budget|ngân sách dùng chung
+campaign objective|mục tiêu chiến dịch
+portfolio bid strategy|chiến lược giá thầu danh mục
+automated bidding|đặt giá thầu tự động
+manual bidding|đặt giá thầu thủ công
+auction insights|thông tin chi tiết về phiên đấu giá
+landing page experience|trải nghiệm trang đích
+expected click-through rate|tỷ lệ nhấp dự kiến
+ad relevance|mức độ liên quan của quảng cáo
+ad scheduling|lập lịch quảng cáo
+ad placement|vị trí đặt quảng cáo
+ad inventory|kho quảng cáo
+ad frequency|tần suất quảng cáo
+audience exclusion|loại trừ đối tượng
+remarketing list|danh sách tiếp thị lại
+customer match list|danh sách đối sánh khách hàng
+first-party audience|đối tượng từ dữ liệu bên thứ nhất
+server-side tagging|gắn thẻ phía máy chủ
+client-side tagging|gắn thẻ phía trình duyệt
+cross-domain measurement|đo lường trên nhiều miền
+marketing mix modeling|mô hình hóa phối thức tiếp thị
+brand recall|khả năng nhớ lại thương hiệu
+aided brand awareness|nhận biết thương hiệu có gợi ý
+unaided brand awareness|nhận biết thương hiệu không gợi ý
+brand salience|mức độ nổi bật của thương hiệu
+brand association|liên tưởng thương hiệu
+distinctive brand asset|dấu hiệu nhận diện đặc trưng của thương hiệu
+category entry point|tình huống gợi nhớ ngành hàng
+share of search|thị phần tìm kiếm
+message consistency|tính nhất quán của thông điệp
+media vehicle|phương tiện truyền tải quảng cáo
+effective reach|phạm vi tiếp cận hiệu quả
+effective frequency|tần suất hiệu quả
+gross rating points|tổng điểm tiếp cận
+message appeal|cách thu hút người xem của thông điệp
+advertising appeal|cách thu hút người xem của quảng cáo
+consumer involvement|mức độ quan tâm của người tiêu dùng
+perceived quality|chất lượng cảm nhận
+perceived risk|rủi ro cảm nhận
+consumer insight|sự thấu hiểu người tiêu dùng
+customer journey mapping|lập bản đồ hành trình khách hàng
+customer touchpoint|điểm tiếp xúc với khách hàng
+purchase decision process|quá trình ra quyết định mua
+post-purchase behavior|hành vi sau mua
+post-purchase dissonance|sự bất an sau khi mua
+behavioral segmentation|phân khúc theo hành vi
+psychographic segmentation|phân khúc theo tâm lý
+demographic segmentation|phân khúc theo nhân khẩu học
+geographic segmentation|phân khúc theo địa lý
+integrated marketing communications|truyền thông tiếp thị tích hợp
+earned media value|giá trị truyền thông lan tỏa
+`);
+CST_GLOSSARY_EXTRA_ADD("academic", null, `
+course syllabus|đề cương môn học
+course learning outcome|chuẩn đầu ra học phần
+learning outcome|kết quả học tập
+learning objective|mục tiêu học tập
+grading rubric|bảng tiêu chí chấm điểm
+assessment rubric|bảng tiêu chí đánh giá
+graded assignment|bài tập tính điểm
+peer-graded assignment|bài tập do bạn học chấm
+peer assessment|đánh giá đồng đẳng
+peer feedback|góp ý của bạn học
+practice quiz|bài trắc nghiệm luyện tập
+graded quiz|bài trắc nghiệm tính điểm
+knowledge check|bài kiểm tra kiến thức
+discussion prompt|câu hỏi gợi ý thảo luận
+discussion forum|diễn đàn thảo luận
+required reading|tài liệu đọc bắt buộc
+optional reading|tài liệu đọc thêm
+supplemental reading|tài liệu đọc bổ sung
+course certificate|chứng chỉ khóa học
+course completion|việc hoàn thành khóa học
+course instructor|giảng viên khóa học
+lecture transcript|bản chép lời bài giảng
+video lecture|bài giảng video
+lecture notes|ghi chú bài giảng
+self-paced learning|học theo tiến độ cá nhân
+spaced practice|luyện tập ngắt quãng
+worked example|ví dụ có lời giải
+multiple-choice question|câu hỏi trắc nghiệm nhiều lựa chọn
+open-ended question|câu hỏi mở
+closed-ended question|câu hỏi đóng
+`);
+CST_GLOSSARY_EXTRA_ADD("data", null, `
+treatment effect|tác động của can thiệp
+average treatment effect|tác động trung bình của can thiệp
+causal effect|tác động nhân quả
+causal relationship|mối quan hệ nhân quả
+random assignment|phân nhóm ngẫu nhiên
+stratified random sampling|lấy mẫu ngẫu nhiên phân tầng
+simple random sampling|lấy mẫu ngẫu nhiên đơn
+nonresponse bias|sai lệch do không phản hồi
+omitted variable bias|sai lệch do bỏ sót biến
+explanatory variable|biến giải thích
+response variable|biến đáp ứng
+categorical variable|biến phân loại
+continuous variable|biến liên tục
+binary variable|biến nhị phân
+standard error of the mean|sai số chuẩn của trung bình
+minimum detectable effect|mức tác động nhỏ nhất có thể phát hiện
+confidence level|mức tin cậy
+prediction interval|khoảng dự đoán
+significance level|mức ý nghĩa
+multiple comparisons|so sánh nhiều lần
+test statistic|thống kê kiểm định
+sampling distribution|phân phối lấy mẫu
+residual sum of squares|tổng bình phương phần dư
+mean absolute error|sai số tuyệt đối trung bình
+root mean squared error|căn bậc hai của sai số bình phương trung bình
+coefficient of determination|hệ số xác định
+regression coefficient|hệ số hồi quy
+multiple linear regression|hồi quy tuyến tính bội
+ordinary least squares|phương pháp bình phương tối thiểu thông thường
+time series analysis|phân tích chuỗi thời gian
+seasonal adjustment|điều chỉnh theo mùa
+cohort retention|tỷ lệ duy trì theo nhóm
+retention curve|đường cong duy trì
+data quality check|kiểm tra chất lượng dữ liệu
+missing value|giá trị bị thiếu
+test dataset|tập dữ liệu kiểm thử
+out-of-sample prediction|dự đoán ngoài mẫu
+precision-recall curve|đường cong độ chính xác và độ bao phủ
+model interpretability|khả năng diễn giải mô hình
+`);
+CST_GLOSSARY_EXTRA_ADD("business", null, `
+new product development|phát triển sản phẩm mới
+product development process|quy trình phát triển sản phẩm
+idea screening|sàng lọc ý tưởng
+concept testing|kiểm thử ý tưởng sản phẩm
+test marketing|tiếp thị thử nghiệm
+product line extension|mở rộng dòng sản phẩm
+product portfolio|danh mục sản phẩm
+product differentiation|khác biệt hóa sản phẩm
+product adoption|sự chấp nhận sản phẩm
+adoption curve|đường cong chấp nhận sản phẩm
+customer discovery|khám phá nhu cầu khách hàng
+customer validation|xác thực nhu cầu khách hàng
+value proposition canvas|khung đề xuất giá trị
+customer acquisition channel|kênh thu hút khách hàng
+customer retention rate|tỷ lệ giữ chân khách hàng
+customer churn rate|tỷ lệ khách hàng rời bỏ
+sales volume|sản lượng bán
+gross profit margin|biên lợi nhuận gộp
+operating profit margin|biên lợi nhuận hoạt động
+contribution margin ratio|tỷ lệ số dư đảm phí
+break-even analysis|phân tích hòa vốn
+willingness to pay|mức sẵn lòng chi trả
+price elasticity of demand|độ co giãn của cầu theo giá
+switching cost|chi phí chuyển đổi
+channel conflict|xung đột kênh phân phối
+`);
+CST_GLOSSARY_EXTRA_ADD("health", null, `
+heart rate|nhịp tim
+physical activity|hoạt động thể chất
+body weight|trọng lượng cơ thể
+muscle group|nhóm cơ
+maximal oxygen uptake|mức hấp thụ oxy tối đa
+oxygen consumption|lượng oxy tiêu thụ
+moderate-intensity exercise|tập thể dục cường độ vừa
+sleep onset latency|thời gian đi vào giấc ngủ
+rapid eye movement sleep|giấc ngủ chuyển động mắt nhanh
+circadian phase|pha nhịp sinh học
+artificial light|ánh sáng nhân tạo
+core body temperature|nhiệt độ trung tâm cơ thể
+blood glucose level|nồng độ đường huyết
+perceived exertion|mức gắng sức cảm nhận
+`);
+CST_GLOSSARY_EXTRA_ADD("lifestyle", null, `
+daily routine|nếp sinh hoạt hằng ngày
+digital distraction|sự xao nhãng do thiết bị số
+`);
+CST_GLOSSARY_EXTRA_ADD("personalfinance", null, `
+emergency savings|khoản tiết kiệm dự phòng
+monthly expenses|chi phí hằng tháng
+monthly income|thu nhập hằng tháng
+debt repayment|việc trả nợ
+monthly payment|khoản thanh toán hằng tháng
+envelope budgeting|lập ngân sách theo phương pháp phong bì
+recurring payment|khoản thanh toán định kỳ
+subscription fee|phí đăng ký định kỳ
+`);

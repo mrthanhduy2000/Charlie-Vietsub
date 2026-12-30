@@ -111,14 +111,15 @@
     // ---------- The sampler (browser only) ----------
     // opts: { video, read(jpegDataUrl) -> Promise<{ text, vi, speaker }|null>, show(result|null),
     //         skip() -> true while nothing should be sampled (an ad), onFrameError(err) }.
-    // Samples while the video plays, and once after a seek while paused.
+    // A paused seek needs enough samples to settle, then no more draws until the frame changes.
     function createReader(opts) {
         const video = opts.video;
         const canvas = document.createElement("canvas");
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         const st = { prev: null, shown: null, blank: 0 };
         const memo = [];                // [{ cells, result }] captions already read in this video
-        let timer = null, lastTime = -1, stopped = false, seq = 0, cw = 0, inFlight = 0;
+        const pending = [];
+        let timer = null, settledTime = null, stopped = false, seq = 0, cw = 0;
 
         function band() {
             const vw = video.videoWidth, vh = video.videoHeight;
@@ -156,26 +157,33 @@
             const my = ++seq;
             if (known) { opts.show(known.result); return; }
             opts.show(null);
+            // Seeking back to a frame while its request is still running transfers
+            // ownership of that answer, without paying for a second request.
+            const same = pending.find(x => difference(x.cells, cur, cw) < SAME);
+            if (same) { same.owner = my; same.shown = cur; return; }
+            if (pending.length >= MAX_IN_FLIGHT) { st.shown = null; return; }
+            const job = { cells: cur, shown: cur, owner: my };
+            pending.push(job);
             let result = null;
-            inFlight++;
-            try { result = await opts.read(crop(b, m)); } catch (e) { result = null; } finally { inFlight--; }
+            try { result = await opts.read(crop(b, m)); } catch (e) { result = null; }
+            finally { pending.splice(pending.indexOf(job), 1); }
             if (stopped) return;
             if (result) {
                 memo.push({ cells: cur, result });
                 if (memo.length > 300) memo.shift();
             }
             // a newer caption came while this one was read: its answer is not this one's
-            if (my !== seq || st.shown !== cur) return;
+            if (job.owner !== seq || st.shown !== job.shown) return;
             opts.show(result && result.text ? result : null);
         }
 
         function tick() {
             if (stopped) return;
             timer = setTimeout(tick, SAMPLE_MS);
-            if (opts.skip && opts.skip()) return;
+            if (video.seeking || video.readyState < 2 || (opts.skip && opts.skip())) return;
             const t = video.currentTime;
-            if (video.paused && t === lastTime) return;
-            lastTime = t;
+            if (video.paused && t === settledTime) return;
+            settledTime = null;
             const b = band();
             if (!b) return;
             let m;
@@ -187,11 +195,8 @@
             const cur = hasText(m) ? cells(m) : null;
             const action = step(st, cur, cw);
             if (action === "clear") { seq++; opts.show(null); }
-            else if (action === "read") {
-                // too many reads waiting: forget this one, the next sample decides again
-                if (inFlight >= MAX_IN_FLIGHT && !memo.some(x => difference(x.cells, cur, cw) < SAME)) st.shown = null;
-                else readNow(b, m, cur);
-            }
+            else if (action === "read") readNow(b, m, cur);
+            if (video.paused && (cur ? st.shown && difference(st.shown, cur, cw) < SAME : st.blank >= 2)) settledTime = t;
         }
 
         function stop() {
@@ -200,7 +205,11 @@
             timer = null;
         }
         // after a seek the caption on screen is another one: decide afresh
-        function reset() { st.prev = null; st.shown = null; st.blank = 0; seq++; opts.show(null); }
+        function reset() {
+            if (stopped) return;
+            settledTime = null;
+            st.prev = null; st.shown = null; st.blank = 0; seq++; opts.show(null);
+        }
 
         tick();
         return { stop, reset };

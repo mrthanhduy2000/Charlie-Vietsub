@@ -4,6 +4,241 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.3.8", luc: "30/12/2026", ten: "Charlie Vietsub tích hợp giọng VieNeu đã tối ưu",
+            y: [
+                "Bộ cài cho Mac và Windows đã có sẵn mã giọng cùng 25 giọng đọc. Bản ZIP đầy đủ kèm cả mô hình, không cần tải thêm dự án VieNeu.",
+                "Trên Mac dùng chip Apple, giọng đọc chỉ nạp mô hình khi cần và tự giải phóng bộ nhớ lúc nghỉ. Khi tua video, lệnh đọc cũ được dọn trước khi nhận câu mới."
+            ]
+        },
+        {
+            v: "3.3.7", luc: "30/12/2026", ten: "Ưu tiên giọng đọc ở vị trí đang xem",
+            y: [
+                "Khi bật lồng tiếng hoặc tua video, Charlie ưu tiên câu cần nghe ngay. Nếu bật Chờ chuẩn bị, bạn có thể bấm phát để bỏ qua lúc chờ.",
+                "VieNeu có thể phát câu vừa tạo và chuẩn bị câu tiếp theo trong khi lưu âm thanh. Khi xem lại, thay đổi tốc độ phát không còn làm đổi cách chọn khoảng nghỉ trong kho.",
+                "Giảm bộ nhớ giữ âm thanh cũ, giữ nguyên lời thoại và giới hạn tốc độ đọc bạn đã chọn."
+            ]
+        },
+        {
+            v: "3.3.6", luc: "30/12/2026", ten: "Đồng bộ bộ nhớ đệm giữa các thẻ và 3 cải tiến khác",
+            y: [
+                "Khi xóa âm thanh hoặc bản dịch, các thẻ đang mở nhận thông báo để bỏ bản cũ trong bộ nhớ. Câu đang phát ở thẻ khác vẫn tiếp tục.",
+                "Khi nhiều yêu cầu cùng cần một bản ghi, tiện ích chỉ đọc kho một lần. Tiến độ mới được giữ lại khi thao tác xóa bản dịch trước đó còn đang hoàn tất.",
+                "Khi tiếp tục dịch, tiện ích bỏ qua tiến độ quá 30 ngày hoặc có cách chia câu khác, tránh ghép nhầm câu cũ vào bản dịch mới.",
+                "Bổ sung thuật ngữ quảng cáo, nghiên cứu và thể dục. Sửa cách dịch ROAS để phân biệt doanh thu với lợi nhuận, giữ ưu tiên cho từ điển riêng của bạn.",
+                "Nhận ra lỗi lặp từ chỉ số lượng trong bản dịch cũ và yêu cầu dịch lại câu bị lỗi khi cần.",
+                "Xem nhịp đọc và trạng thái giọng ngay cả sau khi dịch xong. Chọn giới hạn tốc độ bên cạnh giọng chính.",
+                "Xem dung lượng riêng của từng kho, làm mới số liệu và biết dữ liệu nào sẽ bị xóa trước khi xác nhận.",
+                "Giảm thời gian chờ giữa các câu bằng cách tính phần khởi động âm thanh đã đo được vào nhịp nghỉ. Giọng đọc chuyển tốc độ nhẹ hơn khi vẫn theo kịp lời gốc.",
+                "Khi tua hoặc bật lại, bộ hẹn giờ cũ không còn can thiệp vào câu mới. Lồng tiếng vẫn giữ đủ lời và tuân theo tốc độ tối đa bạn đã chọn."
+            ]
+        },
+        {
+            v: "3.3.5", luc: "30/12/2026", ten: "Giảm trễ khi lồng tiếng các câu nối tiếp",
+            y: [
+                "Tiện ích đo thời lượng những câu đã tạo giọng và điều chỉnh nhịp sớm khi sắp nói không kịp. Giữ nguyên lời thoại và giới hạn tốc độ của bạn.",
+                "Nghe thử tuân theo tốc độ đã chọn, báo lỗi phát và dùng giọng tiếng Việt dự phòng nếu được phép. Xóa audio giữa lúc tạo giọng sẽ tách lượt tạo mới khỏi lượt cũ.",
+                "Phụ đề tránh vẽ trùng sau khi bật lại hoặc chuyển video. Tua quảng cáo không kích hoạt dịch lại. Giảm báo nhầm với một số từ mượn và tên riêng."
+            ]
+        },
+        {
+            v: "3.3.4", luc: "29/12/2026", ten: "Giữ đúng bản dịch mới và giảm trễ khi lồng tiếng",
+            y: [
+                "Khi dịch lại hoặc xóa bộ nhớ đệm, kết quả cũ trả về muộn sẽ không ghi đè bản mới.",
+                "Khi câu tiếp theo đã sẵn sàng nhưng có nguy cơ trễ, phần lồng tiếng tính cả thời gian khởi động âm thanh vào khoảng nghỉ, vẫn đọc đủ lời.",
+                "Tiện ích báo rõ khi không thể lưu cài đặt hoặc xóa dữ liệu. Đặt lại thống kê vẫn giữ chi phí đã ghi nhận trong ngày để kiểm tra hạn mức.",
+                "Thông báo cập nhật phản ánh phiên bản đã tải và hướng dẫn tải lại đúng tiện ích trong Chrome."
+            ]
+        },
+        {
+            v: "3.3.3", luc: "29/12/2026", ten: "Phụ đề, lồng tiếng và thuật ngữ theo bài học",
+            y: [
+                "Sửa lỗi bản hiệu đính bị loại vẫn ghi đè bản dịch và ghi chú âm thanh thay mất câu thoại khi xem lại. Kiểm tra thêm đơn vị nghìn, triệu, tỷ, dấu âm và giới hạn so sánh.",
+                "Giọng hệ thống tiếp tục đọc sau khi tua. Phụ đề theo sát cụm đang đọc khi lời dịch được cập nhật. Giọng đọc không tự bật lại sau khi tắt và có cảnh báo khi các câu sắp tới có thể bị trễ.",
+                "Thử lại câu còn thiếu đang chặn giọng đọc, bỏ qua phản hồi cũ khi chuyển video và giữ nguyên phụ đề khi chuyển mục trong cùng bài. Nút Dịch lại yêu cầu bản mới cho video đang mở và có thể phát sinh phí.",
+                "Bản chép lời cập nhật khi câu được sửa, cho chép câu song ngữ, tìm thuật ngữ và theo dõi vị trí đang xem. Bổ sung 206 cụm về marketing, học tập, phân tích dữ liệu, kinh doanh và đời sống.",
+                "Sửa lỗi phụ đề trên một số bài có nhiều bản ngữ, khi quay lại bài đã xem, khi video tạm dừng và khi nguồn phát chia thành nhiều đoạn.",
+                "Tệp sao lưu mặc định bỏ qua khóa Gemini. Nhập tệp có khóa trống giữ nguyên khóa cũ. Lưu đúng các nhóm thuật ngữ đã tắt và báo lỗi nếu chưa lưu được.",
+                "Không tự bỏ giới hạn khi đang nhập ngân sách. Ngừng hiệu đính khi chạm ngưỡng và cho phép dừng gọi Gemini theo chi phí ước tính của ngày hoặc video.",
+                "Hoãn xử lý từ điển lớn trên các trang YouTube chưa phát video. Xóa đủ bộ nhớ giọng đọc của cả video dài và hiển thị rõ nguồn dịch dự phòng."
+            ]
+        },
+        {
+            v: "3.3.2", luc: "12/12/2026", ten: "Phụ đề bám lời đọc và lượt người nói",
+            y: [
+                "Trên YouTube và Coursera, phụ đề tiếng Việt đi theo đoạn giọng đang phát. Ở chế độ song ngữ, câu gốc đi cùng đoạn dịch. Các cụm ngắn đọc liền được giữ cùng nhau.",
+                "Nhận thêm lượt thoại có tên tiếng Việt hoặc gạch đầu dòng. VieNeu dùng thời điểm đổi người nói có căn cứ từ phụ đề gốc, kể cả khi lượt đổi nằm giữa một dòng.",
+                "Bớt ngắt giữa chủ ngữ ngắn và khoảng số, trước cụm thời gian đi liền hành động và trong lời nói lại có điều kiện ngắn."
+            ]
+        },
+        {
+            v: "3.3.1", luc: "11/12/2026", ten: "Ngắt nhịp theo lời nói tiếng Việt thực tế",
+            y: [
+                "VieNeu tìm chỗ lấy hơi sau lời chào hoặc cụm dẫn có giới hạn rõ, và tại ranh giới mệnh đề thời gian dài.",
+                "Giữ liền số đọc thành chữ, câu hỏi cách thức, chủ đề ngắn đi với “thì” và các vế ngắn trong “không chỉ… mà còn”. Dấu câu người viết vẫn được tôn trọng."
+            ]
+        },
+        {
+            v: "3.3.0", luc: "10/12/2026", ten: "Giảm khựng và dồn trễ khi lồng tiếng",
+            y: [
+                "Khi bộ phát âm thanh đứng, Charlie Vietsub thử phát lại đúng phần còn dở từ bản âm thanh sẵn có. Nếu bộ phát vẫn lỗi, phần chẩn đoán ghi rõ đoạn chưa đọc xong.",
+                "Các phần liền nhau của một câu có thể đọc chậm nhẹ khi phụ đề còn dư chỗ. Khi lời Việt dồn trễ, hệ thống tận dụng giới hạn tốc độ hiện có và phần thời gian khởi động bộ phát để nối lời sớm hơn."
+            ]
+        },
+        {
+            v: "3.2.9", luc: "10/12/2026", ten: "Ngắt nhịp theo cấu trúc câu tiếng Việt",
+            y: [
+                "Giọng VieNeu nhận ra chỗ chuyển từ phần dẫn thời gian, hoàn cảnh hoặc điều kiện sang ý chính. Các cặp như “nếu… thì” và “mặc dù… nhưng” giúp đặt nhịp lấy hơi đúng chỗ.",
+                "Cụm thời gian, cụm động từ đi liền nhau và các tiếng cuối câu như “nhé”, “ạ”, “mà” được giữ liền để câu đọc bớt bị khựng."
+            ]
+        },
+        {
+            v: "3.2.8", luc: "10/12/2026", ten: "Lồng tiếng liền mạch hơn",
+            y: [
+                "VieNeu đọc chung các câu ngắn liền nhau của cùng một người khi đủ gần. Dấu phẩy thêm để lấy hơi giữ nhịp nghỉ ngắn, còn dấu kết câu trong lời trích dẫn được xử lý đúng.",
+                "Giọng đọc tiếp từ vị trí âm thanh đang phát khi bộ giải mã hụt nhịp hoặc khi tiếp tục video, giúp giảm khựng và lặp tiếng."
+            ]
+        },
+        {
+            v: "3.2.7", luc: "07/12/2026", ten: "Lồng tiếng bám sát người nói hơn, chuyển nhịp mượt và nối câu không khựng",
+            y: [
+                "Dự tính sẵn thời gian khởi động phần tử âm thanh trong bộ lập lịch đoạn thoại và chống đảo chiều tốc độ liên tiếp, giúp giọng đọc tăng tốc êm từ sớm trước đoạn thoại dày, giảm 204 câu vào trễ quá 0,5 giây và giảm 22,3% hiện tượng nhịp nói lúc nhanh lúc chậm trên 145 video thực tế mà không bỏ sót từ nào.",
+                "Giới hạn bước nhảy tốc độ qua các quãng nghỉ ngắn dưới 1 giây (giảm gần một nửa số lần đổi nhịp trên 15% và gần 20% số lần đổi nhịp trên 12%), đồng thời thả lỏng sàn tốc độ ở câu thưa trước quãng nghỉ thật để giọng đọc hạ nhịp tự nhiên.",
+                "Tự làm mới phần tử âm thanh kế tiếp khi chờ quá 12 giây trong lúc câu dài đang phát để trình duyệt không đưa phần tử vào trạng thái ngủ, giữ chuyển câu ấm và liền mạch."
+            ]
+        },
+        {
+            v: "3.2.6", luc: "06/12/2026", ten: "Tăng tốc nạp từ điển và hoàn thiện trạng thái giao diện",
+            y: [
+                "Tách nhóm tiền tố 5 ký tự cho các cụm thuật ngữ lớn và gom nhóm tên riêng giữa câu theo tiền tố, giảm thời gian khớp cửa sổ dịch đầu tiên từ 52,6 ms xuống 7,6 ms mà không đổi kết quả trên kho video đã lưu. Các trang YouTube chưa mở video và chế độ tắt bảo vệ thuật ngữ không còn dựng sẵn bộ khớp từ điển khi mở trang.",
+                "Sửa nút trạng thái Gemini AI và Giọng VieNeu ở đầu trang Cài đặt để nhảy đúng sang tab tương ứng và phản ánh rõ khi đang tắt AI hoặc tắt lồng tiếng.",
+                "Thêm ô tìm kiếm nhóm ngành, nút chọn tất cả / bỏ chọn tất cả và kiểm tra cú pháp quy tắc dịch riêng ngay trong mục Thuật ngữ của Cài đặt.",
+                "Đồng bộ tức thì cảnh báo VieNeu, thẻ tiến trình dịch và nút tắt phụ đề ngay trong cửa sổ tiện ích mà không cần đóng mở lại."
+            ]
+        },
+        {
+            v: "3.2.5", luc: "26/11/2026", ten: "Giảm dồn trễ và giữ nhịp giữa các câu",
+            y: [
+                "Căn thời điểm kết thúc câu để chừa nhịp nghỉ và thời gian khởi phát của câu kế tiếp. Khi hai câu đọc sát nhau, giữ tốc độ chuyển nhẹ hơn và vẫn dùng giới hạn tốc độ đã chọn.",
+                "Các câu lồng tiếng tiếp tục được đọc đủ theo thứ tự, kể cả khi đoạn nói dày làm lời lồng tiếng chậm hơn video."
+            ]
+        },
+        {
+            v: "3.2.4", luc: "26/11/2026", ten: "Sửa nhịp đọc và phân vai lồng tiếng",
+            y: [
+                "Gửi tạo giọng cho câu tới lượt ngay khi biết câu đó chưa có âm thanh lưu sẵn, không chờ tra bộ nhớ đệm của các câu sau. Dự báo thời lượng dùng cùng đơn vị với âm thanh đã tạo để chọn tốc độ nhất quán hơn.",
+                "Lấy ngữ điệu và gợi ý phát âm từ phụ đề nguồn nằm trong đoạn đang đọc. Nhịp đã học đi theo giọng đọc thực tế khi phân vai thay đổi.",
+                "Bỏ qua mốc phân vai lặp do nhiều nhóm dùng chung phụ đề và giữ kết quả phân vai đúng video, đúng bản phụ đề. Âm thanh tạo trước luôn dùng đúng giọng ghi trong khóa bộ nhớ đệm."
+            ]
+        },
+        {
+            v: "3.2.3", luc: "14/11/2026", ten: "Đổi tên thành Charlie Vietsub",
+            y: [
+                "Tiện ích hiển thị tên Charlie Vietsub trong Chrome, cửa sổ tiện ích và trang cài đặt.",
+                "Cập nhật đường dẫn dự án và GitHub theo tên mới, giữ nguyên dữ liệu cài đặt hiện có."
+            ]
+        },
+        {
+            v: "3.2.2", luc: "07/11/2026", ten: "Ngữ cảnh và thuật ngữ theo từng đoạn",
+            y: [
+                "Nhận diện lĩnh vực theo đoạn hiện tại và phần lân cận, kèm mức bằng chứng; gợi ý nghĩa được gắn với từng mục thay vì áp chủ đề đầu video lên toàn bài.",
+                "Thuật ngữ học được lưu kèm phạm vi nghĩa và dấu vết nguồn. Lựa chọn mới hoặc mâu thuẫn chỉ là gợi ý; dịch lại cùng một câu không làm tăng mức nhất quán.",
+                "Từ đa nghĩa đã biết trong glossary tích hợp được để nguyên cho bộ dịch xét theo câu; quy tắc do người dùng tự đặt vẫn được ưu tiên. Giữ tên đã được xác nhận xuất hiện trong nguồn và cách xưng hô đã ổn định khi đổi chủ đề."
+            ]
+        },
+        {
+            v: "3.2.1", luc: "07/11/2026", ten: "Đánh giá độ tin cậy của phụ đề nguồn",
+            y: [
+                "Kiểm tra dấu hiệu lỗi thời gian, chữ viết, độ lặp và mật độ của phụ đề nguồn; phân biệt ít lời với nguồn có lỗi. Không coi phụ đề do tác giả tải lên hoặc phụ đề tự động là đã khớp tiếng nói.",
+                "Đối chiếu track cùng ngôn ngữ khi có thể, giữ nguồn khi chỉ thấy khác biệt mà chưa biết bản nào đúng; chỉ chuyển nguồn theo bằng chứng chất lượng phù hợp.",
+                "Ghi nhớ track thực sự đã dùng, tách khỏi mã chọn cache. Cache cũ thiếu thông tin nguồn được ghi nhận là chưa rõ, không bị xóa hoặc tự dịch lại.",
+                "Phân biệt nguy cơ ở nguồn với vấn đề bản dịch; tránh gọi sửa thêm cho nguồn không dùng được. Chưa bật nhận dạng tiếng nói tự động và không thêm lượt gọi AI cho việc chấm nguồn."
+            ]
+        },
+        {
+            v: "3.2.0", luc: "07/11/2026", ten: "Kiểm tra bản dịch theo nội dung được bảo toàn",
+            y: [
+                "Đối chiếu dữ kiện như số, đơn vị, ngày và mã sản phẩm; phát hiện một số trường hợp mất phủ định, đảo so sánh và hoán đổi dữ kiện giữa các mục.",
+                "Bản dịch lại phải vượt qua kiểm tra bảo toàn, không chỉ có văn phong tốt hơn. Không chấp nhận lỗi dữ kiện mới hoặc việc trộn các mục bị lệch.",
+                "Ưu tiên bằng chứng nội dung trong yêu cầu sửa và giữ nguyên giới hạn chi phí, chế độ dịch, số lần dịch lại. Các quan hệ ý nghĩa chưa xác minh được vẫn được ghi nhận là chưa kiểm chứng."
+            ]
+        },
+        {
+            v: "3.1.9", luc: "07/11/2026", ten: "Cân đối nhịp đọc theo cả đoạn",
+            y: [
+                "Dự báo hàng đợi trên nhiều câu liên tiếp để chọn tốc độ và khoảng nghỉ trong các giới hạn hiện có; vẫn đọc đủ, đúng thứ tự và giữ video chạy liên tục.",
+                "Học thời lượng theo từng giọng và nhóm câu từ audio đã tạo, theo dõi độ bất định và hạn chế ảnh hưởng của mẫu bất thường.",
+                "Giữ các điểm ngắt câu và ngắt ý đã có; giới hạn tốc độ do người dùng chọn vẫn được ưu tiên."
+            ]
+        },
+        {
+            v: "3.1.8", luc: "07/11/2026", ten: "Hoàn thiện bộ điều phối phiên lồng tiếng dùng chung",
+            y: [
+                "Thống nhất quản lý phát, dừng, tua, quảng cáo, hàng đợi lời đọc và phần đọc nốt cuối video cho các nền tảng và giọng đọc.",
+                "Chặn callback và kết quả cũ ảnh hưởng phiên mới; lỗi từ yêu cầu cũ không làm hỏng câu đã dịch lại hoặc giọng vừa chuyển sang.",
+                "Giữ đúng thứ tự khi bản dịch về lệch thứ tự, báo đang chờ dịch ở cuối video và phát hiện dữ liệu thời gian không hợp lệ. Vẫn đọc đủ nội dung, giữ video chạy liên tục và chấp nhận trễ khi lời quá dày."
+            ]
+        },
+        {
+            v: "3.1.7", luc: "03/11/2026", ten: "Đọc đủ lời khi video chạy liên tục",
+            y: [
+                "Giữ các câu chưa đọc trong hàng đợi, kể cả khi đã trễ hơn mốc phụ đề; không bỏ câu chỉ để đuổi kịp video.",
+                "Audio về muộn vẫn đọc từ vị trí bắt đầu đã chọn. Tua hoặc đổi video sẽ chuyển sang vị trí mới như thao tác của bạn.",
+                "Khi video kết thúc tự nhiên, đọc nốt phần lời còn lại. Tạm dừng trong lúc xem hoặc tắt lồng tiếng vẫn dừng giọng đọc.",
+                "Hiển thị trạng thái đang đọc đủ lời và độ trễ so với phụ đề; không tự tạm dừng video để chờ lời đọc."
+            ]
+        },
+        {
+            v: "3.1.6", luc: "03/11/2026", ten: "Chuẩn bị lời đọc sớm hơn khi mở video và sau khi tua",
+            y: [
+                "Chuẩn bị giải mã audio của câu đầu và câu tại vị trí tua ngay khi có dữ liệu, kể cả lúc video đang tạm dừng; tránh thao tác tua về đầu không cần thiết trước khi phát.",
+                "Chẩn đoán tách độ trễ lúc yêu cầu phát khỏi độ trễ khi audio thực sự bắt đầu chạy, giúp phân biệt thời gian chờ Chrome với thời gian tạo giọng.",
+                "Giữ nguyên toàn bộ lời đọc và giới hạn tốc độ, không tăng tốc thêm để che độ trễ."
+            ]
+        },
+        {
+            v: "3.1.5", luc: "02/11/2026", ten: "Giữ bản dịch tốt và tiếp tục phần video đang dịch dở",
+            y: [
+                "Khi Gemini trả về một số câu rỗng, giữ các câu hợp lệ và chỉ dùng dịch dự phòng cho phần còn thiếu.",
+                "Tự lưu phần phụ đề đã dịch ổn định trên YouTube và Coursera để tiếp tục khi quay lại, tránh dịch lại phần đã lưu. Không dùng lại khi nguồn phụ đề hoặc ngữ cảnh từ điển thay đổi.",
+                "Giới hạn dung lượng tiến độ, đồng bộ khi nhiều tab cùng lưu và dọn tiến độ cùng bộ nhớ đệm bản dịch."
+            ]
+        },
+        {
+            v: "3.1.4", luc: "28/10/2026", ten: "Giữ đúng cài đặt và dung lượng bộ nhớ đệm",
+            y: [
+                "Cài đặt chỉ lưu mục vừa sửa, giữ lựa chọn mới từ popup hoặc cửa sổ khác. Đổi cỡ chữ và màu chữ cùng lúc không còn ghi đè nhau; các ô chưa chỉnh cập nhật theo thay đổi bên ngoài.",
+                "Sửa bộ nhớ đệm tính trùng dung lượng ở lần ghi đầu, tránh xóa bản dịch và giọng đọc sớm. Giữ số liệu nhất quán khi ghi, xóa hoặc kiểm tra dung lượng đồng thời."
+            ]
+        },
+        {
+            v: "3.1.3", luc: "28/10/2026", ten: "Đổi thứ tự song ngữ ngay trong video YouTube",
+            y: [
+                "Thêm công tắc “Tiếng Anh ở trên” dưới mục Song ngữ trong menu của trình phát. Cài đặt đồng bộ với popup Chrome và được giữ lại khi chuyển qua chế độ chỉ tiếng Việt."
+            ]
+        },
+        {
+            v: "3.1.2", luc: "27/10/2026", ten: "VieNeu đo đúng thời gian chờ và chuẩn bị giọng đầu video",
+            y: [
+                "Tách thời gian xếp hàng, sinh giọng và xử lý audio. Không dùng lượt khởi động lạnh hoặc chờ bất thường để kết luận tốc độ ổn định; cảnh báo chậm cần đủ mẫu đo và không còn khẳng định máy yếu từ độ trễ.",
+                "Khi lượt giọng VieNeu đầu tiên vẫn đang được tạo, chờ chuẩn bị có thể kéo dài đến 20 giây và kết thúc ngay khi sẵn sàng. Nút phát thủ công vẫn cho phép bỏ chờ.",
+                "Phân biệt thông báo hàng đợi với sinh giọng chậm; trang Cài đặt báo rõ khi chưa đủ lượt đo.",
+                "Bổ sung ngữ cảnh lịch sử/quân sự để phân biệt chiến dịch, mặt trận, sư đoàn và chiếm đóng với nghĩa thông thường; hướng dẫn dịch trọn cụm Red Army thành Hồng quân và yêu cầu sửa lại khi tên gọi bị trộn một phần tiếng Anh."
+            ]
+        },
+        {
+            v: "3.1.1", luc: "27/10/2026", ten: "Song ngữ: bật Tiếng Anh ở trên thì Tiếng Anh thành chữ chính và 4 cải tiến khác",
+            y: [
+                "Khi bật Song ngữ và Tiếng Anh ở trên, dòng tiếng Anh giờ là chữ to, còn tiếng Việt xuống cỡ chữ phụ (theo mục Cỡ dòng gốc trong Cài đặt). Trước đây tiếng Việt vẫn to và tiếng Anh luôn nhỏ, kể cả khi tiếng Anh đã đứng trên.",
+                "Áp dụng cho cả YouTube và Coursera khi phụ đề hiện trên video. Tắt Song ngữ hoặc tắt Tiếng Anh ở trên thì cỡ chữ như cũ.",
+                "Bật “Tiếng Anh ở trên”: tiếng Anh nhận đầy đủ phông, cỡ chữ, màu và độ đậm của dòng chính; tiếng Việt dùng định dạng dòng phụ. Đảo lại khôi phục đúng định dạng tương ứng.",
+                "Đồng bộ ảnh xem trước trong Cài đặt và phụ đề toàn màn hình Coursera. Mục cỡ và màu dòng phụ giải thích rõ dòng nào được áp dụng.",
+                "Thẻ \"Dự kiến cả tháng\" có một thanh mảnh cho biết tháng đã đi được bao nhiêu phần so với mức dự kiến. Số liệu lấy từ các ngày đã ghi trong lịch sử, không thêm dữ liệu mới.",
+                "Lệnh chuyển bản đang thử sang kho công khai giờ tìm kết quả bài kiểm tra cài đặt trên chính kho đó, không tìm ở kho mô hình giọng nói. Trước đây lệnh luôn báo \"chưa có bài kiểm tra\" dù bài đã xanh.",
+                "Cài đặt và popup kiểm tra bản mới khi bạn quay lại trang và mỗi 15 giây. Khi cần, nút “Nạp lại tiện ích ngay” xuất hiện, kể cả khi trang đã mở trước lúc cập nhật.",
+                "Quy trình local tự cập nhật dấu commit sau commit hoặc pull, kiểm tra trước khi push và chặn đẩy main khi còn ghi chú chưa phát hành. Số phiên bản và lịch sử được cập nhật trong bước bàn giao bản phát hành."
+            ]
+        },
+        {
             v: "3.1.0", luc: "25/10/2026", ten: "Trang cài đặt: biểu đồ thay bảng, vị trí và trạng thái Gemini trực quan và 1 cải tiến khác",
             y: [
                 "Tab Chi phí: tỷ lệ token hôm nay hiện là một thanh màu có chú giải phần trăm. Bảng chi tiết nằm trong mục thu gọn \"Bảng chi tiết theo loại token\".",

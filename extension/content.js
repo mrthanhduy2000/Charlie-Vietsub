@@ -22,6 +22,7 @@ const state = {
     glossaryEnabled: true,
     glossaryMisses: 0,
     glossaryTranslateAs: new Map(),
+    glossaryUserTerms: new Map(),
     glossaryCanon: new Map(),    // lower-case form -> canonical spelling of the brands matched case-insensitively
     glossaryFp: "",             // the user's own glossary choices, part of the translation cache key
     reExact: null,
@@ -158,7 +159,7 @@ window.CST_UI.explainError = cstExplainError;
 
 function getCurrentSite() {
     const url = location.href;
-    if (url.includes("coursera.org")) return "coursera";
+    if (/^https?:\/\/([^/?#]*\.)?coursera\.org([/?#:]|$)/i.test(url)) return "coursera";
     // YouTube do youtube.js lo, vi phu de o do hoat dong theo co che khac han
     // incl. the embed frames (youtube-nocookie.com) TED/TEDx pages use
     if (/^https?:\/\/([^/?#]*\.)?youtube(-nocookie)?\.com([/?#:]|$)/.test(url)) return "youtube";
@@ -193,6 +194,9 @@ function injectCueStyle() {
     style.id = "cst-cue-style";
     // 130% la co chuan cua trinh phat (giu nguyen quy uoc cu cua ban 1.0.4)
     const fontEm = (S.sizeFactor(s.fontSize) * 100 / 130).toFixed(2);
+    const englishPrimary = state.dualMode && state.originalFirst;
+    const viStyle = S.lineAppearance(s, englishPrimary);
+    const origStyle = S.lineAppearance(s, state.dualMode && !englishPrimary);
     style.textContent = `
         video::cue {
             font-family: ${S.fontStack(s.fontFamily)} !important;
@@ -204,9 +208,15 @@ function injectCueStyle() {
             text-shadow: ${S.textShadow(s)} !important;
             white-space: pre-line !important;
         }
+        video::cue(.cst-vi) {
+            font-size: ${viStyle.scale.toFixed(2)}em !important;
+            color: ${englishPrimary ? s.origColor : s.fontColor} !important;
+            font-weight: ${englishPrimary ? 400 : s.fontWeight} !important;
+        }
         video::cue(.cst-orig) {
-            font-size: ${(s.origScale / 100).toFixed(2)}em;
-            color: ${s.origColor};
+            font-size: ${origStyle.scale.toFixed(2)}em !important;
+            color: ${state.dualMode && !englishPrimary ? s.origColor : s.fontColor} !important;
+            font-weight: ${state.dualMode && !englishPrimary ? 400 : s.fontWeight} !important;
         }
     `;
     (document.head || document.documentElement).appendChild(style);
@@ -231,7 +241,11 @@ function escapeRegex(str) {
 
 // Muc co chu hoa -> phai so khop dung chu hoa (tranh "Excel" bat nham "excel")
 function needsExactCase(term) {
-    return /[A-Z]/.test(term);
+    for (let i = 0; i < term.length; i++) {
+        const c = term.charCodeAt(i);
+        if (c >= 65 && c <= 90) return true;
+    }
+    return false;
 }
 
 // A brand with a capital inside ("ChatGPT", "PyTorch", "iPhone") is also found in a lower-case caption:
@@ -239,9 +253,14 @@ function needsExactCase(term) {
 // not an English word ("palm" for PaLM, "rope" for RoPE, "got" for GoT): CST_LOOSE_BRAND_SKIP lists the
 // ones that are, made from a word list by tools/brand-loose-skip.js. Four letters at least.
 function isLooseBrand(term, skip) {
-    if (!/[a-z][A-Z]/.test(term)) return false;
+    let inner = false;
+    for (let i = 1; i < term.length; i++) {
+        const prev = term.charCodeAt(i - 1), cur = term.charCodeAt(i);
+        if (prev >= 97 && prev <= 122 && cur >= 65 && cur <= 90) { inner = true; break; }
+    }
+    if (!inner) return false;
     const low = term.toLowerCase();
-    if (/\s/.test(low)) return true;
+    if (low.indexOf(" ") !== -1 || /\s/.test(low)) return true;
     return low.length >= 4 && !skip.has(low);
 }
 
@@ -276,45 +295,89 @@ function termToPattern(term) {
 // start only that bucket's own small regex is tried. Same results as the one big alternation: longer
 // terms first ("Claude Code" before "Claude"), plurals through termToPattern, no letter or digit
 // right before or after a match.
-function buildMasterRegex(terms, flags, brand) {
+const GLOSSARY_SPLIT_THRESHOLD = 64;
+const GLOSSARY_MAX_PREFIX = 5;
+const GLOSSARY_CONSONANT_RE = /[bcdfghjklmnpqrstvwxz]$/i;
+const RISKY_OPEN_RE = /[.!?]["')\]]?\s$/;
+const isAsciiWordCode = c => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95;
+
+function buildMasterRegex(terms, flags, mode) {
     if (terms.length === 0) return null;
     const ci = flags.includes("i");
-    const buckets = [new Map(), new Map(), new Map()];   // key length 1, 2, 3
+    const riskyMode = mode === "risky";
+    const patternFn = mode === true || mode === "brand" ? brandToPattern : riskyMode ? escapeRegex : termToPattern;
+    const buckets = Array.from({ length: GLOSSARY_MAX_PREFIX }, () => new Map());
+    const pushBucket = (idx, key, term) => {
+        const m = buckets[idx];
+        let bucket = m.get(key);
+        if (!bucket) { bucket = []; m.set(key, bucket); }
+        bucket.push(term);
+    };
     for (const term of terms) {
         // the literal start every match shares: "study" matches "stud(y|ies)"
-        const lit = /[bcdfghjklmnpqrstvwxz]y$/i.test(term) ? term.slice(0, -1) : term;
+        const last = term.charCodeAt(term.length - 1);
+        const lit = !riskyMode && (last === 121 || last === 89) && term.length > 1 && GLOSSARY_CONSONANT_RE.test(term[term.length - 2]) ? term.slice(0, -1) : term;
         if (!lit) continue;
         const key = lit.slice(0, 3).toLowerCase();
-        const m = buckets[key.length - 1];
-        if (!m.has(key)) m.set(key, []);
-        m.get(key).push(term);
+        pushBucket(key.length - 1, key, term);
+    }
+    // Split only oversized 3-character buckets ("the": ~1,100 terms) onto 4/5-character prefixes so
+    // first-hit compilation stays tiny without multiplying bucket count across the whole glossary.
+    const splitPrefixes = new Set();
+    for (const [key3, list] of buckets[2]) {
+        if (list.length <= GLOSSARY_SPLIT_THRESHOLD) continue;
+        const stay = [];
+        for (const term of list) {
+            const last = term.charCodeAt(term.length - 1);
+            const lit = !riskyMode && (last === 121 || last === 89) && term.length > 1 && GLOSSARY_CONSONANT_RE.test(term[term.length - 2]) ? term.slice(0, -1) : term;
+            if (lit.length <= 3) stay.push(term);
+            else {
+                const subKey = lit.slice(0, GLOSSARY_MAX_PREFIX).toLowerCase();
+                pushBucket(subKey.length - 1, subKey, term);
+            }
+        }
+        if (stay.length) buckets[2].set(key3, stay);
+        else buckets[2].delete(key3);
+        splitPrefixes.add(key3);
     }
     const compiled = new Map();
     const bucketRegex = (k, key) => {
-        const id = k + key;
+        const list = buckets[k].get(key);
+        if (!list) return null;
+        const id = k + ":" + key;
         let re = compiled.get(id);
         if (re === undefined) {
-            const list = buckets[k].get(key);
-            re = list ? new RegExp(`(?:${list.slice().sort((a, b) => b.length - a.length).map(brand ? brandToPattern : termToPattern).join("|")})(?![\\w])`, ci ? "iy" : "y") : null;
+            re = new RegExp(`(?:${list.slice().sort((a, b) => b.length - a.length).map(patternFn).join("|")})(?![\\w])`, ci ? "iy" : "y");
             compiled.set(id, re);
         }
         return re;
     };
-    // Every bucket's regex is built on first use, and the big ones ("the ...": 1,100 terms) cost 40 to
-    // 80 ms: the first window of a video paid for them. warm() builds them largest first within a time
-    // budget, so the page can do it in idle slices after the glossary loads (next release).
-    const pending = [];
-    buckets.forEach((m, k) => m.forEach((list, key) => pending.push([list.length, k, key])));
-    pending.sort((a, b) => a[0] - b[0]);
-    const isWord = c => /\w/.test(c);
+    let pending = null;
+    const ensurePending = () => {
+        if (pending) return pending;
+        pending = [];
+        buckets.forEach((m, k) => m.forEach((list, key) => pending.push([list.length, k, key])));
+        pending.sort((a, b) => a[0] - b[0]);
+        return pending;
+    };
+    const tryBucket = (text, i, k) => {
+        if (i + k >= text.length) return null;
+        const re = bucketRegex(k, text.slice(i, i + k + 1).toLowerCase());
+        if (!re) return null;
+        re.lastIndex = i;
+        const m = re.exec(text);
+        return m ? m[0] : null;
+    };
     const matchAt = (text, i) => {
+        if (splitPrefixes.size && i + 2 < text.length && splitPrefixes.has(text.slice(i, i + 3).toLowerCase())) {
+            for (let k = GLOSSARY_MAX_PREFIX - 1; k >= 3; k--) {
+                const m = tryBucket(text, i, k);
+                if (m) return m;
+            }
+        }
         for (let k = 2; k >= 0; k--) {
-            if (i + k >= text.length) continue;
-            const re = bucketRegex(k, text.substr(i, k + 1).toLowerCase());
-            if (!re) continue;
-            re.lastIndex = i;
-            const m = re.exec(text);
-            if (m) return m[0];
+            const m = tryBucket(text, i, k);
+            if (m) return m;
         }
         return null;
     };
@@ -323,20 +386,22 @@ function buildMasterRegex(terms, flags, brand) {
         size: terms.length,
         // true once every bucket is built
         warm(budgetMs) {
+            const queue = ensurePending();
             const end = Date.now() + budgetMs;
-            while (pending.length && Date.now() < end) {
-                const [, k, key] = pending.pop();
+            while (queue.length && Date.now() < end) {
+                const [, k, key] = queue.pop();
                 const re = bucketRegex(k, key);
                 // the engine compiles on a first run and again, natively, on the next
                 if (re) for (let i = 0; i < 2; i++) { re.lastIndex = 0; re.test("a b"); }
             }
-            return pending.length === 0;
+            return queue.length === 0;
         },
         // every match, left to right, not overlapping (what a global regex's replace visits)
         matches(text) {
             const out = [];
             for (let i = 0; i < text.length; i++) {
-                if (i > 0 && isWord(text[i - 1])) continue;
+                if (i > 0 && isAsciiWordCode(text.charCodeAt(i - 1))) continue;
+                if (riskyMode && (i === 0 || RISKY_OPEN_RE.test(text.slice(Math.max(0, i - 3), i)))) continue;
                 const m = matchAt(text, i);
                 if (m) { out.push({ index: i, text: m }); i += m.length - 1; }
             }
@@ -389,9 +454,7 @@ function warmGlossaryMatchers() {
     const step = () => {
         if (gen !== glossaryWarmGen) return;
         let done = true;
-        for (const m of [state.reExact, state.reBrand, state.reLoose]) if (m && m.warm && !m.warm(GLOSSARY_WARM_SLICE_MS)) { done = false; break; }
-        // the risky-name alternation is one regex: compiled here too, not on the first window
-        if (done && state.reRisky) for (let i = 0; i < 2; i++) { state.reRisky.lastIndex = 0; state.reRisky.test("a b"); }
+        for (const m of [state.reExact, state.reBrand, state.reLoose, state.reRisky]) if (m && m.warm && !m.warm(GLOSSARY_WARM_SLICE_MS)) { done = false; break; }
         if (!done) { const t = setTimeout(step, 20); if (t && t.unref) t.unref(); }
     };
     const t = setTimeout(step, 300);
@@ -399,6 +462,15 @@ function warmGlossaryMatchers() {
 }
 
 function rebuildGlossaryRegex() {
+    state.glossaryCanon = new Map();
+    if (!state.glossaryEnabled || state.glossaryKeep.length === 0) {
+        glossaryWarmGen++;
+        state.reExact = null;
+        state.reLoose = null;
+        state.reBrand = null;
+        state.reRisky = null;
+        return;
+    }
     const risky = new Set(
         (typeof CST_RISKY_PROPER !== "undefined" ? CST_RISKY_PROPER : [])
     );
@@ -408,7 +480,6 @@ function rebuildGlossaryRegex() {
     const brands = [];
     const riskyList = [];
 
-    state.glossaryCanon = new Map();
     const skipBrand = new Set(typeof CST_LOOSE_BRAND_SKIP !== "undefined" ? CST_LOOSE_BRAND_SKIP : []);
     for (const term of state.glossaryKeep) {
         if (!term || term.length < 2) continue;
@@ -429,16 +500,7 @@ function rebuildGlossaryRegex() {
         // Tang thu ba: ten rieng trung tu tieng Anh thong dung.
         // Chi bao ve khi KHONG dung dau cau, tranh bat nham
         // "Notion of freedom" hay "Excel at your job" o dau cau.
-        if (riskyList.length > 0) {
-            const sorted = [...riskyList].sort((a, b) => b.length - a.length);
-            const parts = sorted.map(escapeRegex);
-            state.reRisky = new RegExp(
-                `(?<![.!?]["')\\]]?\\s)(?<!^)(?<![\\w])(?:${parts.join("|")})(?![\\w])`,
-                "g"
-            );
-        } else {
-            state.reRisky = null;
-        }
+        state.reRisky = buildMasterRegex(riskyList, "g", "risky");
     } catch (err) {
         console.warn("Khong dung duoc bieu thuc tu dien:", err.message);
         state.reExact = null;
@@ -454,6 +516,12 @@ function rebuildGlossaryRegex() {
 // The rendering declared for a matched term. The match patterns accept plurals, the map holds the
 // singular: "interest rates" and "case studies" must find "interest rate" and "case study".
 function translateAsFor(match) {
+    // Resolve personal rules before built-in entries in either inflection.
+    // A kept plural must not inherit a translated singular (or vice versa).
+    if (state.glossaryUserTerms.size) {
+        const rule = inflectedLookup(state.glossaryUserTerms, match);
+        if (rule) return rule === true ? undefined : rule;
+    }
     return inflectedLookup(state.glossaryTranslateAs, match);
 }
 
@@ -480,6 +548,21 @@ function glossaryChoiceFp(saved, enabledGroups) {
     return h.toString(36);
 }
 
+// Page-local generation, never persisted. Clearing the store retires outstanding
+// reads and delayed saves without taking the subtitles off the screen.
+const translationPolicy = window.CST_CACHE?.policy;
+let translationCacheRevision = 0;
+function currentTranslationCache(stamp) {
+    return stamp?.cacheRevision == null || stamp.cacheRevision === translationCacheRevision;
+}
+
+// Legacy complete copies have no settings stamp. Preserve them for the default glossary,
+// but never let them mask an explicit personal glossary or a different grouping mode.
+function savedTranslationMatches(data) {
+    return !!data && currentTranslationCache(data) && (data.glossaryFp == null ? !state.customGlossary : data.glossaryFp === state.glossaryFp) &&
+        !!data.perCueMode === !!state.perCueMode;
+}
+
 // The code a protected term travels as is "[[__T0__]]". Models bend it: "[__T0__]", "[[T0]]", "[[_T0_]]",
 // "[[**T0**]]", escaped underscores, full-width brackets. All of those are the same code; the
 // number is the only part that matters. Bare "__T0__" and the old "ZQ0QZ" count too. The id is the
@@ -489,8 +572,9 @@ const GLOSS_TOKEN_SRC = "[\\[【「]{1,3}\\s*(?:\\\\?[_*]){0,3}\\s*T\\s*(\\d+)\\
 const glossTokenRe = () => new RegExp(GLOSS_TOKEN_SRC, "gi");
 const tokenId = (p1, p2, p3) => parseInt(p1 !== undefined ? p1 : (p2 !== undefined ? p2 : p3), 10);
 
-function protectGlossary(text) {
+function protectGlossary(text, onPair) {
     if (!state.glossaryEnabled) return { text, terms: [] };
+    if (typeof ensureGlossaryReady === "function") ensureGlossaryReady();
 
     let out = text;
 
@@ -502,11 +586,16 @@ function protectGlossary(text) {
     }
 
     // Buoc 2: thay thuat ngu bang ma danh dau
-    const terms = [];
+    const terms = [], deferred = new Set();
     const replaceWithToken = (match) => {
         // Neu nguoi dung khai bao dang "tu goc => dang muon hien"
         // thi dien dang muon hien, nguoc lai giu nguyen ban goc
+        // Built-in polysemous words stay visible to the translator. Explicit user choices win.
+        const lower = match.toLowerCase();
+        const ambiguous = window.CST_CONTEXT?.isAmbiguousTerm?.(match);
+        if (ambiguous && !inflectedLookup(state.glossaryUserTerms, lower)) { deferred.add(lower); return match; }
         const custom = translateAsFor(match);
+        if (custom && typeof onPair === "function") onPair(match, custom);
         const id = terms.length;
         terms.push(custom !== undefined ? custom : (canonicalFor(match) || match));
         // Dung token an toan co khoang trang bao boc de may dich khong dinh tu lien vao token
@@ -536,7 +625,7 @@ function protectGlossary(text) {
         out = out.replace(reContext, replaceWithToken);
     }
 
-    return { text: out, terms };
+    return { text: out, terms, deferred: [...deferred].sort() };
 }
 
 // Buoc loc cuoi cho MOI ban dich: xoa ma giu cho bi sot, markdown, ngoac kep
@@ -648,7 +737,7 @@ function protectMany(sentences) {
     const res = protectGlossary(joined);
     const texts = res.text.split("\n").map(t => t.replace(/[ \t]{2,}/g, " ").trim());
     if (texts.length !== sentences.length) return { texts: sentences, terms: [] };
-    return { texts, terms: res.terms };
+    return { texts, terms: res.terms, deferred: res.deferred || [] };
 }
 
 // The service worker is stopped by Chrome after ~30 s idle and can die mid-request. Sending wakes it,
@@ -689,6 +778,11 @@ function contextSummary(ctx) {
         `, thuật ngữ ${(ctx.terms || []).length}, gợi ý ${(ctx.senseHints || []).length + (ctx.phraseHints || []).length}`;
 }
 
+function translationProviderLabel(response) {
+    if (response?.providers?.length > 1) return "Google Translate và MyMemory";
+    return /^mymemory/.test(response?.engine) ? "MyMemory" : "Google Translate";
+}
+
 function logEngine(response, n, ctx) {
     window.CST_LAST_AI_INFO = response;
     state.lastTranslationInfo = response;
@@ -696,8 +790,8 @@ function logEngine(response, n, ctx) {
         const fb = response.fallbackFrom ? `, ${response.fallbackFrom} không dùng được nên lùi sang model này` : "";
         console.log(`%c[AI Subtitle]%c 🤖 GEMINI (${response.model}) ${n} đoạn, ${response.latency}ms${response.fromCache ? " (bộ nhớ đệm)" : ""}${fb}${contextSummary(ctx)}`,
             "background:#D97757;color:#fff;padding:2px 6px;border-radius:4px;font-weight:bold;", "color:#D97757;font-weight:bold;");
-    } else if (response.engine === "google_fallback") {
-        console.warn(`[AI Subtitle] ⚠️ Gemini lỗi ("${response.fallbackReason || "Không xác định"}"), dùng Google Translate (không có ngữ cảnh)`);
+    } else if (/_fallback$/.test(response.engine)) {
+        console.warn(`[AI Subtitle] ⚠️ Gemini lỗi ("${response.fallbackReason || "Không xác định"}"), dùng ${translationProviderLabel(response)} (không có ngữ cảnh)`);
         noteFallback(response.fallbackReason, n, response.fallbackDetail);
     }
 }
@@ -758,10 +852,20 @@ async function requestUnit(req, opts = {}) {
         // whole window on every model: Google's version was shown and the video was never saved
         const keep = notes.map((n, i) => (n && n.vi ? -1 : i)).filter(i => i >= 0);
         if (keep.length < notes.length) {
-            const sub = await requestUnit({ ...req, sentences: keep.map(i => req.sentences[i]) }, opts);
+            // Every item-indexed hint and cache write must follow the compact speech request.
+            const context = { ...req.context };
+            if (context.segmentDomains) context.segmentDomains = keep.map((i, k) => ({ ...context.segmentDomains[i], item: k + 1 }));
+            if (context.senseHints) context.senseHints = context.senseHints.flatMap(h => {
+                const m = /^(\d+)\. (.*)$/.exec(h);
+                if (!m) return [h];
+                const index = keep.indexOf(Number(m[1]) - 1);
+                return index < 0 ? [] : [`${index + 1}. ${m[2]}`];
+            });
+            const sub = await requestUnit({ ...req, context, sentences: keep.map(i => req.sentences[i]) }, opts);
             const out = notes.map(n => (n && n.vi ? n.vi : ""));
             keep.forEach((i, k) => { out[i] = (sub.translations || [])[k] || ""; });
-            return { ...sub, translations: out };
+            return { ...sub, translations: out, cacheIndexes: keep,
+                ...(Array.isArray(sub.fallbackIndexes) ? { fallbackIndexes: sub.fallbackIndexes.map(k => keep[k]) } : {}) };
         }
     }
     const prot = protectMany(req.sentences);
@@ -771,14 +875,19 @@ async function requestUnit(req, opts = {}) {
         sentences: prot.texts,
         source: req.sentences,
         protectFp: state.glossaryFp,
+        customGlossary: !!state.customGlossary,
+        ...(req.sourceLang ? { sourceLang: req.sourceLang } : {}),
+        deferredGlossary: prot.deferred || [],
         context: req.context,
         placeholders,
         tier: opts.tier || "cheap",
         wantTerms: !!opts.wantTerms,
         refine: opts.refine || null,
+        ...(req.noCache ? { noCache: true } : {}),
         ...currentVideoMeta()
     };
     let res = await sendMessageAsync(msg);
+    if (req.isCurrent && !req.isCurrent()) throw new Error("Translation cancelled");
     let translations = res.translations || [];
     // A cached window is restored with the terms it was translated with, which may differ from this
     // run's protection when the glossary has grown since
@@ -794,6 +903,7 @@ async function requestUnit(req, opts = {}) {
             // answer with the same broken entry; the new answer replaces it.
             console.warn("Ma danh dau bi hong, dich lai khong bao ve thuat ngu");
             res = await sendMessageAsync({ ...msg, sentences: req.sentences, placeholders: [], noCache: true });
+            if (req.isCurrent && !req.isCurrent()) throw new Error("Translation cancelled");
             translations = (res.translations || []).map(finalizeTranslation);
         } else {
             translations = translations.map(t => restoreGlossary(t, terms));
@@ -809,10 +919,22 @@ async function requestUnit(req, opts = {}) {
 // Vietnamese rendering comes back in Vietnamese, so its words ("interest", "rate") are no excuse for
 // English left in a line (2.5.9: with thousands of rendered terms they had whitelisted most words).
 function qualityKeepSet() {
+    if (typeof ensureGlossaryReady === "function") ensureGlossaryReady();
     if (!state._qualityKeep || state._qualityKeepSrc !== state.glossaryKeep) {
         const asVi = state.glossaryTranslateAs || new Map();
-        state._qualityKeep = new Set(state.glossaryKeep.filter(t => !asVi.has(String(t).toLowerCase()))
-            .flatMap(t => String(t).toLowerCase().split(/\s+/)));
+        const keep = new Set();
+        for (const raw of state.glossaryKeep) {
+            const low = String(raw).toLowerCase();
+            if (!low || asVi.has(low)) continue;
+            for (let i = 0; i < low.length;) {
+                while (i < low.length && low.charCodeAt(i) <= 32) i++;
+                let j = i;
+                while (j < low.length && low.charCodeAt(j) > 32) j++;
+                if (j > i) keep.add(low.slice(i, j));
+                i = j;
+            }
+        }
+        state._qualityKeep = keep;
         state._qualityKeepSrc = state.glossaryKeep;
     }
     return state._qualityKeep;
@@ -821,6 +943,8 @@ function qualityKeepSet() {
 function assessAll(req, translations) {
     const Q = window.CST_QUALITY;
     if (!Q) return translations.map(() => ({ score: 0, issues: [], needsRefine: false }));
+    const stamp = out => out.map(q => ({ ...q, inputSource: req.sourceQuality || null, attribution: req.sourceQuality && ['suspect', 'unusable'].includes(req.sourceQuality.status) ? 'source-risk' : 'undetermined' }));
+    if (Q.assessWindow) return stamp(Q.assessWindow(req.sentences, translations, { terms: req.context.terms, keep: qualityKeepSet() }));
     const out = translations.map((vi, k) => Q.assess(req.sentences[k], vi, {
         terms: req.context.terms,
         keep: qualityKeepSet()
@@ -831,7 +955,7 @@ function assessAll(req, translations) {
         out[k].score += 3;
         out[k].needsRefine = true;
     }
-    return out;
+    return stamp(out);
 }
 
 function costMode() {
@@ -846,22 +970,25 @@ function costMode() {
 function refinePlan(first, quality) {
     if (first.engine !== "gemini" || first.fromCache) return null;
     const mode = costMode();
+    if (quality.some(q => q.inputSource?.status === 'unusable')) return null;
     if (mode.refine === "strong" && quality.some(q => q.needsRefine)) return { tier: "strong" };
     if (mode.refine === "cheap" && quality.some(q => q.issues.some(i => i.severity >= 3))) return { tier: "cheap" };
     return null;
 }
 
-// Dich lai co huong dan khi phat hien dau hieu "dich may". Chi nhan ban
-// dich lai neu diem chat luong tot hon (khong bao gio lam te di), va luu
-// ban cuoi vao cache de lan sau khong phai dich lai.
+// One bounded refinement prioritizes conservation evidence. The quality engine rejects new
+// critical errors before comparing fluency; only an accepted result is stored for reuse.
 async function refineUnit(req, first, quality, plan) {
     const issues = [];
-    quality.forEach((q, k) => q.issues.forEach(i => issues.push(`mục ${k + 1}: ${i.detail}${i.fix ? ` (${i.fix})` : ""}`)));
+    const ordered = quality.flatMap((q, k) => q.issues.map(issue => ({ ...issue, item: k + 1 })))
+        .sort((a, b) => Number(!!b.critical) - Number(!!a.critical) || b.severity - a.severity);
+    ordered.forEach(i => issues.push(`mục ${i.item}: ${i.detail}${i.fix ? ` (${i.fix})` : ""}`));
     try {
         const again = await requestUnit(req, {
             tier: plan.tier,
-            refine: { draft: first.translations.map(stripHints), issues: issues.slice(0, 10) }
+            refine: { draft: first.translations.map(stripHints), issues: issues.slice(0, 10), sourceRisk: req.sourceQuality?.status === 'suspect' ? req.sourceQuality.signals.map(s => s.code) : [] }
         });
+        if (req.isCurrent && !req.isCurrent()) return null;
         const q2 = assessAll(req, again.translations);
         const pick = window.CST_QUALITY && window.CST_QUALITY.pickRefined
             ? window.CST_QUALITY.pickRefined(first.translations, again.translations, quality, q2)
@@ -869,9 +996,11 @@ async function refineUnit(req, first, quality, plan) {
         const improved = pick.some((t, k) => t !== first.translations[k]);
         if (!improved) return null;
         if (first.cacheKey) {
-            sendMessageAsync({ action: "translateUnitStore", cacheKey: first.cacheKey, translations: pick, terms: first.terms || [], model: again.model, tier: plan.tier }).catch(() => {});
+            const translations = first.cacheIndexes ? first.cacheIndexes.map(k => pick[k]) : pick;
+            sendMessageAsync({ action: "translateUnitStore", cacheKey: first.cacheKey, translations,
+                expectedCount: translations.length, revision: first.revision, terms: first.terms || [], model: again.model, tier: plan.tier }).catch(() => {});
         }
-        return { ...first, translations: pick, refined: true, tier: plan.tier };
+        return { ...first, translations: pick, quality: assessAll(req, pick), refined: true, tier: plan.tier };
     } catch (e) {
         console.warn("Dich lai that bai, giu ban dau:", e.message);
         return null;
@@ -884,6 +1013,10 @@ async function refineUnit(req, first, quality, plan) {
 // chay nen va goi onRefined khi co ban tot hon.
 async function translateWindow(session, idxs, opts = {}) {
     const req = session.buildRequest(idxs);
+    req.isCurrent = session.isCurrent;
+    req.sourceLang = session.sourceLang || session.meta?.lang;
+    if (session.noCache) req.noCache = true;
+    req.sourceQuality = session.sourceQuality || null;
     const mode = costMode();
     // Định tuyến tất định: chỉ câu khó mới lên model mạnh (và chỉ ở chế độ Cao cấp)
     const route = window.CST_COST ? window.CST_COST.routeDifficulty(req) : { tier: "cheap" };
@@ -891,19 +1024,28 @@ async function translateWindow(session, idxs, opts = {}) {
     // Thuật ngữ chỉ xin khi đoạn có thuật ngữ mới (không phải mọi cửa sổ)
     const wantTerms = typeof session.wantsTerms === "function" ? session.wantsTerms(req) : false;
     const first = await requestUnit(req, { tier, wantTerms });
+    if (req.isCurrent && !req.isCurrent()) return first;
     // The free fixes first (sound notes, a unit that opens with the one before it again), so the
     // quality check judges the mended text: a head repeat always left its first unit "abnormally
     // short", a severity-3 issue, and Balanced mode paid a refine for what is fixed for nothing (2.3.2)
+    const originalTranslations = first.translations;
     first.translations = localFixes(first.translations, req.sentences);
+    // Cross-item repairs can move words between providers. Keep a mixed window pending
+    // conservatively if a repair changed its alignment; never certify fallback text as Gemini.
+    if (first.fallbackIndexes?.length && first.translations.some((v, i) => v !== originalTranslations[i])) {
+        first.fallbackIndexes = first.translations.map((_, i) => i);
+    }
+    first.quality = assessAll(req, first.translations);
     if (first.fromCache) {
         session.record(idxs, first);
         return first;
     }
-    const quality = assessAll(req, first.translations);
+    const quality = first.quality;
     const plan = refinePlan(first, quality);
 
     if (plan && !opts.realtime) {
         const better = await refineUnit(req, first, quality, plan);
+        if (req.isCurrent && !req.isCurrent()) return first;
         const result = better || first;
         session.record(idxs, result);
         saveSessionTermsSoon(session);
@@ -914,7 +1056,7 @@ async function translateWindow(session, idxs, opts = {}) {
     saveSessionTermsSoon(session);
     if (plan && opts.realtime && typeof opts.onRefined === "function") {
         refineUnit(req, first, quality, plan).then(better => {
-            if (!better) return;
+            if (!better || (req.isCurrent && !req.isCurrent())) return;
             session.record(idxs, better);
             opts.onRefined(better);
         });
@@ -938,12 +1080,15 @@ function localFixes(translations, sources) {
 // Each later video of the channel sent them as [THUẬT NGỮ ĐÃ THỐNG NHẤT] and saved the list again,
 // so it never aged out. An everyday video learns no terms now (ContextSession.wantsTerms).
 const YT_TERMS_STAMP = 2;
-const termsListUsable = (key, list) => !!list && (!/^ctxterms_yt_/.test(key) || list.v === YT_TERMS_STAMP);
+const termsListUsable = (key, list) => !!list && Number.isFinite(list.luc) &&
+    Date.now() - list.luc <= (translationPolicy?.termsAge ?? 60 * 864e5) &&
+    (!/^ctxterms_yt_/.test(key) || list.v === YT_TERMS_STAMP);
 let termSaveTimer = null;
 function saveSessionTermsSoon(session) {
-    if (!session || !session.storageKey) return;
+    if (!session || !session.storageKey || !currentTranslationCache(session)) return;
     clearTimeout(termSaveTimer);
     termSaveTimer = setTimeout(() => {
+        if (!currentTranslationCache(session)) return;
         // An everyday video learns no terms; 43 of 51 real keys were an empty list, one per channel
         try { const terms = session.exportTerms(); if (terms.length) chrome.storage.local.set({ [session.storageKey]: { luc: Date.now(), v: YT_TERMS_STAMP, terms } }); } catch (e) { /* bo qua */ }
     }, 1500);
@@ -953,11 +1098,12 @@ async function createContextSession(meta, storageKey) {
     const C = window.CST_CONTEXT;
     if (!C) return null;
     const session = new C.ContextSession(meta);
+    session.cacheRevision = translationCacheRevision;
     session.storageKey = storageKey ? `ctxterms_${storageKey}`.slice(0, 120) : "";
     if (session.storageKey) {
         try {
             const kq = await chrome.storage.local.get(session.storageKey);
-            if (kq && termsListUsable(session.storageKey, kq[session.storageKey])) session.importTerms(kq[session.storageKey].terms);
+            if (kq && currentTranslationCache(session) && termsListUsable(session.storageKey, kq[session.storageKey])) session.importTerms(kq[session.storageKey].terms);
         } catch (e) { /* bo qua */ }
     }
     return session;
@@ -975,7 +1121,7 @@ function groupEndsSentence(g) {
 // opts.fallbacks: an array; each window that came back from Google or failed is pushed to it (the
 // group indexes), so the caller can ask Gemini for it again (csHealFallbacks).
 async function translateAllGroups(session, groups, onProgress, alive = () => true, opts = {}) {
-    const results = new Array(groups.length).fill("");
+    const results = groups.map((_, i) => (opts.initial || [])[i] || "");
     const windows = [];
     let cur = [];
     let chars = 0;
@@ -1008,7 +1154,11 @@ async function translateAllGroups(session, groups, onProgress, alive = () => tru
     // about, so window k+1 was always sent while window k was still in flight and no request ever
     // carried the previous window's translation (measured: 6 of 6 on a 49-group lecture). Now only
     // the first window of each half goes without it, and the total time stays about the same.
-    let done = 0;
+    let done = results.filter(Boolean).length;
+    for (let i = windows.length - 1; i >= 0; i--) {
+        windows[i] = windows[i].filter(gi => !results[gi]);
+        if (!windows[i].length) windows.splice(i, 1);
+    }
     const half = Math.ceil(windows.length / 2);
     const chains = [windows.slice(0, half), windows.slice(half)];
     const worker = async chain => {
@@ -1019,6 +1169,14 @@ async function translateAllGroups(session, groups, onProgress, alive = () => tru
                 idxs.forEach((gi, k) => { results[gi] = r.translations[k] || ""; });
                 if (opts.fallbacks && csWeakAnswer(r, idxs, groups)) opts.fallbacks.push(idxs);
             } catch (err) {
+                if (!alive()) break;
+                opts.onFailure?.(err);
+                // The worker has already exhausted its providers. A disconnected network or
+                // a missing worker will not recover by paying for every item in this window.
+                if (idxs.length === 1 || /offline|failed to fetch|network|không có phản hồi|lỗi mạng|context invalidated|receiving end|message port closed|api key|hết hạn mức/i.test(err.message)) {
+                    opts.fallbacks?.push(idxs);
+                    continue;
+                }
                 console.warn("Loi dich cua so, dich tung nhom:", err.message);
                 for (const gi of idxs) {
                     if (!alive()) break;
@@ -1085,7 +1243,17 @@ function pickBestTrack() {
     if (viTrack && others.length) pool = others;
 
     const enTrack = pool.find(t => (t.srclang || "").toLowerCase().startsWith("en"));
-    const chosen = enTrack || pool[0];
+    let chosen = enTrack || pool[0];
+    const LD = window.CST_LANG;
+    const assess = t => t.track?.cues?.length && LD?.assessSource ? LD.assessSource(Array.from(t.track.cues), { metaLang: t.srclang, asr: /auto/i.test(t.label || '') }) : null;
+    const firstQuality = assess(chosen);
+    if (firstQuality && ['suspect', 'unusable'].includes(firstQuality.status)) {
+        const alternatives = pool.filter(t => t !== chosen).map(candidate => ({ candidate, quality: assess(candidate) })).filter(x => x.quality).sort((a, b) => b.quality.integrityScore - a.quality.integrityScore);
+        for (const { candidate, quality } of alternatives) {
+            const comparison = LD.compareSources(Array.from(chosen.track.cues), Array.from(candidate.track.cues), { firstLang: chosen.srclang, secondLang: candidate.srclang });
+            if (LD.preferSource(firstQuality, quality, { comparison, sameLanguage: LD.normCode(chosen.srclang) === LD.normCode(candidate.srclang) })) { chosen = candidate; break; }
+        }
+    }
     console.log("Dung track phu de ngon ngu:", chosen.srclang || "(khong ro)");
     return { track: chosen, alreadyVietnamese: false };
 }
@@ -1375,6 +1543,7 @@ function segmentGroupVi(group, viText, nextStart) {
         const t = stripHints(viText);
         return [{ start: group.start, end: group.end, text: t, lines: [t] }];
     }
+    if (typeof ensureGlossaryReady === "function") ensureGlossaryReady();
     return seg.segmentGroupSafe(viText, group.srcCues, {
         maxEnd,
         keepTerms: state.glossaryMultiTerms || []
@@ -1419,6 +1588,12 @@ function placeCue(cue, role) {
 function repositionCues() {
     const track = state.activeTrack && state.activeTrack.track;
     if (!track || !track.cues) return;
+    const native = state.nativeTranslation;
+    if (native?.track === track && native.dual !== !!state.dualMode) {
+        // A bare video in fullscreen uses its actual TextTrack, not the overlay.
+        applyTranslation(track, native.groups, native.translations);
+        return;
+    }
     for (const cue of Array.from(track.cues)) placeCue(cue, /^cst-vi-/.test(cue.id) ? "vi" : "orig");
 }
 
@@ -1443,6 +1618,11 @@ function csShowTranslated(track, groups, translations) {
         if (list[gi]) dub.push({ start: group.start, end: group.end, srcCues: group.srcCues, viText: list[gi], viCues: csGroupCues(groups, gi, list[gi]) });
     });
     state.dubGroups = dub;
+    // Two translation chains may complete out of order. Let the voice wait for an
+    // earlier window without counting unfinished lines as ready in the popup.
+    let ready = 0;
+    state.pendingSpeech = groups.map((g, i) => list[i] ? dub[ready++] :
+        { start: g.start, end: g.end, translated: false, srcCues: g.srcCues });
     csShowGroups(track);
 }
 
@@ -1472,6 +1652,8 @@ function csShowGroups(track) {
 }
 
 function applyTranslation(track, groups, translations) {
+    state.nativeTranslation = { track, groups, translations, dual: !!state.dualMode };
+    state.pendingSpeech = null;
     translations = trimTranslationLeaks(translations, false, groups.map(g => g.text)).list;
     const originals = state.originalCues || [];
     removeAllCues(track);
@@ -1485,14 +1667,18 @@ function applyTranslation(track, groups, translations) {
         const vi = translations[gi];
         if (!vi) {
             // Nhom dich loi: giu cue goc de nguoi xem khong mat phu de
-            group.cueIndexes.forEach(ci => { if (originals[ci]) track.addCue(originals[ci]); });
+            if (!state.dualMode) group.cueIndexes.forEach(ci => {
+                if (!originals[ci]) return;
+                originals[ci].text = state.originalCueTexts.get(ci);
+                track.addCue(originals[ci]);
+            });
             return;
         }
         const segs = csGroupCues(groups, gi, vi);
         // Nguồn cho lồng tiếng: nhóm câu + bản dịch có ngữ cảnh + mốc thời gian
         state.dubGroups.push({ start: group.start, end: group.end, srcCues: group.srcCues, viText: vi, viCues: segs });
         segs.forEach((s, k) => {
-            const cue = new CueCtor(s.start, s.end, s.lines.join("\n"));
+            const cue = new CueCtor(s.start, s.end, `<c.cst-vi>${s.lines.join("\n")}</c>`);
             cue.id = `cst-vi-${gi}-${k}`;
             placeCue(cue, "vi");
             track.addCue(cue);
@@ -1524,11 +1710,18 @@ function restoreOriginalCues() {
     if (!state.activeTrack || !state.originalCues) return;
     const track = state.activeTrack.track;
     if (!track) return;
+    // A player can replace the cue list in the same TextTrack while navigating.
+    // Never clear a fresh list that belongs to the new lecture.
+    if (state.nativeTranslation && !Array.from(track.cues || []).some(c => /^cst-vi-/.test(c.id))) return;
     removeAllCues(track);
     state.originalCues.forEach((cue, idx) => {
         if (state.originalCueTexts.has(idx)) cue.text = state.originalCueTexts.get(idx);
         if (state.originalCueLines && state.originalCueLines.has(idx)) {
             try { cue.line = state.originalCueLines.get(idx); } catch (e) { /* bo qua */ }
+        }
+        const placement = state.originalPlacement?.[idx];
+        if (placement) {
+            try { Object.assign(cue, placement); } catch (_) { /* optional cue positioning fields */ }
         }
         track.addCue(cue);
     });
@@ -1567,9 +1760,88 @@ function genericMeta() {
 // final Vietnamese of every group, checked against a fingerprint of the groups' source text, so a
 // changed track or a changed grouping is translated afresh. Saved only when no group came from Google
 // or failed (csHealFallbacks asks Gemini for those first), so a revisit never keeps a stand-in.
+// Partial translations are separate from completed-video caches. Only stable lines are
+// persisted; fallback and failed lines stay pending on the next visit. Exact source identity
+// avoids replaying translations after a track, timing, grouping or glossary change.
+const VIDEO_PROGRESS_PREFIX = "cstprogress1_";
+let videoProgressQueue = Promise.resolve();
+function progressSource(groups) {
+    return JSON.stringify(groups.map(g => [g.start, g.end, g.text]));
+}
+function queueVideoProgress(request) {
+    const revision = translationCacheRevision;
+    const next = videoProgressQueue.then(() => revision === translationCacheRevision &&
+        sendMessageAsync({ action: "videoProgress", ...request }));
+    videoProgressQueue = next.catch(() => {});
+    return next.then(r => !!r?.ok).catch(() => false);
+}
+// Early mixed sound-note batches could save a translation against the wrong source.
+// Keep unaffected rows, including their positions, so only actual gaps need another request.
+function checkedLegacyRows(vi, sourceAt) {
+    const conflict = window.CST_QUALITY?.legacyConflict;
+    if (!conflict) return vi;
+    const source = vi.map((_, i) => sourceAt(i));
+    const plain = vi.map(v => stripHints(v));
+    const shifted = new Set(window.CST_QUALITY.legacyShiftedRows?.(source, plain));
+    let checked = vi;
+    for (let i = 0; i < vi.length; i++) {
+        if (!vi[i] || (!shifted.has(i) && !conflict(source[i], plain[i]))) continue;
+        if (checked === vi) checked = vi.slice();
+        checked[i] = "";
+    }
+    return checked;
+}
+async function readProgressRecord(key, scope) {
+    const revision = translationCacheRevision;
+    try {
+        const data = (await chrome.storage.local.get(key))[key];
+        if (revision !== translationCacheRevision || !data || data.version !== 1 || data.scope !== scope || typeof data.source !== "string" ||
+            !Number.isFinite(data.luc) || Date.now() - data.luc > (translationPolicy?.progressAge ?? 30 * 864e5) || !Array.isArray(data.vi) ||
+            data.vi.some(v => typeof v !== "string") || !data.vi.some(Boolean) ||
+            (data.perCueMode != null && data.perCueMode !== !!state.perCueMode)) return null;
+        return data;
+    } catch (_) { return null; }
+}
+function newerRestart(record, saved) {
+    // A slow worker may finish after another tab has already restarted. Compare
+    // the generation that produced the result, not its eventual write time.
+    return Number.isFinite(record?.restartedAt) && record.restartedAt > 0 &&
+        record.restartedAt >= (saved?.restartedAt || saved?.startedAt || saved?.luc || 0) &&
+        record.restartedAt > (saved?.restartedAt || 0);
+}
+function supersededVideoSave(previous, next) {
+    return newerRestart(previous, next) && previous.glossaryFp === next.glossaryFp &&
+        !!previous.perCueMode === next.perCueMode;
+}
+async function readVideoProgress(key, groups, scope, session, record) {
+    try {
+        const data = record === undefined ? await readProgressRecord(key, scope) : record;
+        if (!currentTranslationCache(session) || !data || data.source !== progressSource(groups) || data.vi.length !== groups.length) return null;
+        const vi = data.aligned ? data.vi : checkedLegacyRows(data.vi, i => groups[i].text);
+        if (!vi.some(Boolean)) return null;
+        // The rest of an explicit restart still bypasses older paid units after a reload.
+        if (session && newerRestart(data)) {
+            session.restartedAt = data.restartedAt;
+            session.noCache = true;
+        }
+        return vi;
+    } catch (_) { return null; }
+}
+function saveVideoProgress(key, groups, translations, scope, restartedAt = 0) {
+    // Snapshot before queueing: SPA navigation may clear or replace these arrays immediately.
+    const record = { version: 1, aligned: true, luc: Date.now(), scope, restartedAt, perCueMode: !!state.perCueMode, source: progressSource(groups),
+        vi: groups.map((_, i) => typeof translations[i] === "string" ? translations[i] : "") };
+    if (!record.vi.some(Boolean)) return Promise.resolve(false);
+    return queueVideoProgress({ key, record });
+}
+function removeVideoProgress(key, restartedAt = 0) {
+    return queueVideoProgress({ key, remove: true, restartedAt });
+}
+
+
 const CS_SAVE_PREFIX = "cscache1_";
 const CS_SAVE_INDEX = "cscacheIdx";          // [[key, luc]], oldest first: the sweep never reads all of storage
-const CS_SAVE_MAX = 200;
+const CS_SAVE_MAX = translationPolicy?.courseEntries ?? 200;
 
 function csSaveKey() {
     const path = String(location.pathname || "/").replace(/\/+$/, "") || "/";
@@ -1589,15 +1861,20 @@ function csFingerprint(groups) {
 
 // A window answer that must not be saved: Google's stand-in, or a group with text left without Vietnamese
 function csWeakAnswer(r, idxs, groups) {
-    if (!r || r.engine === "google_fallback") return true;
+    if (!r || /_fallback$/.test(r.engine)) return true;
     return idxs.some((gi, k) => String(groups[gi].text || "").trim() && !String((r.translations || [])[k] || "").trim());
 }
 
 async function csReadSaved(key, groups) {
+    const revision = translationCacheRevision;
     try {
         const got = await chrome.storage.local.get(key);
+        if (revision !== translationCacheRevision) return null;
         const data = got && got[key];
-        if (!data || data.fp !== csFingerprint(groups) || !Array.isArray(data.vi) || data.vi.length !== groups.length) return null;
+        if (!savedTranslationMatches(data) || data.fp !== csFingerprint(groups) || !Array.isArray(data.vi) ||
+            data.vi.length !== groups.length || data.vi.some(v => typeof v !== "string" || !v.trim())) return null;
+        const vi = data.aligned ? data.vi : checkedLegacyRows(data.vi, i => groups[i].text);
+        if (vi !== data.vi) return { ...data, vi, partial: true };
         return data;
     } catch (e) {
         return null;
@@ -1608,8 +1885,10 @@ async function csReadSaved(key, groups) {
 // tabs) each read the old index and the later write dropped the other's entry. One at a time per tab,
 // and across tabs of the same site under a Web Lock when the page has one.
 let csSaveQueue = Promise.resolve();
-function csWriteSaved(key, groups, translations) {
-    const run = () => csWriteSavedNow(key, groups, translations);
+function csWriteSaved(key, groups, translations, restartedAt = 0, startedAt = Date.now()) {
+    const stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode, restartedAt, startedAt };
+    const revision = translationCacheRevision;
+    const run = () => csWriteSavedNow(key, groups, translations, stamp, revision);
     const locked = () => (typeof navigator !== "undefined" && navigator.locks && navigator.locks.request
         ? navigator.locks.request("cst-cscache-index", run) : run());
     const next = csSaveQueue.then(locked, locked);
@@ -1617,15 +1896,22 @@ function csWriteSaved(key, groups, translations) {
     return next;
 }
 
-async function csWriteSavedNow(key, groups, translations) {
+async function csWriteSavedNow(key, groups, translations, stamp, revision = translationCacheRevision) {
+    if (typeof key !== "string" || !key.startsWith(CS_SAVE_PREFIX) || revision !== translationCacheRevision) return false;
     if (groups.some((g, gi) => String(g.text || "").trim() && !String(translations[gi] || "").trim())) return false;
     try {
         const luc = Date.now();
-        const got = await chrome.storage.local.get(CS_SAVE_INDEX);
-        const index = (Array.isArray(got && got[CS_SAVE_INDEX]) ? got[CS_SAVE_INDEX] : []).filter(e => e && e[0] !== key);
+        const got = await chrome.storage.local.get([CS_SAVE_INDEX, key]);
+        if (revision !== translationCacheRevision) return false;
+        const fp = csFingerprint(groups);
+        if (supersededVideoSave(got[key], stamp) && got[key].fp === fp) return false;
+        // A malformed index must never make an unrelated setting an eviction candidate.
+        const index = (Array.isArray(got?.[CS_SAVE_INDEX]) ? got[CS_SAVE_INDEX] : []).filter(e =>
+            Array.isArray(e) && typeof e[0] === "string" && e[0].startsWith(CS_SAVE_PREFIX) && e[0] !== key && Number.isFinite(e[1]));
         index.push([key, luc]);
         const drop = index.splice(0, Math.max(0, index.length - CS_SAVE_MAX)).map(e => e[0]);
-        await chrome.storage.local.set({ [key]: { luc, fp: csFingerprint(groups), vi: translations.slice() }, [CS_SAVE_INDEX]: index });
+        await chrome.storage.local.set({ [key]: { luc, ...stamp, aligned: true, fp, vi: translations.slice() }, [CS_SAVE_INDEX]: index });
+        if (revision !== translationCacheRevision) return false;
         if (drop.length) await chrome.storage.local.remove(drop);
         return true;
     } catch (e) {
@@ -1662,6 +1948,7 @@ async function csHealFallbacks(session, groups, results, wins, alive, onHealed) 
                 still.push(idxs);
             }
         }
+        if (!alive()) return false;
         if (mended && onHealed) onHealed();
         console.log(`[AI Subtitle] Dịch lại bằng Gemini lần ${round}: sửa được ${mended}, còn ${still.length} đoạn dịch tạm bằng Google`);
         left = still;
@@ -1672,6 +1959,11 @@ async function csHealFallbacks(session, groups, results, wins, alive, onHealed) 
 // Coursera and generic pages: translate the video's own text track.
 // opts.onShown(): once, when the first translated lines are on screen (the voice can start then)
 async function translateTrackSite(opts = {}) {
+    const startedAt = Date.now();
+    const gen = state.navGen;
+    const page = trackPageKey(location.href);
+    const alive = () => !state.dead && state.navGen === gen && trackPageKey(location.href) === page;
+    state.sourceQuality = null;
     const generic = getCurrentSite() === "generic";
     if (generic && !csVideo()) {
         cstToast("Trang này không có video nào để dịch phụ đề.", { warn: true });
@@ -1679,6 +1971,7 @@ async function translateTrackSite(opts = {}) {
     }
     // Sites whose captions are not a <track> (CST_SITES adapters) get theirs added to the <video> first
     if (generic && window.CST_SITES) await window.CST_SITES.prepare(csVideo());
+    if (!alive()) return false;
     const picked = pickBestTrack();
     if (!picked) {
         cstToast(generic
@@ -1689,27 +1982,32 @@ async function translateTrackSite(opts = {}) {
     if (picked.alreadyVietnamese) {
         cstToast(generic
             ? "Video này đã có phụ đề tiếng Việt. Hãy chọn tiếng Việt trong menu phụ đề của trình phát."
-            : "Khóa học này đã có phụ đề tiếng Việt chính thức, chất lượng tốt hơn dịch máy. Hãy chọn Vietnamese trong menu phụ đề của trình phát.", csViVoiceOffer());
+            : "Khóa học này đã có phụ đề tiếng Việt. Hãy chọn Vietnamese trong menu phụ đề của trình phát.", csViVoiceOffer());
         return false;
     }
 
-    const trackEl = picked.track;
+    let trackEl = picked.track;
     trackEl.track.mode = "showing";
     // Coursera is a single-page app: the viewer can move to the next lecture while this one is still
     // being translated (a whole lecture takes ~20 s). Before, the old run went on paying Gemini for
     // every remaining window, then drew the old lecture's Vietnamese over the new video, and its
     // `busy` flag made the new lecture's auto-translate give up.
-    const gen = state.navGen;
-    const alive = () => !state.dead && state.navGen === gen;
-
-    const cues = await waitForCues(trackEl.track);
+    let cues = await waitForCues(trackEl.track);
     if (!alive()) return false;
+    const reconsidered = pickBestTrack();
+    if (reconsidered && !reconsidered.alreadyVietnamese && reconsidered.track !== trackEl) {
+        trackEl = reconsidered.track;
+        trackEl.track.mode = 'showing';
+        cues = await waitForCues(trackEl.track);
+        if (!alive()) return false;
+    }
     if (!cues) {
         cstToast("Phụ đề chưa nạp xong. Hãy phát video vài giây rồi bấm dịch lại.", { warn: true });
         return false;
     }
 
     state.originalCues = Array.from(cues);
+    state.originalPlacement = state.originalCues.map(cue => ({ snapToLines: cue.snapToLines, lineAlign: cue.lineAlign }));
     state.originalCueTexts = new Map();
     state.originalCueLines = new Map();
     state.originalCues.forEach((cue, i) => {
@@ -1717,6 +2015,7 @@ async function translateTrackSite(opts = {}) {
         state.originalCueLines.set(i, cue.line);
     });
     state.activeTrack = trackEl;
+    state.sourceQuality = window.CST_LANG?.assessSource?.(state.originalCues, { metaLang: trackEl.srclang, asr: /auto/i.test(trackEl.label || ''), duration: csVideo()?.duration }) || null;
 
     const groups = groupCuesIntoSentences(state.originalCues, state.perCueMode);
     console.log(`Da gom ${cues.length} dong phu de thanh ${groups.length} nhom dich`);
@@ -1726,15 +2025,27 @@ async function translateTrackSite(opts = {}) {
     const session = await createContextSession(meta, meta.courseKey);
     if (!alive()) return false;
     session.setUnits(groups.map(g => g.text));
+    session.sourceQuality = state.sourceQuality;
+    session.sourceLang = trackEl.srclang || "";
+    session.isCurrent = alive;
+    session.noCache = !!opts.retranslate;
+    if (opts.retranslate) session.restartedAt = startedAt;
+    const stamp = { glossaryFp: state.glossaryFp, perCueMode: !!state.perCueMode, cacheRevision: session.cacheRevision };
     state.contextSession = session;
     state.groupTotal = groups.length;
     console.log(`Linh vuc nhan dien: ${session.domain.primary}${session.domain.secondary ? " + " + session.domain.secondary : ""}`);
 
     // A lecture translated before: shown at once, no request at all
     const saveKey = csSaveKey();
-    const saved = await csReadSaved(saveKey, groups);
+    const progressKey = VIDEO_PROGRESS_PREFIX + saveKey;
+    const progressScope = state.glossaryFp || "";
+    const [saved, record] = opts.retranslate ? [] : await Promise.all([
+        csReadSaved(saveKey, groups), readProgressRecord(progressKey, progressScope)
+    ]);
+    const progress = await readVideoProgress(progressKey, groups, progressScope, session, record || null);
+    const restarted = progress && newerRestart(record, saved);
     if (!alive()) return false;
-    if (saved) {
+    if (saved && !saved.partial && !restarted) {
         console.log("[AI Subtitle] Bài này đã dịch trước đó: dùng bản đã lưu, không gọi Gemini");
         applyTranslation(trackEl.track, groups, saved.vi);
         state.active = true;
@@ -1747,6 +2058,7 @@ async function translateTrackSite(opts = {}) {
     // whole lecture was back: one Gemini round trip per two windows, a dozen windows in a lecture.
     let shown = false;
     const showSoFar = results => {
+        if (!results.some(v => String(v || "").trim())) return;
         csShowTranslated(trackEl.track, groups, results);
         if (shown) return;
         shown = true;
@@ -1756,6 +2068,19 @@ async function translateTrackSite(opts = {}) {
     };
     const v = csVideo();
     const fallbacks = [];
+    const initial = saved?.partial && !restarted ? saved.vi.map((v, i) => progress?.[i] || v) : progress;
+    if (initial?.some(Boolean)) {
+        showSoFar(initial);
+        const idxs = initial.map((v, i) => v ? i : -1).filter(i => i >= 0);
+        session.record(idxs, { translations: idxs.map(i => initial[i]), terms: [] });
+    }
+    const checkpoint = results => {
+        showSoFar(results);
+        if (!savedTranslationMatches(stamp)) return;
+        const weak = new Set(fallbacks.flat());
+        saveVideoProgress(progressKey, groups, results.map((v, i) => weak.has(i) ? "" : v), progressScope, session.restartedAt);
+    };
+    let failure;
     const translations = await translateAllGroups(
         session,
         groups,
@@ -1764,21 +2089,32 @@ async function translateTrackSite(opts = {}) {
             if (btn) btn.setAttribute("title", `Đang dịch ${done}/${total} nhóm…`);
         },
         alive,
-        { startAt: v ? v.currentTime : 0, onWindow: showSoFar, fallbacks }
+        { startAt: v ? v.currentTime : 0, onWindow: checkpoint, fallbacks, initial, onFailure: error => { failure = error; } }
     );
     if (!alive()) {
         console.log("[AI Subtitle] Đã chuyển trang trong lúc dịch: bỏ bản dịch của trang cũ");
         return false;
     }
 
+    if (!translations.some(v => String(v || "").trim())) {
+        const why = cstExplainError(failure || new Error("Không nhận được câu dịch nào"));
+        cstToast(why.text, { warn: true, actionLabel: why.actionLabel, onAction: why.onAction });
+        state.groupTotal = 0;
+        state.dubGroups = [];
+        state.activeTrack = null;
+        return false;
+    }
     applyTranslation(trackEl.track, groups, translations);
+    if (!savedTranslationMatches(stamp)) return true;
+    const saveComplete = () => csWriteSaved(saveKey, groups, translations, session.restartedAt, startedAt)
+        .then(ok => { if (ok) removeVideoProgress(progressKey, session.restartedAt); });
     if (!fallbacks.length) {
-        csWriteSaved(saveKey, groups, translations);
+        saveComplete();
     } else {
         // Not awaited: the lecture is on screen and `busy` is released; a page change or a switch-off stops it
-        console.log(`[AI Subtitle] ${fallbacks.length} đoạn dịch tạm bằng Google: chưa lưu, sẽ hỏi lại Gemini`);
+        console.log(`[AI Subtitle] ${fallbacks.length} đoạn dịch tạm hoặc chưa dịch, sẽ hỏi lại Gemini`);
         csHealFallbacks(session, groups, translations, fallbacks, alive, () => applyTranslation(trackEl.track, groups, translations))
-            .then(ok => { if (ok && alive()) csWriteSaved(saveKey, groups, translations); })
+            .then(ok => { if (ok && alive() && savedTranslationMatches(stamp)) saveComplete(); })
             .catch(() => {});
     }
     return true;
@@ -1786,10 +2122,11 @@ async function translateTrackSite(opts = {}) {
 
 // opts.onShown: see translateTrackSite
 async function enableTranslation(opts = {}) {
+    const gen = state.navGen;
     // A run the viewer just turned off (or left) may still be finishing its window in flight. It will
     // not apply anything: wait for it rather than ignore this click
     for (let i = 0; i < 80 && state.busy && !csTranslating(); i++) await sleep(250);
-    if (state.busy) return;
+    if (state.busy || state.dead || state.navGen !== gen) return false;
     state.busy = true;
     state.busyGen = state.navGen;
     state.glossaryMisses = 0;
@@ -1819,6 +2156,7 @@ async function enableTranslation(opts = {}) {
             setIconState(success ? "on" : "idle");
         }
     } catch (err) {
+        if (state.dead || state.navGen !== gen) return false;
         failed = true;
         console.error("Dịch thất bại:", err);
         state.active = false;
@@ -1831,6 +2169,7 @@ async function enableTranslation(opts = {}) {
         // "Đang dịch phụ đề…" after the translation had finished (seen in 1.7.4). An error keeps its own.
         if (!failed) csUpdateButton();
     }
+    return !!(state.active && state.navGen === gen && !state.dead);
 }
 
 function disableTranslation() {
@@ -1847,14 +2186,22 @@ function disableTranslation() {
     state.navGen++;                           // a translation still running stops and applies nothing
     state.groupTotal = 0;
     // Tat long tieng truoc vi no doc tu phu de da dich
-    if (window.CST_DUB && window.CST_DUB.dub.enabled) {
+    if (window.CST_DUB && (window.CST_DUB.dub.enabled || window.CST_DUB.dub.starting)) {
         window.CST_DUB.stop();
         csUpdateButton();
     }
     csStopRender();
-    restoreOriginalCues();
+    if (state.nativeTranslation) restoreOriginalCues();
+    state.contextSession = null;
+    state.nativeTranslation = null;
+    state.pendingSpeech = null;
+    state.dubGroups = [];
+    cs.viCues = [];
+    cs.origCues = [];
     state.active = false;
     state.originalCueTexts = null;
+    state.originalCueLines = null;
+    state.originalPlacement = null;
     state.originalCues = null;
     state.activeTrack = null;
     setIconState("idle");
@@ -1873,7 +2220,7 @@ const CS_GEN = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
 const CS_BTN = `.cst-cs-btn[data-cst-gen="${CS_GEN}"]`;
 const CS_OVERLAY = `.cst-cs-overlay[data-cst-gen="${CS_GEN}"]`;
-const cs = { viCues: [], origCues: [], renderKey: "", raf: 0, timer: 0, styleKey: "", panelOpen: false, menuOpen: false };
+const cs = { viCues: [], origCues: [], renderKey: "", raf: null, timer: null, renderOwner: null, styleKey: "", panelOpen: false, menuOpen: false };
 
 // The render loop runs every frame and asks where the video and the player box are. Finding them
 // walks the video's ancestors and measures every control-bar button (and, on generic pages, every
@@ -2182,14 +2529,19 @@ function csPaint(ov, vi, origText) {
     const vua = (lines, text, scale) => (S && S.fitLines
         ? S.fitLines(lines, text, ov, { scale, box, widthRatio: rong })
         : lines);
+    const showOrig = !!origText && (state.dualMode || !vi);
+    const englishPrimary = showOrig && !!vi && !!state.originalFirst;
+    const viStyle = window.CST_STYLE.lineAppearance(s, englishPrimary);
+    const origStyle = window.CST_STYLE.lineAppearance(s, !!vi && !englishPrimary);
     if (vi) {
         const lines = vi.lines && vi.lines.length ? vi.lines : [vi.text];
-        blocks.push(block(vua(lines, vi.text || lines.join(" "), 1)));
+        const viCss = viStyle.css;
+        blocks.push(block(vua(lines, vi.text || lines.join(" "), viStyle.scale), viCss));
     }
-    if (origText && (state.dualMode || !vi)) {
-        const scale = vi ? (s.origScale || 80) / 100 : 1;
+    if (showOrig) {
+        const scale = vi ? origStyle.scale : 1;
         const css = vi
-            ? `font-size:${scale.toFixed(2)}em;color:${s.origColor};font-weight:400;margin-top:0.12em;`
+            ? `${origStyle.css}margin-top:0.12em;`
             : "opacity:0.85;";
         const b = block(vua([origText], origText, scale), css);
         if (vi && state.originalFirst) {
@@ -2222,10 +2574,10 @@ function csRender() {
     ov.style.visibility = nativeFull ? "hidden" : "";
     const box = csPlayerBox();
     if (box && cs.styleKey && !cs.styleKey.startsWith(`${box.clientWidth}x${box.clientHeight}|`)) csApplyOverlayStyle(ov);
-    const t = v.currentTime;
-    const vi = csFindCue(cs.viCues, t);
-    const orig = csFindCue(cs.origCues, t);
-    const key = `${vi ? vi.start : -1}|${state.dualMode && orig ? orig.start : -1}`;
+    const dubbed = nativeFull ? null : window.CST_DUB?.caption?.(v);
+    const vi = dubbed?.vi || csFindCue(cs.viCues, v.currentTime);
+    const orig = csFindCue(cs.origCues, dubbed?.sourceTime ?? v.currentTime);
+    const key = `${dubbed ? `dub|${dubbed.key}` : vi?.start ?? -1}|${(state.dualMode || !vi) && orig ? orig.start : -1}`;
     if (key === cs.renderKey) return;
     cs.renderKey = key;
     csPaint(ov, vi, orig ? orig.text : "");
@@ -2235,30 +2587,60 @@ function csRender() {
 // requestAnimationFrame) falls back to a plain 100 ms timer.
 function csStartRender() {
     csOverlay();
-    if (cs.raf || cs.timer) return;
+    if (cs.renderOwner) return;
+    const owner = cs.renderOwner = {};
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : null;
+    const tick = () => {
+        if (cs.renderOwner !== owner) return;
+        csRender();
+        if (raf && cs.renderOwner === owner) cs.raf = raf(tick);
+    };
     if (!raf) {
-        cs.timer = setInterval(csRender, 100);
+        cs.timer = setInterval(tick, 100);
         return;
     }
-    const tick = () => {
-        if (!cs.raf) return;
-        csRender();
-        cs.raf = raf(tick);
-    };
     cs.raf = raf(tick);
 }
 
 function csStopRender() {
-    if (cs.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(cs.raf);
-    if (cs.timer) clearInterval(cs.timer);
-    cs.timer = 0;
-    cs.raf = 0;
+    cs.renderOwner = null;
+    if (cs.raf != null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(cs.raf);
+    if (cs.timer != null) clearInterval(cs.timer);
+    cs.timer = null;
+    cs.raf = null;
     cs.renderKey = "";
     const ov = document.querySelector(CS_OVERLAY);
     if (ov) ov.remove();
     const track = state.activeTrack && state.activeTrack.track;
     if (track && track.mode === "hidden") track.mode = "showing";
+}
+
+// Build the study list on demand. Never show all vocabulary imported from the channel or
+// course: both halves of each pair must occur together in a currently displayed group.
+function transcriptTerms(groups, session) {
+    const normalize = text => stripHints(text).normalize("NFC").toLowerCase();
+    const rows = (groups || []).filter(g => g?.viText && g.srcCues?.length).map(g => ({
+        source: g.srcCues.map(c => c.text || "").join(" "), target: normalize(g.viText)
+    }));
+    if (!rows.length) return [];
+    const candidates = new Map();
+    const offer = (en, vi, agreed = false) => {
+        if (!en || !vi || normalize(en) === normalize(vi)) return;
+        const key = JSON.stringify([normalize(en), normalize(vi)]);
+        if (agreed || !candidates.has(key)) candidates.set(key, { en, vi, agreed });
+    };
+    for (const [en, vi, count, meta] of session?.exportTerms?.() || []) {
+        if (count > 0 && meta?.provenance === "source-translation-pair") offer(en, vi, count >= 2 && !!meta.scope && !meta.conflict);
+    }
+    // This also works for a whole-video cache hit with no live context session.
+    protectGlossary(rows.map(row => row.source).join("\n"), offer);
+    for (const row of rows) row.source = normalize(row.source);
+    const boundary = term => new RegExp("(?<![\\p{L}\\p{N}])" + escapeRegex(term) + "(?![\\p{L}\\p{N}])", "u");
+    return [...candidates.values()].filter(pair => {
+        const en = normalize(pair.en), vi = normalize(pair.vi);
+        const from = boundary(en), to = boundary(vi);
+        return rows.some(row => row.source.includes(en) && row.target.includes(vi) && from.test(row.source) && to.test(row.target));
+    });
 }
 
 // What the transcript panel needs from this player: the same two lists the overlay draws from.
@@ -2267,6 +2649,8 @@ function csTranscriptAdapter() {
         box: () => csPlayerBox(),
         videoEl: () => csVideo(),
         lines: () => (window.CST_TRANSCRIPT ? window.CST_TRANSCRIPT.mergeLines(cs.viCues, cs.origCues) : []),
+        termsSession: () => state.active ? "track:" + state.navGen : null,
+        terms: () => state.active ? transcriptTerms(state.dubGroups, state.contextSession) : [],
         title: () => pageVideoTitle(),
         dual: () => !!state.dualMode,
         theme: () => state.uiTheme || "auto",
@@ -2283,6 +2667,7 @@ function csTranscriptAdapter() {
 function csSubtitleSource() {
     const el = state.activeTrack;
     if (!el) return null;
+    if (state.sourceQuality && ['suspect', 'unusable'].includes(state.sourceQuality.status)) return { nhan: 'Phụ đề nguồn cần kiểm tra', canhBao: true };
     const label = `${el.label || ""} ${el.srclang || ""}`.toLowerCase();
     if (/auto/.test(label)) return { nhan: "Phụ đề máy nghe tự động", canhBao: true };
     return { nhan: getCurrentSite() === "generic" ? "Phụ đề của trình phát" : "Phụ đề của khoá học", canhBao: false };
@@ -2409,7 +2794,7 @@ function csOpenMenu(btn) {
             // keep the subStyle.mode mirror in step with dualMode, the real source
             state.subStyle = { ...(state.subStyle || {}), fontSize: n, mode: state.dualMode ? "dual" : "single" };
             csRestyle();
-            try { return chrome.storage.sync.set({ subStyle: state.subStyle }); } catch (e) { return null; }
+            try { return chrome.runtime.sendMessage({ action: "settingsPatch", values: { subStyle: { fontSize: n } } }); } catch (e) { return null; }
         },
         format: n => `${n}%`
     });
@@ -2432,8 +2817,9 @@ function csOpenMenu(btn) {
     const datKieuHienThi = async dual => {
         state.dualMode = dual;
         cs.renderKey = "";
+        repositionCues();
         if (state.subStyle) state.subStyle = { ...state.subStyle, mode: dual ? "dual" : "single" };
-        try { await chrome.storage.sync.set(state.subStyle ? { dualMode: dual, subStyle: state.subStyle } : { dualMode: dual }); } catch (e) { /* bỏ qua */ }
+        try { await chrome.runtime.sendMessage({ action: "settingsPatch", values: { dualMode: dual, subStyle: { mode: dual ? "dual" : "single" } } }); } catch (e) { /* bỏ qua */ }
         capNhat();
     };
     btnSingle.addEventListener("click", () => datKieuHienThi(false));
@@ -2453,6 +2839,7 @@ function csOpenMenu(btn) {
         const prog = csTranslating() && gsAll ? ` ${gsDone}/${gsAll} đoạn` : "";
         rowSub.cstSub.textContent = (state.active && csTranslating() ? `Đang bật, đang dịch tiếp${prog}` : csTranslating() ? `Đang dịch${prog || "…"}` : state.active ? "Đang bật" : "Đang tắt") + hauTo;
         rowSub.cstSub.style.color = state.active && nguon && nguon.canhBao ? "var(--cst-warn)" : "";
+        rowSub.cstSub.title = window.CST_LANG?.sourceNotice?.(state.sourceQuality) || "";
         rowDub.setAttribute("aria-checked", String(isDub));
         const st = dubApi && dubApi.dub ? dubApi.dub.lastStatus : null;
         const suc = isDub && dubApi.describeHealth ? dubApi.describeHealth() : null;
@@ -2524,7 +2911,7 @@ async function toggleDubbing(container) {
     const startVoice = async () => {
         if (api.dub.enabled || api.dub.starting) return;
         const videoEl = csVideo() || container.querySelector("video");
-        const ok = await api.start({ video: videoEl, container, getGroups: () => state.dubGroups || [] });
+        const ok = await api.start({ video: videoEl, container, getGroups: () => state.pendingSpeech || state.dubGroups || [] });
         csUpdateButton();
         if (ok) rememberDub(true);
     };
@@ -2562,7 +2949,7 @@ async function courseraAutoDub() {
     const container = csPlayerBox() || videoEl.parentElement;
     state.dubStarting = true;
     try {
-        const ok = await api.start({ video: videoEl, container, getGroups: () => state.dubGroups || [], quiet: true });
+        const ok = await api.start({ video: videoEl, container, getGroups: () => state.pendingSpeech || state.dubGroups || [], quiet: true });
         csUpdateButton();
         return ok;
     } finally {
@@ -2570,24 +2957,25 @@ async function courseraAutoDub() {
     }
 }
 
+function trackPageKey(href) {
+    // In-page anchors on a Coursera lecture do not represent a different video.
+    return getCurrentSite() === "coursera" ? String(href).split("#")[0] : href;
+}
+
 function watchNavigation() {
     const checkUrl = () => {
         if (state.dead) return;
-        if (location.href !== state.currentUrl) {
+        if (trackPageKey(location.href) !== trackPageKey(state.currentUrl)) {
             console.log("Da chuyen bai giang, dat lai trang thai");
             state.currentUrl = location.href;
-            state.navGen++;
-            state.groupTotal = 0;
-            if (window.CST_DUB && window.CST_DUB.dub.enabled) window.CST_DUB.stop();
-            // the old lecture's lines must not linger in the popup count or the transcript panel
-            state.dubGroups = [];
-            cs.viCues = [];
-            cs.origCues = [];
-            state.active = false;
-            state.originalCueTexts = null;
-            state.activeTrack = null;
-            csStopRender();
-            setTimeout(() => { csCreateButton(); courseraAutoTranslate(); }, 1500);
+            disableTranslation();
+            state.autoTriedUrl = null;
+            const gen = state.navGen;
+            setTimeout(() => {
+                if (state.dead || state.navGen !== gen) return;
+                csCreateButton();
+                courseraAutoTranslate();
+            }, 1500);
         }
     };
     const interval = setInterval(checkUrl, 1000);
@@ -2596,8 +2984,114 @@ function watchNavigation() {
 }
 
 
+let glossaryPending = null;
+let glossaryReloadTimer = null;
+let glossaryMultiCache = [];
+let glossaryMultiDirty = false;
+
+Object.defineProperty(state, "glossaryMultiTerms", {
+    configurable: true,
+    enumerable: true,
+    get() {
+        ensureGlossaryReady();
+        if (glossaryMultiDirty) {
+            glossaryMultiDirty = false;
+            const multiSeen = new Set();
+            for (const src of [state.glossaryKeep, state.glossaryTranslateAs.values()]) {
+                for (const raw of src) {
+                    const t = String(raw);
+                    if (t.indexOf(" ") !== -1 || /\s/.test(t.trim())) multiSeen.add(t.trim());
+                }
+            }
+            glossaryMultiCache = [...multiSeen];
+        }
+        return glossaryMultiCache;
+    },
+    set(v) {
+        glossaryMultiDirty = false;
+        glossaryMultiCache = Array.isArray(v) ? v : [];
+    }
+});
+
+function clearGlossaryTables(defaultNorm) {
+    glossaryWarmGen++;
+    state.glossaryKeep = [];
+    state.glossaryMultiTerms = [];
+    state.glossaryTranslateAs = new Map();
+    state.glossaryUserTerms = new Map();
+    state.glossaryCanon = new Map();
+    state.glossaryNormalize = defaultNorm;
+    state._qualityKeep = null;
+    state.reExact = null;
+    state.reLoose = null;
+    state.reBrand = null;
+    state.reRisky = null;
+}
+
+function materializeGlossary({ saved, enabledGroups, groups, defaultNorm }) {
+    if (!saved.glossaryEnabled) {
+        clearGlossaryTables(defaultNorm);
+        return;
+    }
+    if (typeof CST_GLOSSARY_EXTRA_FLUSH === "function") CST_GLOSSARY_EXTRA_FLUSH();
+    state.glossaryTranslateAs = new Map();
+    const keepSet = new Set();
+
+    const userKeep = String(saved.userKeep || "")
+        .split("\n")
+        .map(s => s.trim())
+        .filter(s => s.length > 0 && s.charCodeAt(0) !== 35);
+    for (const t of userKeep) keepSet.add(t);
+
+    const userRules = [];
+    String(saved.userNormalize || "")
+        .split("\n")
+        .map(s => s.trim())
+        .filter(s => s.includes("=>"))
+        .forEach(line => {
+            const [from, to] = line.split("=>").map(p => p.trim());
+            if (!from || !to) return;
+            userRules.push([from, to]);
+            keepSet.add(from);
+        });
+
+    for (const key of enabledGroups) {
+        const g = groups[key];
+        if (!g) continue;
+        if (Array.isArray(g.terms)) {
+            for (const t of g.terms) keepSet.add(t);
+        }
+        if (g.vi) {
+            for (const [en, vi] of Object.entries(g.vi)) state.glossaryTranslateAs.set(en, vi);
+        }
+    }
+
+    // A term the user asked to keep in English wins over the group's Vietnamese rendering
+    for (const t of userKeep) state.glossaryTranslateAs.delete(t.toLowerCase());
+    for (const [from, to] of userRules) state.glossaryTranslateAs.set(from.toLowerCase(), to);
+
+    const userMap = new Map();
+    for (const t of userKeep) userMap.set(t.toLowerCase(), true);
+    for (const [from, to] of userRules) userMap.set(from.toLowerCase(), to);
+    state.glossaryUserTerms = userMap;
+    state.glossaryKeep = [...keepSet];
+    glossaryMultiCache = [];
+    glossaryMultiDirty = true;
+    state.glossaryNormalize = defaultNorm;
+    state._qualityKeep = null;
+
+    rebuildGlossaryRegex();
+}
+
+function ensureGlossaryReady() {
+    if (!glossaryPending) return;
+    const pending = glossaryPending;
+    glossaryPending = null;
+    materializeGlossary(pending);
+}
+
 // Nap tu dien: gop cac nhom nganh dang bat voi danh sach nguoi dung tu them
-async function loadGlossary() {
+async function loadGlossary(opts) {
     const groups = (typeof CST_GLOSSARY_GROUPS !== "undefined") ? CST_GLOSSARY_GROUPS : {};
     const defaultNorm = (typeof CST_DEFAULT_NORMALIZE !== "undefined") ? CST_DEFAULT_NORMALIZE : [];
     const allGroupKeys = Object.keys(groups);
@@ -2615,57 +3109,22 @@ async function loadGlossary() {
 
         state.glossaryEnabled = saved.glossaryEnabled;
         state.glossaryFp = glossaryChoiceFp(saved, enabledGroups);
+        state.customGlossary = !saved.glossaryEnabled || !!(saved.userKeep || saved.userNormalize) ||
+            allGroupKeys.some(key => !enabledGroups.includes(key));
 
-        // Gom thuat ngu tu cac nhom nganh dang bat
-        const fromGroups = [];
-        // Settled Vietnamese renderings of the enabled groups; a user rule below overrides them
-        state.glossaryTranslateAs = new Map();
-        for (const key of enabledGroups) {
-            if (groups[key] && Array.isArray(groups[key].terms)) {
-                for (const t of groups[key].terms) fromGroups.push(t);
-            }
-            for (const [en, vi] of Object.entries((groups[key] && groups[key].vi) || {})) {
-                state.glossaryTranslateAs.set(en, vi);
-            }
+        const idleYoutube = !!(opts && opts.deferIfIdle) && getCurrentSite() === "youtube" &&
+            !/^\/(watch|shorts|embed|live)\b/.test((typeof location !== "undefined" && location.pathname) || "");
+        if ((opts && opts.deferUntilUsed) || idleYoutube) {
+            clearGlossaryTables(defaultNorm);
+            glossaryPending = saved.glossaryEnabled ? { saved, enabledGroups, groups, defaultNorm } : null;
+            return;
         }
-
-        // Thuat ngu nguoi dung tu them, moi dong mot tu
-        const userKeep = saved.userKeep
-            .split("\n")
-            .map(s => s.trim())
-            .filter(s => s.length > 0 && !s.startsWith("#"));
-        // A term the user asked to keep in English wins over the group's Vietnamese rendering
-        for (const t of userKeep) state.glossaryTranslateAs.delete(t.toLowerCase());
-
-        // Quy tac dich rieng: "tu goc => dang muon hien"
-        // Ve trai duoc bao ve, khi khoi phuc thi dien ve phai
-        const userTerms = [];
-        saved.userNormalize
-            .split("\n")
-            .map(s => s.trim())
-            .filter(s => s.includes("=>"))
-            .forEach(line => {
-                const [from, to] = line.split("=>").map(p => p.trim());
-                if (!from || !to) return;
-                userTerms.push(from);
-                state.glossaryTranslateAs.set(from.toLowerCase(), to);
-            });
-
-        state.glossaryKeep = [...new Set([...userKeep, ...userTerms, ...fromGroups])];
-        // Thuat ngu nhieu tu (dang hien thi cuoi cung) de bo phan doan khong cat doi
-        // (filter first, then dedupe: the same list without a second 90,000-entry Set)
-        const multiSeen = new Set();
-        for (const src of [state.glossaryKeep, state.glossaryTranslateAs.values()]) {
-            for (const t of src) if (/\s/.test(String(t).trim())) multiSeen.add(t);
-        }
-        state.glossaryMultiTerms = [...multiSeen];
-        state.glossaryNormalize = defaultNorm;
-
-        rebuildGlossaryRegex();
+        glossaryPending = null;
+        materializeGlossary({ saved, enabledGroups, groups, defaultNorm });
     } catch (err) {
         console.warn("Khong nap duoc tu dien:", err.message);
-        state.glossaryKeep = [];
-        state.glossaryNormalize = defaultNorm;
+        glossaryPending = null;
+        clearGlossaryTables(defaultNorm);
     }
 }
 
@@ -2686,7 +3145,7 @@ async function loadSettings() {
         state.perCueMode = saved.perCueMode;
         state.originalFirst = saved.originalFirst;
         if (saved.subStyle) state.subStyle = saved.subStyle;
-        await loadGlossary();
+        await loadGlossary({ deferIfIdle: true });
     } catch (err) {
         console.warn("Khong doc duoc tuy chon da luu:", err.message);
     }
@@ -2698,6 +3157,10 @@ async function init() {
     // Lắng nghe thay đổi cài đặt từ options để cập nhật ngay
     try {
         chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === "local" && changes[translationPolicy?.translationResetKey ?? "cstTranslationReset"]) {
+                translationCacheRevision++;
+                clearTimeout(termSaveTimer);
+            }
             if (area === "sync") {
                 if (changes.subStyle) {
                     // subStyle.mode is only a mirror: dualMode decides (CST_STYLE.resolveDual)
@@ -2708,11 +3171,14 @@ async function init() {
                 }
                 if (changes.dualMode) {
                     state.dualMode = !!changes.dualMode.newValue;
+                    injectCueStyle();
+                    repositionCues();
                     cs.renderKey = "";            // repaint now, not at the next cue
                 }
                 // The popup's "Tiếng Anh ở trên" applied only after the next Translate click
                 if (changes.originalFirst) {
                     state.originalFirst = !!changes.originalFirst.newValue;
+                    injectCueStyle();
                     cs.renderKey = "";
                     repositionCues();
                     if (typeof yt !== "undefined") yt.renderKey = "";
@@ -2723,7 +3189,10 @@ async function init() {
                 if (changes.dubPrepareWait) state.prepareWait = changes.dubPrepareWait.newValue !== false;
                 // Tu dien thay doi: ap dung cho cac cau dich tiep theo, khong can tai lai trang
                 if (changes.glossaryEnabled || changes.enabledGroups || changes.userKeep || changes.userNormalize) {
-                    loadGlossary();
+                    const active = !!(state.active || state.busy || (typeof yt !== "undefined" && (yt.active || yt.busy)));
+                    clearTimeout(glossaryReloadTimer);
+                    if (active) glossaryReloadTimer = setTimeout(() => loadGlossary(), 120);
+                    else loadGlossary({ deferUntilUsed: true });
                 }
                 if (changes.dubEnabled) {
                     state.dubEnabled = changes.dubEnabled.newValue !== false;
@@ -2796,7 +3265,7 @@ async function courseraAutoTranslate() {
     // generic pages: the viewer just asked for a translation, nothing to decide automatically,
     // except on sites with an adapter (site-*.js), which are translated on arrival like Coursera
     if (getCurrentSite() !== "coursera" && !csAdapterSite()) return null;
-    if (!state.autoTranslate || state.active || state.autoTriedUrl === location.href) return null;
+    if (state.dead || !state.autoTranslate || state.active || state.autoTriedUrl === trackPageKey(location.href)) return null;
     const release = courseraHoldFirstPlay(location.href);
     try {
         return await courseraAutoTranslateNow();
@@ -2824,7 +3293,7 @@ function courseraHoldFirstPlay(url) {
         if (!armed) return;
         armed = false;
         document.removeEventListener("play", onPlay, true);
-        if (location.href !== url) return;
+        if (trackPageKey(location.href) !== trackPageKey(url)) return;
         api.prepareHold(v, () => { const e = api.dub.engine; return !!(e && e.isReadyAt(v.currentTime)); },
             { initial: true, container: csPlayerBox() || v.parentElement, maxMs: csAdapterSite() ? CS_ADAPTER_HOLD_MS : undefined });
     };
@@ -2840,22 +3309,24 @@ function courseraHoldFirstPlay(url) {
 }
 
 async function courseraAutoTranslateNow() {
-    const url = location.href;
+    const url = trackPageKey(location.href);
+    const gen = state.navGen;
+    const stale = () => state.dead || state.navGen !== gen || !state.autoTranslate || trackPageKey(location.href) !== url;
     // The lecture just left may still be finishing its window in flight (up to Gemini's 15 s
     // timeout): wait for it instead of giving up on this lecture for good
-    for (let i = 0; i < 80 && state.busy && location.href === url; i++) await sleep(250);
-    if (state.busy) return null;
+    for (let i = 0; i < 80 && state.busy && !stale(); i++) await sleep(250);
+    if (state.busy || stale()) return null;
     let picked = null;
     // adapter sites: the captions come from the site, not the player. Added before the player's own
     // track can be picked, and again for every talk (the page may have moved on without a reload)
     if (csAdapterSite()) {
-        for (let i = 0; i < 40 && location.href === url; i++) {
+        for (let i = 0; i < 40 && !stale(); i++) {
             if (csVideo() && await window.CST_SITES.prepare(csVideo())) break;
             await sleep(500);
         }
     }
-    for (let i = 0; i < 30 && !(picked = pickBestTrack()); i++) await sleep(500);   // chờ trình phát nạp track
-    if (location.href !== url || state.active || state.busy) return null;
+    for (let i = 0; i < 30 && !stale() && !(picked = pickBestTrack()); i++) await sleep(500);
+    if (stale() || state.active || state.busy) return null;
     state.autoTriedUrl = url;
     if (!picked) return null;
     const LANG = window.CST_LANG;
@@ -2868,6 +3339,7 @@ async function courseraAutoTranslateNow() {
         if (was === "disabled") tr.mode = "hidden";              // nạp nội dung để lấy mẫu, không hiện lên
         const cues = await waitForCues(tr, 6000);
         if (was === "disabled" && !state.active) tr.mode = was;
+        if (stale() || state.active || state.busy) return null;
         const sample = cues ? Array.from(cues).slice(0, 40).map(plainCueText).join(" ") : "";
         decision = LANG ? LANG.decide({ metaLang: picked.track.srclang, sample }) : { lang: "unknown", confidence: 0, source: "none", action: "unsure" };
     }
@@ -2882,8 +3354,8 @@ async function courseraAutoTranslateNow() {
     }
     if (decision.action === "translate") {
         // the voice starts with the first translated lines, not after the whole lecture
-        await enableTranslation({ onShown: () => { if (location.href === url) courseraAutoDub(); } });
-        if (state.active && location.href === url) await courseraAutoDub();
+        await enableTranslation({ onShown: () => { if (!stale()) courseraAutoDub(); } });
+        if (state.active && !stale()) await courseraAutoDub();
     }
     return decision;
 }
@@ -2971,46 +3443,70 @@ let cstShortcuts = {};
     }, true);
 })();
 
+async function translateFromPopup(request, site) {
+    const youtube = site === "youtube" && typeof yt !== "undefined";
+    if (youtube ? yt.busy : csTranslating()) return { status: "busy" };
+    const active = youtube ? yt.active : state.active;
+    const retranslate = !!request.retranslate;
+    if (active && retranslate) disableTranslation();
+    if (request.dualMode !== undefined) state.dualMode = !!request.dualMode;
+    if (request.perCueMode !== undefined) state.perCueMode = !!request.perCueMode;
+    if (request.originalFirst !== undefined) state.originalFirst = !!request.originalFirst;
+    if (request.dubEnabled !== undefined) state.dubEnabled = !!request.dubEnabled;
+    injectCueStyle();
+    if (active && !retranslate) {
+        if (youtube) yt.renderKey = "";
+        else { repositionCues(); cs.renderKey = ""; }
+        return { status: "success" };
+    }
+    if (youtube) {
+        const seq = yt.offSeq || 0;
+        const videoId = ytLayMaVideo();
+        const stale = () => yt.dead || (yt.offSeq || 0) !== seq || videoId !== ytLayMaVideo();
+        await ytNapCaiDatKieu();
+        if (stale()) return { status: "failed" };
+        if (yt.busy || yt.active) return { status: "busy" };
+        let firstWindow;
+        const ok = await ytBatDauDich({ retranslate, onFirstWindow: result => { firstWindow = result; } });
+        if (!ok || stale()) return { status: "failed" };
+        if (firstWindow) await firstWindow;
+        if (stale() || !yt.active) return { status: "failed" };
+        if (!yt.screen && !yt.viCues.length) {
+            ytBao("Chưa nhận được câu dịch nào. Hãy kiểm tra kết nối rồi thử lại.", { warn: true });
+            ytTatDich();
+            return { status: "failed" };
+        }
+        ytTuBatLongTieng();
+        return { status: "success" };
+    }
+    return new Promise((resolve, reject) => {
+        const onShown = () => {
+            if (!state.active || !cs.viCues.length) return;
+            if (site === "generic" || retranslate) courseraAutoDub();
+            resolve({ status: "success" });
+        };
+        enableTranslation({ onShown, retranslate }).then(ok => {
+            resolve({ status: ok && cs.viCues.length ? "success" : "failed" });
+        }, reject);
+    });
+}
+
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     const site = getCurrentSite();
     if (request.method === "translate") {
-        state.dualMode = !!request.dualMode;
-        state.perCueMode = !!request.perCueMode;
-        state.originalFirst = !!request.originalFirst;
-        if (request.dubEnabled !== undefined) {
-            state.dubEnabled = !!request.dubEnabled;
-
-        }
-        injectCueStyle();
-
-        if (site === "youtube") {
-            if (typeof ytNapCaiDatKieu === "function") ytNapCaiDatKieu();
-            if (typeof ytBatDauDich === "function") {
-                // Already translating (a second click while it loads): ytBatDauDich would refuse
-                // at once, and the popup would read that as a failure
-                if (typeof yt !== "undefined" && yt.busy) {
-                    sendResponse({ method: "translate", status: "busy" });
-                    return true;
-                }
-                ytBatDauDich().then(ok => {
-                    if (ok && typeof ytTuBatLongTieng === "function") ytTuBatLongTieng();
-                    sendResponse({ method: "translate", status: ok ? "success" : "failed" });
-                }).catch(err => {
-                    console.error("Lỗi kích hoạt YouTube:", err);
-                    sendResponse({ method: "translate", status: "error", message: err.message });
-                });
-                return true;
-            }
-        }
-
-        if (!state.active) {
-            const dub = () => { if (state.active && site === "generic") courseraAutoDub(); };
-            enableTranslation({ onShown: dub }).then(dub);
-        }
-        sendResponse({ method: "translate", status: "success" });
+        translateFromPopup(request, site).then(
+            reply => sendResponse({ method: "translate", ...reply }),
+            err => sendResponse({ method: "translate", status: "error", message: err.message })
+        );
         return true;
     }
     if (request.method === "phimTat") {
+        // The popup's stop button can outlive the active session it observed.
+        if (request.onlyOff === true && request.command === "bat-tat-phu-de" &&
+            (site === "youtube" ? typeof yt === "undefined" || !yt.active : !state.active)) {
+            sendResponse({ ok: true, on: false });
+            return true;
+        }
         xuLyPhimTat(request.command, site).then(sendResponse, () => sendResponse({ ok: false }));
         return true;
     }
@@ -3025,7 +3521,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         const dubApi = window.CST_DUB;
         const st = dubApi && dubApi.dub ? dubApi.dub.lastStatus : null;
         const health = dubApi && dubApi.describeHealth ? dubApi.describeHealth() : null;
-        const dub = { on: !!(dubApi && dubApi.dub && dubApi.dub.enabled), voice: (st && st.voice) || "", label: (st && st.label) || "", health: health ? health.text : "", warn: !!(health && health.warn) };
+        const provider = dubApi?.dub?.engine?.provider;
+        const dub = { on: !!dubApi?.dub?.enabled, voice: st?.voice || "", label: st?.label || "", health: health?.text || "",
+            warn: !!health?.warn, provider: provider?.id || st?.provider || "", live: !!provider?.caps?.live,
+            fallback: !!st?.fallback, reason: st?.reason || "", budgetBlocked: !!st?.budgetBlocked };
         const title = pageVideoTitle();
         const demXong = gs => (gs || []).filter(g => g && g.viText).length;
         if (site === "youtube" && typeof yt !== "undefined") {

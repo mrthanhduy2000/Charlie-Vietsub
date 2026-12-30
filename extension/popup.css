@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap');
-
 :root {
     /* Claude Color Palette */
     --claude-bg: #FAF9F5;
@@ -305,6 +303,8 @@ body {
 }
 
 .now-site {
+    max-width: 55%;
+    overflow-wrap: anywhere;
     font-size: 12px;
     letter-spacing: 0;
     text-transform: none;
@@ -313,6 +313,7 @@ body {
 }
 
 .now-title {
+    overflow-wrap: anywhere;
     margin: 6px 0 0;
     font-family: var(--claude-font-serif);
     font-size: 15px;
@@ -333,7 +334,7 @@ body {
 
 .now-bar {
     flex: 1;
-    height: 4px;
+    height: 6px;
     border-radius: 999px;
     background: var(--claude-border);
     overflow: hidden;
@@ -344,7 +345,7 @@ body {
     height: 100%;
     width: 0;
     border-radius: 999px;
-    background: var(--claude-accent);
+    background: var(--tc-accent-fill);
     transition: width var(--cst-dur-base) var(--cst-ease-out);
 }
 
@@ -357,7 +358,9 @@ body {
 
 .now-voice {
     margin: 8px 0 0;
-    font-size: 12px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
     line-height: 1.45;
     color: var(--claude-text-secondary);
 }
@@ -450,7 +453,7 @@ body {
 }
 
 .setting-title {
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 500;
     color: var(--claude-text);
     line-height: 1.35;
@@ -523,9 +526,11 @@ body {
 
 .switch-box input {
     opacity: 0;
-    width: 0;
-    height: 0;
+    width: 100%;
+    height: 100%;
     position: absolute;
+    inset: 0;
+    margin: 0;
 }
 
 .switch-track {
@@ -535,7 +540,7 @@ body {
     left: 0;
     right: 0;
     bottom: 0;
-    background-color: var(--claude-border-hover);
+    background-color: var(--claude-text-muted);
     transition: background-color var(--cst-dur-base) var(--cst-ease-out);
     border-radius: 999px;
 }
@@ -547,7 +552,7 @@ body {
     width: 16px;
     left: 2px;
     bottom: 2px;
-    background-color: #FFFFFF;
+    background-color: var(--claude-card);
     transition: transform var(--cst-dur-base) var(--cst-ease-spring),
                 width var(--cst-dur-fast) ease;
     border-radius: 50%;
@@ -559,15 +564,16 @@ body {
 }
 
 .switch-box input:checked + .switch-track {
-    background-color: var(--claude-accent);
+    background-color: var(--tc-accent-fill);
 }
 
 .switch-box input:checked + .switch-track::before {
+    background: var(--tc-accent-fill-text);
     transform: translateX(16px);
 }
 
 .switch-box input:focus-visible + .switch-track {
-    outline: 2px solid var(--claude-accent);
+    outline: 2px solid var(--tc-focus);
     outline-offset: 2px;
 }
 
@@ -738,7 +744,7 @@ body {
 .status-container.is-info {
     background-color: var(--claude-accent-subtle);
     border-color: var(--claude-accent-border);
-    color: var(--claude-accent-fill);
+    color: var(--tc-accent-text);
 }
 
 .status-container.is-success {
@@ -781,9 +787,9 @@ body {
     background: var(--claude-border-hover);
 }
 
-.ready-step.ok { color: var(--claude-success); background: var(--claude-success-subtle); }
+.ready-step.ok { color: var(--tc-success); background: var(--tc-success-bg); }
 .ready-step.ok::before { background: var(--claude-success); }
-.ready-step.todo { color: var(--claude-warning); background: var(--claude-warning-subtle); }
+.ready-step.todo { color: var(--tc-warning); background: var(--tc-warning-bg); }
 .ready-step.todo::before { background: var(--claude-warning); }
 
 @keyframes ready-in {
@@ -851,11 +857,21 @@ body {
 /* Keyboard: the focused element is always visible, on light and dark backgrounds */
 button:focus-visible,
 a:focus-visible,
-input:focus-visible,
-.setting-row:focus-within {
-    outline: 2px solid var(--claude-accent, #c96442);
+input:focus-visible {
+    outline: 2px solid var(--tc-focus);
     outline-offset: 2px;
     border-radius: var(--claude-radius-sm, 8px);
+}
+
+.setting-row:focus-within { background: var(--claude-card-subtle); }
+.status-text, .ready-hint { overflow-wrap: anywhere; }
+button:disabled { cursor: wait; }
+
+@media (forced-colors: active) {
+    .switch-track { outline: 1px solid ButtonText; }
+    .switch-track::before, .now-bar > i { background-color: ButtonText; forced-color-adjust: none; }
+    .switch-box input:checked + .switch-track { outline-color: Highlight; }
+    .switch-box input:focus-visible + .switch-track { outline: 3px solid Highlight; }
 }
 
 /* Respect the operating system's "reduce motion" setting */
