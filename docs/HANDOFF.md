@@ -7,8 +7,9 @@
   sessions. Shared prepack is experimental and excluded. Leave private checkouts alone.
 - On Apple Silicon the listener loads the model on demand. Windows x64 uses eager
   inference. The same 25 presets and 15 model files are pinned in both installers.
-- Run tests/charlie-voice-runtime.py with the bundle's venv. Verify the health fields,
-  WAV generation and staged share workflow. Compare archive contents before promoting.
+- All six staged installer checks passed. Validate the voice runtime with its venv
+  using tests/charlie-voice-runtime.py. Keep update assertions on resolved paths
+  because Windows runner temp paths can use either long names or 8.3 aliases.
 - Old updaters copy the API first. The new updater reconciles the three optimized
   modules for managed folders on its next run. Allow a server restart before checking.
 - A source checkout is not an automatic install. Preserve the active unpacked path,

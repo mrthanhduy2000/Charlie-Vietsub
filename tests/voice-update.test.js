@@ -104,7 +104,11 @@ assert stage.exists() and not (vn / worker).exists()
 u.browser_running = lambda ext: False
 with patch.object(u.os, "replace", wraps=os.replace) as replace:
     u.main()
-    assert [c.args[1] for c in replace.call_args_list] == [vn / engine, vn / worker, vn / server]
+    # Windows runners can spell the same temporary directory RUNNER~1 or runneradmin.
+    # Compare canonical destinations, keeping both the count and write order exact.
+    actual = [Path(c.args[1]).resolve() for c in replace.call_args_list]
+    expected = [(vn / name).resolve() for name in (engine, worker, server)]
+    assert actual == expected, (actual, expected)
 check(runtime)
 assert not stage.exists() and not (ext / ".openai_speech.py").exists()
 assert u.manifest_version(ext) == "2.0.0"
