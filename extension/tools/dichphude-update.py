@@ -1194,19 +1194,34 @@ def keep_model_current():
         log("service: %s: %s" % (type(e).__name__, e))
 
 
+def acquire_update_lock(stream, wait):
+    # A forced check can coincide with the sign-in check. Wait for the owner
+    # instead of opening a second journal. Periodic jobs can defer immediately.
+    deadline = time.monotonic() + (1800 if wait else 0)
+    while True:
+        try:
+            if WINDOWS:
+                import msvcrt
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except (BlockingIOError, PermissionError):
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(1)
+
+
 def run():
     # A second updater must never interpret an active writer as an interrupted one.
     if not managed():
         return
     lock = checked(Path(HERE).resolve(), ".dpd-update.lock")
     with lock.open("a+b") as stream:
-        if WINDOWS:
-            import msvcrt
-            stream.seek(0)
-            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not acquire_update_lock(stream, "--now" in sys.argv):
+            return
         try:
             main()
         except Exception as e:                    # offline: try again next run

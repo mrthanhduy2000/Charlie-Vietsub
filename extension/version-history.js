@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.4.1", luc: "30/12/2026", ten: "Tự nhận giọng mới và làm mới âm thanh đã lưu",
+            y: [
+                "Khi phát hành thêm giọng đã huấn luyện, Charlie cập nhật danh sách giọng. Khi mô hình đổi, Charlie tạo lại âm thanh cho câu cần đọc để bạn nghe đúng bản mới.",
+                "Khi hai lượt cập nhật trùng nhau lúc đăng nhập, Charlie chờ lượt đang chạy hoàn tất trước khi kiểm tra theo yêu cầu."
+            ]
+        },
+        {
             v: "3.4.0", luc: "30/12/2026", ten: "Tự cập nhật mô hình giọng và thư viện Python",
             y: [
                 "Charlie tự nhận mô hình đã phát hành và các thư viện Python đi kèm trên máy đã dùng bộ cài có dịch vụ giọng.",
