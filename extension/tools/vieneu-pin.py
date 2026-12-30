@@ -37,7 +37,11 @@ import argparse
 import hashlib
 import json
 import os
+from pathlib import Path
+import re
 import shutil
+import stat
+import tempfile
 import ssl
 import sys
 import time
@@ -238,6 +242,8 @@ def remote_main(repo):
 
 
 def fetch(pin, hf_home):
+    if any(r.get("githubOnly") for r in pin["repos"]):
+        raise ValueError("This pin includes GitHub-only weights. Use --install instead of --fetch.")
     from huggingface_hub import snapshot_download
     for r in pin["repos"]:
         # The pinned commit, never "main": a moved main can neither write files nor move refs/main.
@@ -496,7 +502,7 @@ def sources(r, f, base_url, use_hf):
     out = []
     if base_url:
         out.append(("GitHub", base_url.rstrip("/") + "/" + (f.get("asset") or asset_name(r["repo"], f["path"]))))
-    if use_hf:
+    if use_hf and not r.get("githubOnly"):
         out.append(("Hugging Face", "https://huggingface.co/%s/resolve/%s/%s"
                     % (r["repo"], r["revision"], urllib.parse.quote(f["path"]))))
     return out
@@ -590,7 +596,7 @@ def fetch_one(name, url, part, dest, f, lock, dead, use_hf):
             time.sleep(min(delay, RETRY_AFTER_CAP_S))
 
 
-def _install(pin, hf_home, vieneu, base_url, use_hf, lock):
+def _install(pin, hf_home, vieneu, base_url, use_hf, lock, *, prune_old=True):
     started = time.time()
     rel = pin.get("release") or {}
     base_url = base_url or os.environ.get("DPD_MODEL_URL") or None   # a mirror (tests)
@@ -619,12 +625,13 @@ def _install(pin, hf_home, vieneu, base_url, use_hf, lock):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         label = "%s/%s" % (r["repo"].split("/")[-1], f["path"])
         done = False
-        for name, url in sources(r, f, base_url, use_hf):
+        fallback = use_hf and not r.get("githubOnly")
+        for name, url in sources(r, f, base_url, fallback):
             if name in dead:
                 continue
             say("  [%d/%d] %s (%s) tu %s" % (i, len(todo), label, mb(f["size"]), name))
             t0 = time.time()
-            if fetch_one(name, url, part, dest, f, lock, dead, use_hf):
+            if fetch_one(name, url, part, dest, f, lock, dead, fallback):
                 if f["size"] >= 1000 * 1000:
                     say("    xong, %s/giay" % mb(f["size"] / max(time.time() - t0, 0.001)))
                 fetched += f["size"]
@@ -647,7 +654,8 @@ def _install(pin, hf_home, vieneu, base_url, use_hf, lock):
     for r in pin["repos"]:
         write_atomic(ref_path(hf_home, r["repo"]), r["revision"])
     write_atomic(os.path.join(hf_home, MARKER), marker_text(pin))
-    prune(pin, hf_home)
+    if prune_old:
+        prune(pin, hf_home)
     v = pin.get("voices")
     if v and os.path.isdir(os.path.join(vieneu, "src", "vieneu")) and problem(os.path.join(vieneu, v["path"]), v["size"], v["sha256"]):
         say("Chu y: tep giong trong ma VieNeu khac ban da khoa (giong van chay).")
@@ -676,6 +684,211 @@ def _failed(pin, hf_home):
             _remove(path)
     say("Chua tai duoc mo hinh giong.")
     return 1
+
+
+# ---- model preparation for a new managed voice slot ----
+# Keep this narrower than the generic author CLI, which also handles test mirrors.
+_CATALOG = "src/vieneu/assets/voices_v3_turbo.json"
+# Keep this small allowlist in sync with the developer-side export publisher.
+# No model pin can introduce additional writable paths in a managed installation.
+_MODEL_FILES = {
+    "pnnbao-ump/VieNeu-TTS-v3-Turbo": {
+        "config.json", "denoiser.onnx", "onnx_update/config.json", "onnx_update/tokenizer.json",
+        "onnx_update/vieneu_acoustic_cached.onnx", "onnx_update/vieneu_backbone_shared.data",
+        "onnx_update/vieneu_decode_step.onnx", "onnx_update/vieneu_prefill.onnx",
+        "onnx_update/vieneu_v3_heads.npz"},
+    "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX": {
+        "codec_browser_onnx_meta.json", "moss_audio_tokenizer_decode_full.onnx",
+        "moss_audio_tokenizer_decode_shared.data", "moss_audio_tokenizer_decode_step.onnx",
+        "moss_audio_tokenizer_encode.data", "moss_audio_tokenizer_encode.onnx"},
+}
+
+
+def validate_managed_pin(pin):
+    """Validate all manifest-controlled paths and URLs before accessing the slot."""
+    def require(valid, field):
+        if not valid:
+            raise ValueError("invalid managed model " + field)
+
+    def check_file(f):
+        require(type(f["size"]) is int and 0 < f["size"] < 2**31, "size")
+        require(re.fullmatch("[0-9a-f]{64}", f["sha256"]), "digest")
+
+    try:
+        release = pin["release"]
+        require(release["repo"] == "mrthanhduy2000/Charlie-Vietsub", "release repository")
+        if "version" in release:
+            require(re.fullmatch("[0-9a-f]{64}", release["version"]), "release identity")
+        require([r["repo"] for r in pin["repos"]] == list(_MODEL_FILES), "repositories")
+        seen = set()
+        for r in pin["repos"]:
+            require(re.fullmatch("[0-9a-f]{40}", r["revision"]), "revision")
+            require(type(r.get("githubOnly", False)) is bool, "source flag")
+            if "upstreamRevision" in r:
+                require(r.get("githubOnly") and re.fullmatch("[0-9a-f]{40}", r["upstreamRevision"]),
+                        "original revision")
+            expected_paths = _MODEL_FILES[r["repo"]]
+            require(isinstance(r["files"], list) and len(r["files"]) == len(expected_paths)
+                    and {f["path"] for f in r["files"]} == expected_paths, "file list")
+            for f in r["files"]:
+                check_file(f)
+                expected = asset_name(r["repo"], f["path"])
+                require(f["asset"] == expected and expected.lower() not in seen, "asset")
+                seen.add(expected.lower())
+        require(release["tag"] == release_tag(pin), "release tag")
+        voice = pin["voices"]
+        require(voice["repo"] == "pnnbao97/VieNeu-TTS" and voice["path"] == _CATALOG, "voice catalog")
+        require(re.fullmatch("[0-9a-f]{40}", voice["commit"]), "voice commit")
+        check_file(voice)
+        require(voice["size"] <= 2**20 and type(voice["presets"]) is int and voice["presets"] > 0, "presets")
+    except (TypeError, KeyError, AttributeError) as exc:
+        raise ValueError("malformed managed model pin") from exc
+    return pin
+
+
+def _regular(path, directory=False):
+    # lstat before opening a file, walking a directory or creating a child.
+    # Windows junctions can redirect writes without being ordinary symlinks.
+    try:
+        st = path.lstat()
+    except FileNotFoundError:
+        return False
+    if (getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT or
+            not (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode) and st.st_nlink == 1)):
+        raise ValueError("unexpected link or file type in model slot")
+    return True
+
+
+def _safe_slot(root):
+    raw = Path(os.path.abspath(root))
+    for ancestor in (raw, *raw.parents):
+        # macOS's normal /var and /tmp paths are aliases of /private.
+        if (sys.platform == "darwin" and str(ancestor) in ("/var", "/tmp")
+                and str(ancestor.resolve()) == "/private" + str(ancestor)):
+            continue
+        if not _regular(ancestor, directory=True):
+            raise ValueError("missing voice slot")
+    return raw.resolve()
+
+
+def _guard_path(root, path, directory=False):
+    parts = path.relative_to(root).parts
+    for index, name in enumerate(parts):
+        root = root / name
+        if not _regular(root, directory=directory or index < len(parts) - 1):
+            return False
+    return True
+
+
+def _verify_catalog(pin, slot):
+    spec = pin["voices"]
+    path = slot / _CATALOG
+    if not _guard_path(slot, path) or problem(path, spec["size"], spec["sha256"]):
+        raise ValueError("voice catalog does not match the managed pin")
+    catalog = json.loads(path.read_bytes())
+    presets = catalog.get("presets") if isinstance(catalog, dict) else None
+    if (not isinstance(presets, dict) or len(presets) != spec["presets"]
+            or any(name not in presets for name in spec.get("used", []))):
+        raise ValueError("incorrect voice catalog entries")
+
+
+def _reuse_snapshot(previous, hf, repo, lock):
+    # Snapshot names change when just one file changes. Look only at approved
+    # paths and compare their bytes, never trust a marker, revision or size alone.
+    snapshots = Path(repo_dir(previous / "models/hf", repo["repo"])) / "snapshots"
+    try:
+        if not _guard_path(previous, snapshots, directory=True):
+            return
+    except ValueError:
+        return  # a linked cache is never a source
+    needed = {}
+    for f in repo["files"]:
+        dest = Path(file_path(hf, repo, f))
+        if problem(dest, f["size"], f["sha256"]):
+            needed.setdefault((f["size"], f["sha256"]), []).append(dest)
+    sizes = {size for size, _ in needed}
+    for snap in snapshots.iterdir():
+        if not re.fullmatch("[0-9a-f]{40}", snap.name):
+            continue
+        for name in _MODEL_FILES[repo["repo"]]:
+            if not needed:
+                return
+            src = snap / name
+            try:
+                if not _guard_path(snapshots, src):
+                    continue
+                size = src.stat().st_size
+                if size not in sizes:
+                    continue
+                targets = needed.pop((size, sha256(src)), ())
+            except (ValueError, OSError):
+                continue
+            for dest in targets:
+                lock.touch()
+                dest.parent.mkdir(exist_ok=True, parents=True)
+                with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
+                    staged = Path(temp) / "copy"
+                    shutil.copyfile(src, staged)
+                    os.replace(staged, dest)  # _install rehashes the independent copy
+
+
+def prepare_models(pin, destination, previous=None):
+    """Fill only a candidate slot. Return its verified HF_HOME or raise."""
+    validate_managed_pin(pin)
+    slot = _safe_slot(destination)
+    old = _safe_slot(previous) if previous is not None else None
+    hf = slot / "models/hf"
+    if old and (slot == old or old / "models" in hf.parents or slot in old.parents):
+        raise ValueError("overlapping model slots")
+    # Check all names the resumable downloader can write, including remnants
+    # of an interrupted transfer. A malformed candidate cannot redirect writes.
+    paths = [hf / LOCK, hf / MARKER, hf / (MARKER + ".tmp")]
+    for r in pin["repos"]:
+        ref = Path(ref_path(hf, r["repo"]))
+        paths.extend((ref, Path(str(ref) + ".tmp")))
+        for f in r["files"]:
+            dest = file_path(hf, r, f)
+            paths.extend(Path(dest + suffix) for suffix in ("", ".part", ".part.new"))
+    for path in paths:
+        _guard_path(slot, path)
+    hf.mkdir(parents=True, exist_ok=True)
+    lock = Lock(hf)
+    if not lock.take():
+        raise RuntimeError("voice model preparation is already running")
+    marker = hf / MARKER
+    try:
+        marker.unlink(missing_ok=True)
+        _verify_catalog(pin, slot)
+        if old:
+            for repo in pin["repos"]:
+                _reuse_snapshot(old, hf, repo, lock)
+        rel = pin["release"]
+        source = "https://github.com/%s/releases/download/%s" % (rel["repo"], rel["tag"])
+        mirror = os.environ.get("DPD_MODEL_URL", "")
+        if mirror:
+            url = urllib.parse.urlsplit(mirror)
+            if (url.scheme, url.netloc, url.query, url.fragment) != ("file", "", "", ""):
+                raise ValueError("managed model mirrors must be local directories")
+            folder = _safe_slot(urllib.request.url2pathname(url.path))
+            for r in pin["repos"]:
+                for f in r["files"]:
+                    _regular(folder / f["asset"])
+            source = folder.as_uri()
+        if _install(pin, str(hf), str(slot), source, not os.environ.get("DPD_MODEL_NO_HF"),
+                    lock, prune_old=False) != 0:
+            raise RuntimeError("could not prepare pinned voice models")
+        for path in paths:
+            _guard_path(slot, path)
+        _verify_catalog(pin, slot)
+        if (read_text(marker) != marker_text(pin) or not quick_ok(pin, hf)
+                or not verify(pin, hf, slot)):
+            raise RuntimeError("managed voice model verification failed")
+        return hf
+    except BaseException:
+        marker.unlink(missing_ok=True)
+        raise
+    finally:
+        lock.release()
 
 
 def main():

@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.4.0", luc: "30/12/2026", ten: "Tự cập nhật mô hình giọng và thư viện Python",
+            y: [
+                "Charlie tự nhận mô hình đã phát hành và các thư viện Python đi kèm trên máy đã dùng bộ cài có dịch vụ giọng.",
+                "Bộ cập nhật kiểm tra mã SHA-256, dùng lại tệp mô hình không đổi và thử tạo âm thanh trong môi trường riêng trước khi đổi bản.",
+                "Nếu tải, cài thư viện hoặc tạo giọng thất bại, Charlie giữ bản đang dùng và tự thử lại. Khi chuyển bản, máy chủ chờ đọc xong rồi tự khởi động lại."
+            ]
+        },
+        {
             v: "3.3.9", luc: "30/12/2026", ten: "Charlie và VieNeu dùng chung một bộ mã nguồn",
             y: [
                 "Mỗi cải tiến của bộ đọc tích hợp được đóng gói cùng Charlie và kiểm tra trên Mac, Windows trước khi phát hành.",

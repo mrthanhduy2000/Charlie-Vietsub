@@ -68,6 +68,17 @@ import uuid
 import wave
 from typing import Iterator, Optional
 
+# A managed install keeps the original interpreter as an independent launcher.
+# Developer checkouts and staged environments have no installer ownership marker.
+_home = Path(__file__).resolve().parents[1]
+if (__name__ == "__main__" and (_home / ".dichphude-vieneu").is_file()
+        and not (_home / ".git").exists() and (_home / ".dpd-active.json").is_file()):
+    import runpy
+    _updater = _home / "dichphude-update.py"
+    if _updater.is_file() and not _updater.is_symlink():
+        runpy.run_path(str(_updater))["launch_selected"]()
+
+
 import anyio
 import uvicorn
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
@@ -594,6 +605,7 @@ def add_voice(name: str = Form(...), file: UploadFile = File(...), denoise: bool
 def health():
     eng = engine()
     return {"status": "ok", "backend": eng.backend, "max_streams": eng.max_streams,
+            "voice_slot": os.getenv("CHARLIE_VOICE_SLOT") if os.getenv("CHARLIE_VOICE_BASE") else None,
             "charlie_voice": CHARLIE_VOICE, "lazy": Worker is not None and isinstance(eng, Worker),
             "active": eng.active, "waiting": eng.waiting, "sample_rate": SAMPLE_RATE}
 
@@ -602,7 +614,56 @@ def main() -> None:
     host = _BIND_HOST
     port = _env_int("PORT", 8000)
     # One worker: the model (and on GPU the scheduler) is process-local.
-    uvicorn.run(app, host=host, port=port, workers=1, log_level="info")
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, workers=1, log_level="info"))
+    # The Windows supervisor owns the relay. A terminated relay must not
+    # leave a child holding the voice port when a replacement is started.
+    if os.name == "nt" and os.environ.get("CHARLIE_VOICE_PARENT"):
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        owner = k.OpenProcess(0x00100000, False, int(os.environ["CHARLIE_VOICE_PARENT"]))
+        if not owner:
+            raise RuntimeError("voice supervisor is no longer available")
+
+        def parent_exit():
+            try:
+                k.WaitForSingleObject(owner, 0xffffffff)
+                server.should_exit = True
+            finally:
+                k.CloseHandle(owner)
+        threading.Thread(target=parent_exit, daemon=True).start()
+
+    root = Path(os.environ.get("CHARLIE_VOICE_BASE", str(_home)))
+    if (root / ".dichphude-vieneu").is_file() and not (root / ".git").exists():
+        # A managed supervisor restarts the server. Wait for a quiet interval,
+        # then let uvicorn drain accepted requests before releasing the port.
+        def watch():
+            idle = 0
+            while not server.should_exit:
+                time.sleep(10)
+                try:
+                    pointer = root / ".dpd-active.json"
+                    if (not pointer.is_file() or pointer.is_symlink() or
+                            (root / ".dpd-rollback.zip").exists() or not ENGINE):
+                        idle = 0
+                        continue
+                    chosen = json.loads(pointer.read_bytes())["name"]
+                    if (chosen == os.environ.get("CHARLIE_VOICE_SLOT") or
+                            not re.fullmatch(r"v-[0-9a-f]{20}", chosen) or
+                            ENGINE.active or ENGINE.waiting):
+                        idle = 0
+                        continue
+                    idle += 1
+                    if idle >= 3:
+                        server.should_exit = True
+                except (ValueError, KeyError, TypeError, OSError, AttributeError):
+                    idle = 0
+        threading.Thread(target=watch, daemon=True).start()
+    server.run()
 
 
 if __name__ == "__main__":

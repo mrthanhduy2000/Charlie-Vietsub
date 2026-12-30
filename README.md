@@ -187,7 +187,9 @@ do bộ cài quản lý. Thư mục dùng chung `.cache/huggingface` được gi
 - Tự cập nhật: mỗi 6 giờ hỏi GitHub; bản mới được tải sẵn và chỉ chép vào thư mục tiện ích khi trình
   duyệt đang dùng tiện ích đã đóng hẳn, nên không bao giờ chen ngang lúc bạn đang xem. Edge trên
   Windows thường vẫn chạy ngầm sau khi đóng cửa sổ, nên bản mới có thể chờ tới lần khởi động lại máy.
-  Mỗi nửa giờ bộ cập nhật cũng kiểm mô hình giọng và tải bù tệp thiếu. Mã giọng mới có hiệu lực khi
-  máy chủ giọng khởi động lại. Nếu thư viện Python thay đổi, hãy chạy lại bộ cài vào đúng thư mục đang dùng.
+  Bản cài có giọng trên Mac chip Apple và Windows x64 tự nhận mô hình, mã giọng và thư viện Python.
+  Charlie giữ bản cũ, kiểm tra tệp mới, thử tạo giọng rồi tự khởi động lại dịch vụ khi rảnh.
+  Nếu thiếu chỗ trống, mất mạng hoặc thử giọng thất bại, máy vẫn dùng bản cũ và sẽ thử lại sau.
+  Lần đầu nâng từ bản cũ, dịch vụ có thể cần đến lần đăng nhập sau để nhận cơ chế tự chuyển bản.
   Bộ cập nhật và lệnh gỡ đều giữ nguyên bộ nhớ đệm dùng chung của Hugging Face.
   Nhật ký: `VieNeu-TTS/update.log`.
