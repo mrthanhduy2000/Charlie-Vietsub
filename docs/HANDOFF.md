@@ -1,4 +1,4 @@
-# Handoff for 3.4.2
+# Handoff for 3.4.3
 
 ## Integrated VieNeu delivery
 - Source is in Charlie-Vietsub/VieNeu-TTS. The old repository is archived.
@@ -8,8 +8,11 @@
 - The two supported managed platforms use a private slot for changed models,
   dependencies and code. The original interpreter remains the updater and fallback.
   See tools/dichphude-update.py, tools/voice-environment.py and tools/vieneu-pin.py.
-- The staged Git tree separates the payload when its pin or dependencies would
-  block a 3.3.9 updater. Keep both installer paths and the payload stamp in sync.
+- Stage the 16-file model via vieneu/runtime-v2 so older updaters can upgrade
+  first. Test both same-version recovery and fresh installers on Mac and Windows.
+- All 16 assets and 25 presets match upstream. The customizations are runtime
+  code, pronunciation, pacing and memory optimizations. Apple Silicon shared
+  prepack is opt-in. Rebuild and reverify its ABI and hashes before any change.
 - Run npm test, npm run compare and tests/charlie-voice-runtime.py in the voice
   environment. Test live voice on separate loopback ports. Keep auto and full speech.
 - Push main and verify release CI including Windows and Apple Silicon environment

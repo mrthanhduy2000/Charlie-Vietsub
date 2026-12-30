@@ -2,14 +2,12 @@
 
 import argparse
 import hashlib
-import os
 from pathlib import Path
 import platform
 import subprocess
 import sys
 import tempfile
 from urllib.request import urlopen
-import zipfile
 
 import onnxruntime as ort
 
@@ -23,28 +21,25 @@ HEADERS = {
     "onnxruntime_cxx_inline.h": "022f4559009a35b157bc05a1aae9a59a2603a17e535d9410a49d0f9187f18039",
 }
 BASE = "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.24.4/include/onnxruntime/core/session/"
-HEADS = (
-    ROOT
-    / "models/hf/hub/models--pnnbao-ump--VieNeu-TTS-v3-Turbo/snapshots/61b85e3d937fbbacb387714180e8182823512523/onnx_update/vieneu_v3_heads.npz"
-)
 
 
 def build():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headers", type=Path, help="Use downloaded ORT headers")
     parser.add_argument("--pybind-python", help="Python with pybind11 3.1.0, same ABI")
-    parser.add_argument("--heads", type=Path, default=HEADS)
+    parser.add_argument("--out", type=Path, required=True, help="New output path for review before pinning")
     args = parser.parse_args()
     if (
         platform.system() != "Darwin"
         or platform.machine() != "arm64"
+        or sys.version_info[:2] != (3, 12) or sys.implementation.name != "cpython"
         or ort.__version__ != "1.24.4"
     ):
-        raise SystemExit("Requires Apple Silicon and onnxruntime 1.24.4")
+        raise SystemExit("Requires CPython 3.12 on Apple Silicon and onnxruntime 1.24.4")
     lib = Path(ort.__file__).resolve().parent / "capi/libonnxruntime.1.24.4.dylib"
     if not lib.is_file():
         raise SystemExit(f"Missing {lib}")
-    with tempfile.TemporaryDirectory(dir=ENGINE) as folder:
+    with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder)
         for filename, digest in HEADERS.items():
             if args.headers:
@@ -69,15 +64,18 @@ def build():
                 "python",
             ]
         )
-        includes = subprocess.check_output(
-            [*cmd, "-m", "pybind11", "--includes"], text=True
-        ).split()
+        paths = subprocess.check_output([*cmd, "-c",
+            "import pybind11, sysconfig; assert pybind11.__version__ == '3.1.0'; "
+            "print(sysconfig.get_path('include')); print(pybind11.get_include())"
+        ], text=True)
+        includes = ["-I" + path for path in paths.splitlines()]
         module = tmp / "_vieneu_shared.so"
         subprocess.run(
             [
                 "clang++",
                 "-std=c++17",
                 "-O3",
+                "-ffile-prefix-map=" + str(ROOT) + "=VieNeu-TTS",
                 "-fvisibility=hidden",
                 "-bundle",
                 "-undefined",
@@ -86,27 +84,19 @@ def build():
                 *includes,
                 str(ENGINE / "shared_prepack.cpp"),
                 str(lib),
-                "-Wl,-rpath,@loader_path/" + os.path.relpath(lib.parent, ENGINE),
+                "-mmacosx-version-min=14.0",
+                "-arch", "arm64",
                 "-o",
                 str(module),
             ],
             check=True,
         )
-        # The member starts at an odd byte offset inside the NPZ, so BLAS
-        # cannot directly use a mapping of the archive without repacking.
-        if args.heads.is_file():
-            with zipfile.ZipFile(args.heads) as archive:
-                data = archive.read("audio_emb.npy")
-            if (
-                hashlib.sha256(data).hexdigest()
-                != "b47279298963f44b4b99424b299eb99907042f8504be34cff57844b4f9fe1fbf"
-            ):
-                raise ValueError("Unknown audio embedding")
-            emb = tmp / "_fp32_audio.npy"
-            emb.write_bytes(data)
-            emb.replace(ENGINE / emb.name)
-        module.replace(ENGINE / module.name)
-        print("Installed", ENGINE / module.name)
+        subprocess.run(["codesign", "--verify", "--strict", str(module)], check=True)
+        data = module.read_bytes()
+        with args.out.open("xb") as stream:
+            stream.write(data)
+        print("Verify the new module on supported Macs before updating _BRIDGE.")
+        print(hashlib.sha256(data).hexdigest(), args.out)
 
 
 if __name__ == "__main__":

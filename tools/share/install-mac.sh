@@ -230,6 +230,12 @@ is_extension "$SRC/extension" || die "Gói tải về không có đủ tệp Cha
 [[ -z "$(find "$SRC/extension" -type l -print -quit)" ]] || die "Tiện ích chứa liên kết không hợp lệ."
 
 PAYLOAD="$SRC/extension/tools"
+if [[ -d "$SRC/vieneu/runtime-v2" ]]; then
+    PAYLOAD="$SRC/vieneu/runtime-v2"
+elif [[ -f "$SRC/vieneu/vieneu-runtime.zip" ]]; then
+    PAYLOAD="$SRC/vieneu"
+fi
+[[ ! -L "$SRC/vieneu" && ! -L "$PAYLOAD" ]] || die "Thư mục gói giọng không hợp lệ."
 # Validate the included runtime before modifying an existing installation. Its base
 # revision can stay the same across Charlie releases, so always refresh the code.
 if [[ $WITH_VOICE == 1 ]]; then
@@ -239,10 +245,9 @@ if [[ $WITH_VOICE == 1 ]]; then
     if [[ -z "${DPD_NO_AUTOSTART:-}" && -f "$PLIST" ]] && ! service_is_ours; then
         die "Máy đã có một dịch vụ VieNeu khác ($PLIST). Bộ cài không ghi đè nó."
     fi
-    if [[ -f "$SRC/vieneu/vieneu-runtime.zip" ]]; then PAYLOAD="$SRC/vieneu"; fi
     RUNTIME="$PAYLOAD/vieneu-runtime.zip"
     SUM="$PAYLOAD/vieneu-runtime.sha256"
-    [[ -f "$RUNTIME" && -f "$SUM" ]] || die "Bộ cài thiếu gói giọng Charlie. Hãy tải lại bộ cài đầy đủ."
+    [[ -f "$RUNTIME" && ! -L "$RUNTIME" && -f "$SUM" && ! -L "$SUM" ]] || die "Bộ cài thiếu gói giọng Charlie. Hãy tải lại bộ cài đầy đủ."
     EXPECTED="$(tr -d '\r\n' < "$SUM")"
     [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ && "$(shasum -a 256 < "$RUNTIME" | awk '{print $1}')" == "$EXPECTED" ]] \
         || die "Gói giọng Charlie bị lỗi. Hãy tải lại bộ cài đầy đủ."
@@ -253,6 +258,8 @@ if [[ $WITH_VOICE == 1 ]]; then
         /^apps\/[A-Za-z0-9_]+\.py$/ {next}
         /^src\/([A-Za-z0-9_]+\/)+[A-Za-z0-9_]+\.py$/ {next}
         /^src\/vieneu\/assets\/voices_v3_turbo\.json$/ {next}
+        $0 == "src/vieneu/_v3_turbo_engine/fp32_matrices.json" {next}
+        $0 == "src/vieneu/_v3_turbo_engine/apple_arm64/_vieneu_shared.so" {next}
         {exit 1}
     ' || die "Gói giọng Charlie chứa đường dẫn không hợp lệ."
     ditto -x -k "$RUNTIME" "$TMP/runtime"
@@ -277,7 +284,7 @@ say "Đang chép tiện ích vào $EXT_DIR"
 mkdir -p "$(dirname "$EXT_DIR")"
 STAGE="$(mktemp -d "$(dirname "$EXT_DIR")/.charlie-stage.XXXXXX")"
 cp -R "$SRC/extension" "$STAGE/current"
-if [[ "$WITH_VOICE" == 1 && "$PAYLOAD" == "$SRC/vieneu" ]]; then
+if [[ "$PAYLOAD" != "$SRC/extension/tools" ]]; then
     for f in vieneu-runtime.zip vieneu-runtime.sha256 vieneu-model.json; do
         [[ -f "$PAYLOAD/$f" && ! -L "$PAYLOAD/$f" ]] || die "Tệp giọng không hợp lệ."
         cp "$PAYLOAD/$f" "$STAGE/current/tools/$f"
@@ -333,10 +340,17 @@ if [[ $WITH_VOICE == 1 ]]; then
             || die "uv sync không thành công. Xem thông báo ở trên."
     fi
 
-    # The voice model (~600 MB), pinned and checked file by file (size + sha256): from this
-    # project's GitHub release, else from Hugging Face at the pinned revision. A failure is not
-    # fatal: without the marker the server fetches the model itself, as before, and the background
-    # updater tries again.
+    # Only the stock online installer can keep running without a verified pin.
+    # A full archive uses its own checked assets, even when the network is up.
+    REQUIRE_PIN=0
+    if [[ -d "$SRC/model-files" ]]; then
+        REQUIRE_PIN=1
+        export DPD_MODEL_NO_HF=1
+    elif [[ -f "$EXT_DIR/tools/vieneu-model.json" ]]; then
+        REQUIRE_PIN="$("$VN_DIR/.venv/bin/python" -IB -c 'import json,sys
+pin=json.load(open(sys.argv[1],encoding="utf-8"))
+print(int(bool(pin["release"].get("version")) or any(r.get("githubOnly") for r in pin["repos"])))' "$EXT_DIR/tools/vieneu-model.json")"
+    fi
     if [[ -d "$SRC/model-files" && -z "${DPD_MODEL_URL:-}" ]]; then
         say "Đang kiểm tra và cài mô hình giọng có sẵn trong bộ cài..."
         DPD_MODEL_URL="$("$VN_DIR/.venv/bin/python" -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$SRC/model-files")"
@@ -345,13 +359,16 @@ if [[ $WITH_VOICE == 1 ]]; then
         say "Đang tải mô hình giọng đã khóa phiên bản (lần đầu khoảng 600 MB, các lần sau chỉ kiểm tra)..."
     fi
     if ! "$VN_DIR/.venv/bin/python" "$EXT_DIR/tools/vieneu-pin.py" --install --vieneu "$VN_DIR" </dev/null; then
-        if [[ -f "$VN_DIR/$PIN_MARK" ]]; then
+        if [[ $REQUIRE_PIN == 1 ]]; then
+            die "Không cài được đúng mô hình giọng Charlie. Hãy kiểm tra bộ cài và dung lượng ổ đĩa rồi thử lại."
+        elif [[ -f "$VN_DIR/$PIN_MARK" ]]; then
             say "CẢNH BÁO: chưa tải được bản mô hình giọng mới. Giọng vẫn dùng bản đã khóa trước đó; bộ tự cập nhật sẽ thử lại sau."
         else
             say "CẢNH BÁO: chưa tải được mô hình giọng. Giọng vẫn chạy: VieNeu tự tải mô hình từ Hugging Face khi khởi động, và bộ tự cập nhật sẽ thử lại sau."
         fi
     fi
     if [[ -f "$VN_DIR/$PIN_MARK" ]]; then PINNED=1; fi
+    if [[ $REQUIRE_PIN == 1 && $PINNED != 1 ]]; then die "Thiếu xác nhận mô hình giọng Charlie."; fi
 
     cat > "$VN_DIR/cst-start.command" <<EOF
 #!/bin/zsh

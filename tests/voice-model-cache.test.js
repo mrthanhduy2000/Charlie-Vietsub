@@ -31,6 +31,14 @@ m.urlopen = local_only
 m.time.sleep = lambda delay: None
 pin = m.load_pin(m.find_pin())
 assert m.validate_managed_pin(pin) is pin
+# Base fixtures model the upstream release even after a future trained release ships.
+for r, rev in zip(pin["repos"], ("61b85e3d937fbbacb387714180e8182823512523",
+                                 "ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae")):
+    r["revision"] = rev
+    r.pop("githubOnly", None)
+    r.pop("upstreamRevision", None)
+pin["release"].pop("version", None)
+pin["release"]["tag"] = m.release_tag(pin)
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 def set_content(f, data):
@@ -81,6 +89,30 @@ function scenario(title, code, skip = false) {
         assert.equal(run.status, 0, String(run.error || run.stderr || "") + "\n" + run.stdout.slice(-1800));
     });
 }
+
+scenario("only the historical upstream pin may omit the encoder, and updating it fetches just that file", `
+assert pin["release"]["tag"] == "vieneu-model-61b85e3-ceff0d0-full"
+legacy = copy.deepcopy(pin)
+encoder = legacy["repos"][0]["files"].pop()
+assert encoder["path"] == "speaker_encoder.onnx"
+fails(lambda: m.validate_managed_pin(legacy))
+legacy["release"]["tag"] = "vieneu-model-61b85e3-ceff0d0"
+wrong_tag = copy.deepcopy(pin)
+wrong_tag["release"]["tag"] = legacy["release"]["tag"]
+fails(lambda: m.validate_managed_pin(wrong_tag))
+hf = m.prepare_models(legacy, old)
+assert m.quick_ok(legacy, hf) and not m.quick_ok(pin, hf)
+before = state(old)
+opened.clear()
+fresh = m.prepare_models(pin, new, old)
+assert opened == [(mirror / encoder["asset"]).as_uri()], opened
+assert m.quick_ok(pin, fresh) and m.verify(pin, fresh, new)
+assert state(old) == before
+legacy["repos"][0]["revision"] = "f" * 40
+legacy["repos"][0]["githubOnly"] = True
+legacy["release"]["tag"] = m.release_tag(legacy)
+fails(lambda: m.validate_managed_pin(legacy))
+`);
 
 scenario("a new revision reuses independent verified bytes and fetches only changed content", `
 before = seed()

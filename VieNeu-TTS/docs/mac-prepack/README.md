@@ -1,5 +1,13 @@
 # FP32 prepacked weights on Apple Silicon
 
+**Optional on macOS 14 or newer, Apple Silicon, CPython 3.12 and ONNX Runtime 1.24.4.**
+Charlie ships the reviewed native bridge and matrix table from version 3.4.3.
+The installer ZIP contains `vieneu/Tiet-kiem-RAM.command`. It toggles only
+`.charlie-shared-prepack` in a managed install. The preference applies on the
+next service start. A developer can still set `VIENEU_SHARED_PREPACK=1` for
+one test process. The library is ad-hoc signed and checked by SHA-256.
+The original measurements below describe the earlier research build.
+
 **Research build, opt-in only.** The installed LaunchAgent and the ordinary launcher
 keep the standard ORT path. No change to precision, prompts, voice definitions,
 sampling, codec or the admission gate. All trials used local files, without playback.
@@ -45,10 +53,10 @@ mapping alive even after prepacking. Never reuse the table with a new graph.
 Graph and table hashes, version, platform and byte bounds guard this path.
 
 The uncompressed audio embedding in the original NPZ starts at an odd offset.
-The builder extracts one hash-checked 48 MiB NPY with its original FP32 bytes
-and aligned layout. The runtime verifies both digests before using a read-only
-NumPy mapping. The module and NPY are reproducible local products excluded
-from Git. Missing or unsupported components fall back to the original path.
+The runtime extracts one 48 MiB NPY from the verified heads file into a private
+temporary directory, checks its digest, opens a read-only NumPy mapping and
+unlinks the temporary file. No duplicate weights are shipped. The bridge lives in
+`src/vieneu/_v3_turbo_engine/apple_arm64/`. Missing or unsupported components fall back to the original path.
 
 ## Signal tests
 
@@ -81,9 +89,12 @@ or compilation at server startup. The module is only used when the experimental
 flag is explicitly set to 1. The tests set flags in their own processes.
 
 ```sh
-.venv/bin/python tools/build_shared_prepack.py
-export PYTHONPATH=.
+export PYTHONPATH=.:src
 work=$(mktemp -d)
+.venv/bin/python tools/build_shared_prepack.py --out "$work/_vieneu_shared.so"
+# Review the output, dependency paths, architecture, signature and hash.
+# Before committing, copy the approved build into apple_arm64/, update _BRIDGE
+# in shared_prepack.py and the source identity test, then rerun these checks.
 .venv/bin/python tests/mac_prepack_bench.py reference "$work"
 VIENEU_MMAP_EMBEDDING=0 .venv/bin/python tests/mac_prepack_bench.py shared "$work"
 .venv/bin/python tests/mac_prepack_bench.py shared "$work"

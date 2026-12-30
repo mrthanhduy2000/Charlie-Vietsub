@@ -200,7 +200,14 @@ After committing the release, run `node tools/local-build.js verify` and push to
 
 Sửa mã giọng trong [VieNeu-TTS](VieNeu-TTS/), cùng kho với tiện ích. Mã máy chủ nằm ở
 `apps/openai_speech.py` và `apps/idle_worker.py`. Bộ đọc và xử lý văn bản nằm ở
-`src/vieneu` và `src/vieneu_utils`. Các mô-đun Python mới trong hai thư mục này được đưa vào gói tự động, trừ thử nghiệm `shared_prepack.py`.
+`src/vieneu` và `src/vieneu_utils`. Các mô-đun Python mới trong hai thư mục này được đưa vào gói tự động.
+
+Mô hình đang phân phối dùng trọng số gốc của VieNeu Turbo và MOSS, với 25 giọng có sẵn.
+Charlie tích hợp mã tối ưu bộ nhớ, phát âm, tốc độ đọc và ngắt nghỉ. Bộ cài đầy đủ có
+16 tệp mô hình, gồm `speaker_encoder.onnx` để xử lý giọng mẫu ngoại tuyến.
+Trên Mac Apple Silicon từ macOS 14, chạy `vieneu/Tiet-kiem-RAM.command` trong ZIP để bật
+hoặc tắt thử nghiệm chia sẻ bộ nhớ FP32. Thay đổi có hiệu lực khi dịch vụ khởi động lại.
+Chế độ này mặc định tắt vì một số câu dài có thể đọc chậm hơn.
 
 Khi đẩy thay đổi lên `main`, [quy trình phát hành](https://github.com/mrthanhduy2000/Charlie-Vietsub/actions/workflows/release.yml)
 so sánh bộ cài với bản đã phát hành. Nếu bộ cài thay đổi, quy trình tự tăng phiên bản khi cần,

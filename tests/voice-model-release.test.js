@@ -78,7 +78,7 @@ class GitHub:
                 shutil.copyfile(asset, mirror / asset.name)
                 assets.append(dict(name=asset.name, size=asset.stat().st_size,
                     digest="sha256:"+hashlib.sha256(asset.read_bytes()).hexdigest(), state="uploaded"))
-            assert len(assets) == 18
+            assert len(assets) == sum(len(r["files"]) for r in pin["repos"]) + 3
             self.release = dict(id=100, draft=True, tag_name=args[2], assets=assets)
             if self.problem == "extra":
                 assets.append(dict(assets[0], name="unexpected"))
@@ -126,6 +126,20 @@ assert pin_path.read_bytes() == original and not gh.actions
 replacement.write_bytes(blobs[model].read_bytes())
 assert "No model" in cli(*publish)
 assert pin_path.read_bytes() == original and not gh.actions
+`);
+
+scenario("the speaker encoder can be updated without replacing the other Turbo files", `
+encoder = export / "speaker_encoder.onnx"
+replacement.rename(encoder)
+cli(*publish)
+updated = json.loads(pin_path.read_bytes())
+turbo, moss = updated["repos"]
+assert turbo["githubOnly"] and turbo["revision"] != pin["repos"][0]["revision"]
+assert updated["release"]["tag"] == "vieneu-model-" + turbo["revision"][:7] + "-" + moss["revision"][:7]
+assert (mirror / m.asset(m.TURBO, encoder.name)).read_bytes() == encoder.read_bytes()
+for before, after in zip(pin["repos"][0]["files"], turbo["files"]):
+    if before["path"] != encoder.name:
+        assert before == after
 `);
 
 scenario("verified new release preserves inference paths, supports exact retry and chained exports", `

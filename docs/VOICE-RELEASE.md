@@ -48,6 +48,16 @@ upstream revision remains in the notice. A mismatched release is never replaced.
    Follow the regular release procedure in README.md and push to main. No second
    repository, model integration patch or client-side install is needed.
 
+## Current inventory and Apple Silicon
+
+The first 16-asset release adds the upstream speaker encoder from the same
+Turbo revision as the existing 15-asset set. Both upstream releases remain
+available under separate tags. The trained release tool also includes the
+encoder. Run `tests/voice-distribution.test.js` with the Node test runner.
+The optional Mac backend is pinned to the reviewed FP32 files and ABI.
+See `VieNeu-TTS/docs/mac-prepack/README.md` for the build and test procedure.
+A different backbone uses the normal ONNX path.
+
 ## Delivery and recovery
 
 The main workflow builds a candidate, tests installs and voice upgrades and
@@ -73,8 +83,9 @@ Hugging Face cache. If setup fails, free disk space or restore connectivity and
 allow the updater to retry. No user credentials are required for release assets.
 
 The 3.3.9 updater rejects changed locks before installing its own replacement.
-For incompatible revisions the generated share places three voice files under
-`vieneu/`. Installers map them back to `extension/tools/`. A client that skipped
-3.4.2 receives the new updater first. Its stamped payload hash triggers the
+Up to 3.4.2, clients also reject native assets or an expanded model inventory.
+For these revisions the generated share places the three voice files under
+`vieneu/runtime-v2/`. Installers map them back to `extension/tools/`. A client that skipped
+3.4.3 receives the new updater first. Its stamped payload hash triggers the
 second pass at the same version. The first service restart on a pre-3.4.2
 installation can still require a normal sign-in.

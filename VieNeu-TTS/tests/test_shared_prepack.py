@@ -47,8 +47,18 @@ class PrepackTests(unittest.TestCase):
             self.assertIsNone(shared.try_shared(folder, 4))
             self.assertIsNone(shared.mapped_embedding(folder / "vieneu_prefill.onnx"))
 
+    def test_native_library_and_source_are_the_reviewed_pair(self):
+        folder = Path(shared.__file__).parent
+        if not (folder / "shared_prepack.cpp").is_file():
+            self.skipTest("source checkout only")
+        self.assertEqual(shared._digest(folder / "apple_arm64/_vieneu_shared.so"), shared._BRIDGE)
+        self.assertEqual(shared._digest(folder / "shared_prepack.cpp"),
+                         "a6cd036bbcfd77d6cc1c54257146a751fe6fe5a830c3bb442397ab2334b2aec3")
+
     def test_outputs_keep_the_native_pair_alive(self):
-        if not Path(shared.__file__).with_name("_vieneu_shared.so").is_file():
+        if shared.platform.system() != "Darwin" or shared.platform.machine() != "arm64":
+            self.skipTest("optional Apple Silicon integration")
+        if not (Path(shared.__file__).parent / "apple_arm64/_vieneu_shared.so").is_file():
             self.skipTest("native module is optional")
         roots = list(Path("models/hf/hub").glob("*Vie*/snapshots/61b85e3*/onnx_update"))
         if not roots:

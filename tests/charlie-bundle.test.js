@@ -54,7 +54,10 @@ with zipfile.ZipFile(sys.argv[1]) as z:
         assert voice.read("apps/openai_speech.py") == read("vieneu/openai_speech.py")
         assert b"optimized-v1" in voice.read("apps/idle_worker.py")
         assert len(json.loads(voice.read("src/vieneu/assets/voices_v3_turbo.json"))["presets"]) == json.loads(pathlib.Path(sys.argv[2]).read_bytes())["voices"]["presets"]
-        assert not any(part in f for f in voice.namelist() for part in ("__pycache__", ".git/", ".venv/", "shared_prepack", "bench", ".wav", "server.log"))
+        assert "src/vieneu/_v3_turbo_engine/shared_prepack.py" in voice.namelist()
+        assert [f for f in voice.namelist() if f.endswith(".so")] == ["src/vieneu/_v3_turbo_engine/apple_arm64/_vieneu_shared.so"]
+        assert z.getinfo("Charlie-Vietsub/vieneu/Tiet-kiem-RAM.command").external_attr >> 16 & 0o100
+        assert not any(part in f for f in voice.namelist() for part in ("__pycache__", ".git/", ".venv/", "shared_prepack.cpp", "bench", ".wav", "server.log"))
 `, zip, path.join(__dirname, "../tools/share/vieneu-model.json")]);
 });
 

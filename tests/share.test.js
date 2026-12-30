@@ -89,12 +89,12 @@ test("the pinned VieNeu model is complete, hashed, and matches the VieNeu commit
             assert.ok(Number.isInteger(f.size) && f.size > 0, f.path);
         }
     }
-    // What the server loads at start (server.log, 2026-10-07): a missing one fails offline
+    // All assets required offline, including the speaker encoder for reference audio.
     const need = {
         "pnnbao-ump/VieNeu-TTS-v3-Turbo": ["config.json", "denoiser.onnx", "onnx_update/config.json",
             "onnx_update/tokenizer.json", "onnx_update/vieneu_prefill.onnx", "onnx_update/vieneu_decode_step.onnx",
             "onnx_update/vieneu_acoustic_cached.onnx", "onnx_update/vieneu_backbone_shared.data",
-            "onnx_update/vieneu_v3_heads.npz"],
+            "onnx_update/vieneu_v3_heads.npz", "speaker_encoder.onnx"],
         "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX": ["codec_browser_onnx_meta.json",
             "moss_audio_tokenizer_decode_full.onnx", "moss_audio_tokenizer_decode_shared.data",
             "moss_audio_tokenizer_decode_step.onnx", "moss_audio_tokenizer_encode.onnx",
@@ -119,18 +119,30 @@ const PY = ["python3", "python"].find(p => spawnSync(p, ["--version"]).status ==
 const py = (args, opts = {}) => spawnSync(PY, args, {
     encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", DPD_MODEL_URL: "" }, ...opts });
 
+test("only the original upstream pair uses separate tags for the two inventories", () => {
+    const turbo = { revision: "61b85e3d937fbbacb387714180e8182823512523", files: [] };
+    const moss = { revision: "ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae", files: [] };
+    const pin = { repos: [turbo, moss] };
+    assert.equal(releaseTag(pin), "vieneu-model-61b85e3-ceff0d0");
+    turbo.files.push({ path: "speaker_encoder.onnx" });
+    assert.equal(releaseTag(pin), "vieneu-model-61b85e3-ceff0d0-full");
+    turbo.revision = "f".repeat(40);
+    assert.equal(releaseTag(pin), "vieneu-model-fffffff-ceff0d0");
+});
+
 test("the pin names a release whose flat asset names are unique and derived from repo + path", () => {
     const pin = JSON.parse(R("tools/share/vieneu-model.json"));
     assert.equal(pin.release.repo, "mrthanhduy2000/Charlie-Vietsub");
     // Both revisions in the tag: a change to either repo alone never overwrites older assets
     assert.equal(pin.release.tag, releaseTag(pin));
-    assert.match(pin.release.tag, /^vieneu-model-[0-9a-f]{7}-[0-9a-f]{7}$/);
+    assert.match(pin.release.tag, /^vieneu-model-[0-9a-f]{7}-[0-9a-f]{7}(?:-full)?$/);
     const names = pin.repos.flatMap(r => r.files.map(f => {
         assert.equal(f.asset, assetName(r.repo, f.path), f.path);
         assert.match(f.asset, /^[A-Za-z0-9._-]+$/, `${f.asset} must be flat and plain`);
         return f.asset;
     }));
-    assert.equal(names.length, 15);
+    assert.equal(names.length, 16);
+    assert.equal(pin.localCopy.bytes, pin.repos.flatMap(r => r.files).reduce((n, f) => n + f.size, 0));
     assert.equal(new Set(names).size, names.length, "asset names collide");
     // The release plan uploads exactly these, at the pinned sizes, with the attribution
     const plan = releaseAssets(pin, "/hf");
@@ -164,9 +176,24 @@ test("both installers install the model with VieNeu's Python after uv sync and b
     assert.ok(m[0] < m[1] && m[1] < m[2], "mac: uv sync, then the model, then the server");
     const w = order(win, ["& $uv sync", "\"$VnDir\\.venv\\Scripts\\python.exe\" \"$ExtDir\\tools\\vieneu-pin.py\" --install", "Invoke-Autostart $null"]);
     assert.ok(w[0] < w[1] && w[1] < w[2], "windows: uv sync, then the model, then the server");
-    // A failed model install warns and goes on (the server then fetches it itself): never die/throw
-    assert.match(mac, /if ! "\$VN_DIR\/\.venv\/bin\/python" "\$EXT_DIR\/tools\/vieneu-pin\.py" --install[^\n]*then\n\s+if \[\[ -f/);
-    assert.doesNotMatch(win.slice(w[1], w[2]), /\bthrow\b/);
+    // Published share trees relocate the archive and pin for older clients.
+    // Each installer must restore the complete set before installing it.
+    const payloadMac = order(mac, ['PAYLOAD="$SRC/vieneu/runtime-v2"', 'PAYLOAD="$SRC/vieneu"',
+        'for f in vieneu-runtime.zip vieneu-runtime.sha256 vieneu-model.json', 'cp "$PAYLOAD/$f" "$STAGE/current/tools/$f"']);
+    const payloadWin = order(win, ['$payload = "$src\\vieneu\\runtime-v2"', '$payload = "$src\\vieneu"',
+        "'vieneu-runtime.zip', 'vieneu-runtime.sha256', 'vieneu-model.json'", '-Destination "$stage\\current\\tools\\$file"']);
+    for (const positions of [[...payloadMac, m[1]], [...payloadWin, w[1]]]) {
+        assert.deepEqual(positions, [...positions].sort((a, b) => a - b), "v2, legacy, stage payload, install");
+    }
+    // A full archive or trained voice must stop on a failed install or missing receipt.
+    // The stock online installer can still try the upstream fallback.
+    assert.match(mac, /-d "\$SRC\/model-files" \]\]; then\s+REQUIRE_PIN=1/);
+    assert.match(mac, /pin\["release"\]\.get\("version"\).*r\.get\("githubOnly"\)/);
+    assert.match(mac.slice(m[1], m[2]), /if \[\[ \$REQUIRE_PIN == 1 \]\]; then\s+die [^\n]+\s+elif \[\[ -f/);
+    assert.match(mac.slice(m[1], m[2]), /\$REQUIRE_PIN == 1 && \$PINNED != 1 \]\]; then die/);
+    assert.match(win, /\$requirePin = \$full -or \$pin\.release\.version -or \(\$pin\.repos\.githubOnly -contains \$true\)/);
+    assert.match(win.slice(w[1], w[2]), /if \(\$requirePin -and \(\$pinCode -ne 0 -or -not \$pinned\)\) \{\s+throw/);
+    assert.match(win.slice(w[1], w[2]), /if \(\$pinCode -ne 0\) \{\s+if \(\$pinned\)/);
     // Shared Hugging Face caches can belong to other applications.
     assert.doesNotMatch(mac, /\.cache\/huggingface\/hub\/models--/);
     assert.doesNotMatch(win, /models--pnnbao-ump--\*/);

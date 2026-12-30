@@ -187,13 +187,14 @@ rule and the pin, and runs the start lines, the downloads, the updater and the p
 Test the Mac installer locally only with `DPD_NO_AUTOSTART=1` and outside the
 sandbox (it cannot reach 127.0.0.1).
 
-**Bundled VieNeu (3.4.2).** Edit `VieNeu-TTS/` in this repository. Only the API,
+**Bundled VieNeu (3.4.3).** Edit `VieNeu-TTS/` in this repository. Only the API,
 idle worker, Python modules in `src/vieneu` and `src/vieneu_utils`, pinned catalog,
 CPU packaging metadata, lockfile and notices ship. New modules in both packages
 are discovered automatically. Explicitly select new entry points and data files in
 the bundle and updater. Use the deployed FP32 worker and deferred sessions.
-Exclude local experiments, recordings, custom voices, environment files, developer data and
-shared prepack. Never replace this code with an upstream clone or depend on private GitHub access.
+The Apple Silicon opt-in includes only the pinned native module and FP32 matrix
+table. Direct users to `vieneu/Tiet-kiem-RAM.command` in the full ZIP. Never ship
+private recordings, unreviewed voices, intermediate models or environment files. Never replace this code with an upstream clone or depend on private GitHub access.
 `tools/charlie-bundle.py runtime` builds the reproducible ZIP and SHA-256 alongside the extension
 tools. The one-command installers verify and deploy it. For the complete release, pass
 `installer Charlie-Vietsub.zip --share <fresh-build> --models <hf-root-or-flat-release-assets>`

@@ -10,6 +10,43 @@ const { execFileSync, spawnSync } = require("node:child_process");
 const python = ["python3", "python"].find(p =>
     spawnSync(p, ["-c", "import sys; sys.exit(sys.version_info < (3, 9))"]).status === 0);
 const options = { skip: !python && "requires Python 3.9+", timeout: 60000 };
+test("the release builder hides incompatible payloads from older updater generations", options, t => {
+    const temp = fs.mkdtempSync(path.join(os.tmpdir(), "voice-bridge-"));
+    t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+    const code = String.raw`
+import json, runpy, sys, zipfile
+from pathlib import Path
+bridge = runpy.run_path(sys.argv[1])["bridge_payload"]
+names = {"vieneu-runtime.zip", "vieneu-runtime.sha256", "vieneu-model.json"}
+engine = "src/vieneu/_v3_turbo_engine/"
+for index, extra in enumerate([None, "speaker_encoder.onnx",
+                               engine+"fp32_matrices.json", engine+"apple_arm64/_vieneu_shared.so"]):
+    root = Path(str(index))
+    tools, legacy = root / "extension/tools", root / "vieneu"
+    tools.mkdir(parents=True)
+    legacy.mkdir()
+    (legacy / "openai_speech.py").write_bytes(b"# legacy dispatcher")
+    files = [{"path":"speaker_encoder.onnx"}] if index == 1 else []
+    (tools / "vieneu-model.json").write_text(json.dumps({"repos":[{"files":files}]}))
+    (tools / "vieneu-runtime.sha256").write_bytes(b"checksum")
+    with zipfile.ZipFile(tools / "vieneu-runtime.zip", "w") as z:
+        for f in (".python-version", "pyproject.toml", "uv.lock"):
+            z.writestr(f,b"changed")
+        if index >= 2:
+            z.writestr(extra,b"new runtime data")
+    before = {name:(tools/name).read_bytes() for name in names}
+    bridge(root)
+    dest = legacy / "runtime-v2" if extra else legacy
+    assert {name:(dest/name).read_bytes() for name in names} == before
+    assert not any((tools/name).exists() for name in names)
+    if extra:
+        assert not any((legacy/name).exists() for name in names)
+    assert (legacy/"openai_speech.py").read_bytes()==b"# legacy dispatcher"
+`;
+    execFileSync(python, ["-IB", "-", path.resolve(__dirname, "../tools/voice-release.py")],
+        { cwd: temp, input: code, encoding: "utf8", timeout: 15000 });
+});
+
 const engine = "VieNeu-TTS/src/vieneu/speech.py";
 const builder = `
 const fs = require("node:fs");

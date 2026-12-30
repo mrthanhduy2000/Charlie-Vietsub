@@ -55,8 +55,16 @@ function readPin() {
 
 // Same rule as asset_name() in tools/vieneu-pin.py: release assets cannot hold folders
 const assetName = (repo, file) => repo.split("/").pop() + "__" + file.replace(/\//g, "__");
-// Same rule as release_tag(): both revisions, so a change to either never overwrites older assets
-const releaseTag = pin => "vieneu-model-" + pin.repos.map(r => r.revision.slice(0, 7)).join("-");
+// Match release_tag() in vieneu-pin.py. Keep the historical 15-file
+// release addressable while distributing the full upstream catalog.
+function releaseTag(pin) {
+    const base = "vieneu-model-" + pin.repos.map(r => r.revision.slice(0, 7)).join("-");
+    const [turbo, moss] = pin.repos;
+    const original = pin.repos.length === 2 && !turbo.githubOnly && !moss.githubOnly &&
+        turbo.revision === "61b85e3d937fbbacb387714180e8182823512523" &&
+        moss.revision === "ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae";
+    return original && turbo.files.some(f => f.path === "speaker_encoder.onnx") ? base + "-full" : base;
+}
 
 // Attribution for what the share repo and its model release redistribute (Apache 2.0, section 4)
 function notice(pin) {
@@ -136,6 +144,7 @@ function writeBundle(out) {
     fs.writeFileSync(updater, stamped);
     // 3.1 updaters still read this path. Source it from the exact same file as the ZIP.
     copy(path.join(ROOT, "VieNeu-TTS/apps/openai_speech.py"), path.join(out, "vieneu/openai_speech.py"));
+    copy(path.join(SHARE, "Tiet-kiem-RAM.command"), path.join(out, "vieneu/Tiet-kiem-RAM.command"));
     const checks = ".github/workflows/install-test.yml";
     copy(path.join(ROOT, checks), path.join(out, checks));
     for (const f of SHARE_FILES) {
@@ -151,7 +160,7 @@ function writeBundle(out) {
     }
     fs.writeFileSync(path.join(out, "NOTICE"), notice(pin));
     fs.writeFileSync(path.join(out, ".gitattributes"), "* -text\n");
-    for (const f of ["install-mac.sh", "Cai-Charlie.command", "extension/tools/vieneu-autostart.command"]) fs.chmodSync(path.join(out, f), 0o755);
+    for (const f of ["install-mac.sh", "Cai-Charlie.command", "vieneu/Tiet-kiem-RAM.command", "extension/tools/vieneu-autostart.command"]) fs.chmodSync(path.join(out, f), 0o755);
     return JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8")).version;
 }
 

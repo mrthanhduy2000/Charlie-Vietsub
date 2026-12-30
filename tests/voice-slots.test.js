@@ -173,6 +173,80 @@ function scenario(name, body, skip = false) {
     });
 }
 
+scenario("a 15-file client installs the updater first, then the exact runtime-v2 at the same version", `
+import io, runpy
+encoder = next(item for item in pin0["repos"][0]["files"] if item["path"] == "speaker_encoder.onnx")
+pin0["repos"][0]["files"].remove(encoder)
+Path(installed.file_path(hf,pin0["repos"][0],encoder)).unlink()
+write(hf/installed.MARKER, installed.marker_text(pin0).encode())
+write(ext/"tools/vieneu-model.json",json.dumps(pin0).encode())
+base_trees["models"] = tree(base/"models")
+assert installed.quick_ok(pin0,hf)
+share = root/"share"
+pin, files = package(share/"extension","2.0.0", code=2)
+write(share/"vieneu/openai_speech.py", files[server])
+tools = share/"extension/tools"
+native = "src/vieneu/_v3_turbo_engine/apple_arm64/_vieneu_shared.so"
+matrix = "src/vieneu/_v3_turbo_engine/fp32_matrices.json"
+archive = tools/"vieneu-runtime.zip"
+with zipfile.ZipFile(archive,"a") as z:
+    z.writestr(native,b"native-code")
+    z.writestr(matrix,b"[]")
+write(tools/"vieneu-runtime.sha256",sha(archive.read_bytes()).encode())
+digest = sha(b"".join((tools/name).read_bytes() for name in u.PAYLOAD))
+write(tools/source.name,source.read_bytes().replace(b'EXPECTED_PAYLOAD = ""',
+    ('EXPECTED_PAYLOAD = "'+digest+'"').encode()))
+runpy.run_path(str(project/"tools/voice-release.py"))["bridge_payload"](share)
+def package_bytes(bad=False):
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream,"w") as z:
+        for p in share.rglob("*"):
+            if p.is_file():
+                data = p.read_bytes()
+                if bad and p.name=="vieneu-model.json": data += b" "
+                z.writestr("Charlie-share/"+p.relative_to(share).as_posix(),data)
+    return stream.getvalue()
+def remote(url, timeout):
+    if url.endswith("manifest.json"):
+        return io.BytesIO((share/"extension/manifest.json").read_bytes())
+    return io.BytesIO(package_bytes())
+u.fetch = remote
+members = u.members
+def old_members(bundle):
+    # Up through 3.4.2 only extension/ and direct children of vieneu/ are read.
+    for name, info in members(bundle):
+        if "/vieneu/runtime-v2/" not in name:
+            yield name, info
+with patch.object(u,"members",old_members), patch.object(u,"pin_tool",side_effect=AssertionError("old validator")):
+    assert u.stage("2.0.0")
+    assert not any((stage/"tools"/f).exists() for f in u.PAYLOAD)
+    u.apply(ext)
+assert u.manifest_version(ext)=="2.0.0" and not events and not selected.exists()
+assert json.loads((ext/"tools/vieneu-model.json").read_bytes())==pin0
+# Reload the newly installed updater just like the scheduled second pass.
+u = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(u)
+assert u.EXPECTED_PAYLOAD==digest and u.needs_payload(ext)
+u.fetch = lambda *args: io.BytesIO(package_bytes(bad=True))
+fails(lambda:u.stage("2.0.0"),(ValueError,))
+assert not stage.exists() and not events
+u.fetch = remote
+u.browser_running = lambda folder: True
+u.main()
+assert stage.exists() and u.needs_payload(ext) and not selected.exists()
+u.browser_running = lambda folder: False
+u.main()
+slot = active(pin,"2.0.0",False)
+assert not u.needs_payload(ext) and events == [("probe",slot)]
+assert (slot/native).read_bytes()==b"native-code" and (slot/matrix).read_bytes()==b"[]"
+assert Path(installed.file_path(slot/"models/hf",pin["repos"][0],encoder)).read_bytes() == (mirror/encoder["asset"]).read_bytes()
+assert not u.voice_file(native.replace("arm64","intel"))
+assert not u.voice_file(native.replace("_vieneu_shared","unrelated"))
+assert not u.voice_file(matrix.replace("fp32","other"))
+u.keep_model_current()
+assert events==[("probe",slot)]
+`);
+
 scenario("model-only updates verify an isolated candidate, commit last, and reuse the selected generation", `
 pin, files = package(stage, "1.0.1", weights=2)
 assert u.voice_changes(stage, preview=True) == []

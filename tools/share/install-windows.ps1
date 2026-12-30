@@ -100,7 +100,9 @@ function Assert-Archive($path, $voice) {
                 throw 'Goi cai chua duong dan khong hop le hoac trung nhau.'
             }
             $seen[$name] = $true
-            if ($voice -and $name -cnotmatch '^(\.python-version|uv\.lock|pyproject\.toml|LICENSE|README_PYPI\.md|NOTICE|apps/[A-Za-z0-9_]+\.py|src/([A-Za-z0-9_]+/)+[A-Za-z0-9_]+\.py|src/vieneu/assets/voices_v3_turbo\.json)\z') {
+            if ($voice -and $name -cnotin @('src/vieneu/_v3_turbo_engine/fp32_matrices.json',
+                    'src/vieneu/_v3_turbo_engine/apple_arm64/_vieneu_shared.so') -and
+                $name -cnotmatch '^(\.python-version|uv\.lock|pyproject\.toml|LICENSE|README_PYPI\.md|NOTICE|apps/[A-Za-z0-9_]+\.py|src/([A-Za-z0-9_]+/)+[A-Za-z0-9_]+\.py|src/vieneu/assets/voices_v3_turbo\.json)\z') {
                 throw 'Goi giong Charlie chua tep khong hop le.'
             }
         }
@@ -209,15 +211,27 @@ try {
     }
     if (-not (Test-CharlieExtension "$src\extension")) { throw 'Goi cai khong co du tep Charlie Vietsub.' }
 
+    $payload = "$src\extension\tools"
+    foreach ($dir in @("$src\vieneu", "$src\vieneu\runtime-v2")) {
+        if ((Test-Path -LiteralPath $dir) -and ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Thu muc goi giong khong hop le.'
+        }
+    }
+    if (Test-Path -LiteralPath "$src\vieneu\runtime-v2" -PathType Container) {
+        $payload = "$src\vieneu\runtime-v2"
+    } elseif (Test-Path -LiteralPath "$src\vieneu\vieneu-runtime.zip" -PathType Leaf) {
+        $payload = "$src\vieneu"
+    }
     # Validate the included runtime before modifying the installed extension or stopping the server.
     if ($withVoice) {
         if ((Test-Path -LiteralPath $VnDir) -and -not $ownedVoice) {
             throw "Thu muc $VnDir da co san nhung khong do bo cai nay tao. Bo cai khong ghi de no."
         }
-        $payload = if (Test-Path -LiteralPath "$src\vieneu\vieneu-runtime.zip") { "$src\vieneu" } else { "$src\extension\tools" }
         $runtime = "$payload\vieneu-runtime.zip"
         $sum = "$payload\vieneu-runtime.sha256"
-        if (-not (Test-Path -LiteralPath $runtime -PathType Leaf) -or -not (Test-Path -LiteralPath $sum -PathType Leaf)) {
+        if (-not (Test-Path -LiteralPath $runtime -PathType Leaf) -or -not (Test-Path -LiteralPath $sum -PathType Leaf) -or
+            ((Get-Item -LiteralPath $runtime -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            ((Get-Item -LiteralPath $sum -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Bo cai thieu goi giong Charlie. Hay tai lai bo cai day du.'
         }
         $expected = (Get-Content -LiteralPath $sum -Raw).Trim()
@@ -249,7 +263,7 @@ try {
     $stage = Join-Path ([IO.Path]::GetDirectoryName($ExtDir)) ('.charlie-stage-' + [Guid]::NewGuid().ToString('N'))
     [IO.Directory]::CreateDirectory($stage) | Out-Null
     Copy-Item -LiteralPath "$src\extension" -Destination "$stage\current" -Recurse -Force
-    if ($withVoice -and $payload -eq "$src\vieneu") {
+    if ($payload -ne "$src\extension\tools") {
         foreach ($file in @('vieneu-runtime.zip', 'vieneu-runtime.sha256', 'vieneu-model.json')) {
             $srcFile = Get-Item -LiteralPath "$payload\$file" -Force
             if ($srcFile.PSIsContainer -or ($srcFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe voice package' }
@@ -321,15 +335,18 @@ try {
             }
         }
 
-        # The voice model (~600 MB), pinned and checked file by file (size + sha256): from this
-        # project's GitHub release, else from Hugging Face at the pinned revision. A failure is not
-        # fatal: without the marker the server fetches the model itself, as before, and the
-        # background updater tries again. Python prints everything on stdout; 'Continue' keeps 5.1
+        # Only the stock online installer may continue without a verified pin.
+        # Python prints everything on stdout. 'Continue' keeps 5.1
         # from turning a stray native stderr line into a fatal error. Write-Host, not Out-Host: the
         # install test captures it (6>&1) to see that a re-run downloads nothing.
+        $pin = Get-Content -LiteralPath "$ExtDir\tools\vieneu-model.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        $full = Test-Path -LiteralPath "$src\model-files" -PathType Container
+        $requirePin = $full -or $pin.release.version -or ($pin.repos.githubOnly -contains $true)
         $previousModelUrl = $env:DPD_MODEL_URL
+        $previousNoHf = $env:DPD_MODEL_NO_HF
         try {
-            if ((Test-Path -LiteralPath "$src\model-files" -PathType Container) -and -not $previousModelUrl) {
+            if ($full) { $env:DPD_MODEL_NO_HF = '1' }
+            if ($full -and -not $previousModelUrl) {
                 Say 'Dang kiem tra va cai mo hinh giong co san trong bo cai...'
                 $env:DPD_MODEL_URL = & "$VnDir\.venv\Scripts\python.exe" -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$src\model-files"
                 if ($LASTEXITCODE -ne 0) { throw 'Khong doc duoc duong dan mo hinh trong bo cai.' }
@@ -341,8 +358,14 @@ try {
                 & "$VnDir\.venv\Scripts\python.exe" "$ExtDir\tools\vieneu-pin.py" --install --vieneu $VnDir | ForEach-Object { Write-Host $_ }
                 $LASTEXITCODE
             }
-        } finally { $env:DPD_MODEL_URL = $previousModelUrl }
+        } finally {
+            $env:DPD_MODEL_URL = $previousModelUrl
+            $env:DPD_MODEL_NO_HF = $previousNoHf
+        }
         $pinned = Test-Path (Join-Path $VnDir $PinMark)
+        if ($requirePin -and ($pinCode -ne 0 -or -not $pinned)) {
+            throw 'Khong cai duoc dung mo hinh giong Charlie. Hay kiem tra bo cai va dung luong o dia roi thu lai.'
+        }
         if ($pinCode -ne 0) {
             if ($pinned) { Say 'CANH BAO: chua tai duoc ban mo hinh giong moi. Giong van dung ban da khoa truoc do; bo tu cap nhat se thu lai sau.' }
             else { Say 'CANH BAO: chua tai duoc mo hinh giong. Giong van chay: VieNeu tu tai mo hinh tu Hugging Face khi khoi dong, va bo tu cap nhat se thu lai sau.' }

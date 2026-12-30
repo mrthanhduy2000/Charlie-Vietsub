@@ -24,12 +24,13 @@ MOSS = "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX"
 CATALOG = "src/vieneu/assets/voices_v3_turbo.json"
 LICENSE = "LICENSE-Apache-2.0.txt"
 MANIFEST = "vieneu-model.json"
+_ENCODER = "speaker_encoder.onnx"
 # A pin alone cannot authorize uploading a new path, even if accidentally edited.
 APPROVED = {
     TURBO: {"config.json", "denoiser.onnx", "onnx_update/config.json",
             "onnx_update/tokenizer.json", "onnx_update/vieneu_acoustic_cached.onnx",
             "onnx_update/vieneu_backbone_shared.data", "onnx_update/vieneu_decode_step.onnx",
-            "onnx_update/vieneu_prefill.onnx", "onnx_update/vieneu_v3_heads.npz"},
+            "onnx_update/vieneu_prefill.onnx", "onnx_update/vieneu_v3_heads.npz", _ENCODER},
     MOSS: {"codec_browser_onnx_meta.json", "moss_audio_tokenizer_decode_full.onnx",
            "moss_audio_tokenizer_decode_shared.data", "moss_audio_tokenizer_decode_step.onnx",
            "moss_audio_tokenizer_encode.data", "moss_audio_tokenizer_encode.onnx"},
@@ -55,8 +56,22 @@ def identity(value):
     return digest(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
 
 
+# Only the original upstream pair has two public inventories at the same
+# revisions. Never publish a new asset over the original 15-file release.
+_ORIGINAL_REVISIONS = ("61b85e3d937fbbacb387714180e8182823512523",
+                       "ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae")
+
+
+def _original_pair(pin):
+    return (tuple(r["revision"] for r in pin["repos"]) == _ORIGINAL_REVISIONS
+            and not any(r.get("githubOnly") for r in pin["repos"]))
+
+
 def tag(pin):
-    return "vieneu-model-" + "-".join(r["revision"][:7] for r in pin["repos"])
+    base = "vieneu-model-" + "-".join(r["revision"][:7] for r in pin["repos"])
+    if _original_pair(pin) and any(f["path"] == _ENCODER for f in pin["repos"][0]["files"]):
+        return base + "-full"
+    return base
 
 
 def asset(repo, path):

@@ -1498,7 +1498,12 @@ queue (`localSerial` / `localPump`) with an adaptive timeout and one retry. Its 
 
 First stop when there is no voice at all: `curl 127.0.0.1:8000/health`.
 
-**Pinned model (2026-10-10, the author's machine only).** Where a voice lives: the 25 preset voices
+**Current distribution (3.4.3).** The original 15 model files below now ship
+alongside the same revision's `speaker_encoder.onnx`, bringing the total to
+636,939,541 bytes. The first 16-file release leaves the upstream weights
+and 25 presets unchanged. See VOICE-RELEASE.md for the managed delivery process.
+
+**Historical pinned model (2026-10-10, the author's machine only).** Where a voice lives: the 25 preset voices
 are 266 numbers each (192 `speaker_emb` + 74 `codes`) in the VieNeu *code*,
 `src/vieneu/assets/voices_v3_turbo.json` (180 KB, pinned with the code at `d350c63`). The 580 MB
 shared by all voices is the *model*, which VieNeu fetches from Hugging Face (`pnnbao-ump/VieNeu-TTS-v3-Turbo`

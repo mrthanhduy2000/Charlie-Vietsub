@@ -12,8 +12,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 VOICE = ROOT.parent / "VieNeu-TTS"
 PIN = ROOT / "share" / "vieneu-model.json"
-# Development-only native experiment, never activated in the distributed runtime.
-EXPERIMENT = "src/vieneu/_v3_turbo_engine/shared_prepack.py"
+# Only these two non-Python engine files are approved for the Apple Silicon opt-in.
+ENGINE = "src/vieneu/_v3_turbo_engine/"
+BRIDGE = ENGINE + "apple_arm64/_vieneu_shared.so"
+TABLE = ENGINE + "fp32_matrices.json"
 CORE = ("apps/idle_worker.py", "apps/openai_speech.py",
         "src/vieneu/_v3_turbo_engine/onnx_runtime_lite.py")
 PRESETS = "src/vieneu/assets/voices_v3_turbo.json"
@@ -38,12 +40,12 @@ def make_runtime(out):
     pin = json.loads(PIN.read_bytes())["voices"]
     files = {name: src / name for name in META}
     files["apps/openai_speech.py"] = VOICE / "apps" / "openai_speech.py"
+    for name in (BRIDGE, TABLE):
+        files[name] = src / name
     # New engine and text front-end modules are discovered automatically. Samples,
-    # local configs, notebooks, experimental native code and model caches stay out.
+    # local configs, notebooks, unlisted native code and model caches stay out.
     for p in (src / "src").rglob("*.py"):
         name = p.relative_to(src).as_posix()
-        if name == EXPERIMENT:
-            continue
         if not re.fullmatch(r"src/(?:vieneu|vieneu_utils)/(?:[a-zA-Z0-9_]+/)*[a-zA-Z0-9_]+\.py", name):
             raise ValueError("Unknown module " + name)
         files[name] = p
@@ -57,6 +59,12 @@ def make_runtime(out):
             if path.is_symlink() or not path.resolve().is_relative_to(VOICE.resolve()):
                 raise ValueError("Invalid voice path " + name)
             data = path.read_bytes()
+            if name in (BRIDGE, TABLE):
+                key = "_BRIDGE" if name == BRIDGE else "_MATRIX_DIGEST"
+                source = (src / (ENGINE + "shared_prepack.py")).read_text(encoding="utf-8")
+                expected = re.search(r'^' + key + r' = "([a-f0-9]{64})"$', source, re.M)
+                if not expected or hashlib.sha256(data).hexdigest() != expected[1]:
+                    raise ValueError("Review and re-pin the Apple Silicon accelerator: " + name)
             if name == "pyproject.toml":
                 # Keep the developer's optional web tools in the source tree.
                 # Package only the CPU server. All dependency declarations and the
@@ -72,7 +80,7 @@ where = ["src", "."]
 include = ["vieneu*", "vieneu_utils*", "apps*"]
 
 [tool.setuptools.package-data]
-vieneu = ["assets/voices_v3_turbo.json"]
+vieneu = ["assets/voices_v3_turbo.json", "_v3_turbo_engine/fp32_matrices.json", "_v3_turbo_engine/apple_arm64/_vieneu_shared.so"]
 
 """
                 data = (text[:start] + build + text[end:]).encode("utf-8")
@@ -94,7 +102,7 @@ def make_installer(share, source, out):
     prefix = "Charlie-Vietsub/"
     paths = [share / n for n in ("Cai-Charlie.cmd", "Cai-Charlie.command", "install-mac.sh",
              "install-windows.ps1", "README.md", "NOTICE", "LICENSE-Apache-2.0.txt",
-             "vieneu/openai_speech.py")]
+             "vieneu/openai_speech.py", "vieneu/Tiet-kiem-RAM.command")]
     paths.extend(sorted(p for p in (share / "extension").rglob("*") if p.is_file()))
     if out.exists():
         raise FileExistsError(out)
@@ -129,14 +137,28 @@ def make_installer(share, source, out):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=["runtime", "installer"])
+    parser.add_argument("kind", choices=["runtime", "installer", "extension"])
     parser.add_argument("out", type=Path)
     parser.add_argument("--share", type=Path)
     parser.add_argument("--models", type=Path)
     args = parser.parse_args()
     if args.kind == "runtime":
         make_runtime(args.out)
-    elif args.share and args.models:
+    elif args.kind == "extension" and args.share:
+        # The share splits off the new voice payload for legacy updaters.
+        # Archive only after restoring all three files into extension/tools.
+        root = args.share / "extension"
+        for path in ("manifest.json", "tools/vieneu-model.json", "tools/vieneu-runtime.zip", "tools/vieneu-runtime.sha256"):
+            if not (root / path).is_file():
+                raise ValueError("Incomplete standalone extension " + path)
+        with zipfile.ZipFile(args.out, "x") as z:
+            for path in sorted(root.rglob("*")):
+                if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+                    raise ValueError("Invalid extension member")
+                if path.is_file():
+                    name = path.relative_to(root).as_posix()
+                    z.writestr(entry(name, name.endswith(".command")), path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+    elif args.kind == "installer" and args.share and args.models:
         make_installer(args.share, args.models, args.out)
     else:
         parser.error("installer requires --share and --models")

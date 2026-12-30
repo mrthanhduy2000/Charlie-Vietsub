@@ -59,6 +59,8 @@ START_TOKEN = "pinned_ok"
 OUR_MARK = ".dichphude-vieneu"              # the installer made this VieNeu folder
 # Core modules are mandatory. New helpers in these same packages ship automatically.
 PRESETS = "src/vieneu/assets/voices_v3_turbo.json"
+VOICE_ASSETS = {PRESETS, "src/vieneu/_v3_turbo_engine/fp32_matrices.json",
+                "src/vieneu/_v3_turbo_engine/apple_arm64/_vieneu_shared.so"}
 DEPS = {"uv.lock", "pyproject.toml", ".python-version"}
 METADATA = DEPS | {"LICENSE", "NOTICE", "README_PYPI.md"}
 TOOLS = {"tools/" + n for n in (
@@ -266,7 +268,7 @@ def extension_file(name):
 
 
 def voice_file(name):
-    return name == PRESETS or re.fullmatch(
+    return name in VOICE_ASSETS or re.fullmatch(
         r"(?:apps|src/(?:vieneu|vieneu_utils))/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py", name)
 
 
@@ -286,7 +288,8 @@ def members(bundle):
             yield name, info
 
 
-# 3.3.9 refuses any runtime with a different lock before updating its updater.
+# 3.3.9 rejects a different lock. Up through 3.4.2 clients also reject
+# new model asset names and native modules before updating the updater.
 # The share builder separates those payloads. An older client first receives
 # the updater, then picks up the matching runtime at the same Charlie version.
 EXPECTED_PAYLOAD = ""
@@ -329,6 +332,8 @@ def stage(remote):
                     raise ValueError("multiple share roots")
                 if rel == "vieneu/openai_speech.py":
                     target = ".openai_speech.py"
+                elif rel.startswith("vieneu/runtime-v2/") and rel.removeprefix("vieneu/runtime-v2/") in PAYLOAD:
+                    target = "tools/" + rel.removeprefix("vieneu/runtime-v2/")
                 elif rel.startswith("vieneu/") and rel[7:] in PAYLOAD:
                     target = "tools/" + rel[7:]
                 elif rel.startswith("extension/"):
@@ -346,6 +351,8 @@ def stage(remote):
             log("share version mismatch; will retry")
             return False
         inspect_extension(new)
+        if remote == manifest_version(ext_dir()) and needs_payload(new):
+            raise ValueError("same-version voice package differs from installed updater")
         voice_changes(new, new / ".openai_speech.py", preview=True)
         discard_stage()
         os.replace(new, STAGE)

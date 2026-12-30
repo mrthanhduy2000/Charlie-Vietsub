@@ -40,17 +40,28 @@ def remote_heads():
 
 
 def bridge_payload(folder):
-    # The first bundled updater checks these exact dependency files before
-    # accepting any newer updater. Keep its normal path while still compatible.
+    # 3.3.9 checks dependencies and 3.4.0-3.4.2 enforce the original asset
+    # list before replacing their own updater. Keep incompatible payloads in
+    # a path only the new updater reads on its second, same-version pass.
     tools = folder / "extension/tools"
     if not (tools / "vieneu-runtime.zip").exists():
         return
     with zipfile.ZipFile(tools / "vieneu-runtime.zip") as runtime:
         data = b"\0".join(runtime.read(name) for name in (".python-version", "pyproject.toml", "uv.lock"))
-    identity = hashlib.sha256(data + b"\0" + (tools / "vieneu-model.json").read_bytes()).hexdigest()
-    if identity != "4b174b90b33ba69522d00bcb53bdd649c3c604a6db89e500288b2e2c6678b754":
-        for name in ("vieneu-runtime.zip", "vieneu-runtime.sha256", "vieneu-model.json"):
-            (tools / name).rename(folder / "vieneu" / name)
+        native = any(name in runtime.namelist() for name in (
+            "src/vieneu/_v3_turbo_engine/fp32_matrices.json",
+            "src/vieneu/_v3_turbo_engine/apple_arm64/_vieneu_shared.so"))
+    pin = (tools / "vieneu-model.json").read_bytes()
+    encoder = any(item["path"] == "speaker_encoder.onnx"
+                  for repo in json.loads(pin)["repos"] for item in repo["files"])
+    dest = folder / "vieneu"
+    if native or encoder:
+        dest = dest / "runtime-v2"
+    elif hashlib.sha256(data + b"\0" + pin).hexdigest() == "4b174b90b33ba69522d00bcb53bdd649c3c604a6db89e500288b2e2c6678b754":
+        return
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in ("vieneu-runtime.zip", "vieneu-runtime.sha256", "vieneu-model.json"):
+        (tools / name).rename(dest / name)
 
 
 def build_tree():

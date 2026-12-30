@@ -106,10 +106,12 @@ jobs:
           python3 tools/voice-release.py validate "$SOURCE" "$STAGED"
           mkdir "$RUNNER_TEMP/share" "$RUNNER_TEMP/models"
           git archive "$STAGED" | tar -x -C "$RUNNER_TEMP/share"
-          if test -f "$RUNNER_TEMP/share/vieneu/vieneu-runtime.zip"; then
-            cp "$RUNNER_TEMP/share/vieneu/"{vieneu-runtime.zip,vieneu-runtime.sha256,vieneu-model.json} "$RUNNER_TEMP/share/extension/tools/"
+          payload="$RUNNER_TEMP/share/vieneu"
+          if test -d "$payload/runtime-v2"; then payload="$payload/runtime-v2"; fi
+          if test -f "$payload/vieneu-runtime.zip"; then
+            cp "$payload/"{vieneu-runtime.zip,vieneu-runtime.sha256,vieneu-model.json} "$RUNNER_TEMP/share/extension/tools/"
           fi
-          git archive --format=zip --mtime=2020-01-01T00:00:00Z -o "vietnamese-subtitle-translator-v$VERSION.zip" "$STAGED:extension"
+          python3 tools/charlie-bundle.py extension "vietnamese-subtitle-translator-v$VERSION.zip" --share "$RUNNER_TEMP/share"
           unzip -tq "vietnamese-subtitle-translator-v$VERSION.zip"
           model_tag="$(node -p "require('./tools/share/vieneu-model.json').release.tag")"
           gh release download "$model_tag" --dir "$RUNNER_TEMP/models"
