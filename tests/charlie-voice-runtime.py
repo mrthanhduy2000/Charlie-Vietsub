@@ -38,6 +38,16 @@ class CharlieVoiceTests(unittest.TestCase):
         self.addCleanup(env.stop)
         self.api = load_api()
 
+    def test_api_finds_the_bundled_engine_without_an_editable_install(self):
+        # Some Python builds skip .pth files carrying the macOS hidden bit.
+        from importlib.machinery import PathFinder
+        with patch.object(sys, "path", [str(RUNTIME)] + [p for p in sys.path if p != str(RUNTIME / "src")]):
+            load_api()
+            for name in ("vieneu", "vieneu_utils"):
+                spec = PathFinder.find_spec(name, sys.path)
+                self.assertIsNotNone(spec)
+                self.assertEqual(Path(spec.origin).resolve(), RUNTIME / "src" / name / "__init__.py")
+
     def test_bundled_presets_match_the_model_pin(self):
         pin = json.loads((ROOT / "tools/share/vieneu-model.json").read_text(encoding="utf-8"))["voices"]
         data = (RUNTIME / pin["path"]).read_bytes()
