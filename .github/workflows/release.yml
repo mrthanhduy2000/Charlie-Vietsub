@@ -1,63 +1,135 @@
 name: release
 
-# Every push to main whose manifest.json holds a version with no tag yet gets a tag vX.Y.Z and a
-# GitHub Release carrying a ready-to-load extension zip. The release step (tools/release-changes.js)
-# is what moves the version, so this fires once per release.
 on:
   push:
     branches: [main]
-    paths: [manifest.json]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Never publish an older run after a newer push. A stale candidate stays on staging.
+concurrency:
+  group: charlie-production-release
+  cancel-in-progress: false
+
 jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && github.repository == 'mrthanhduy2000/Charlie-Vietsub'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      source: ${{ steps.stage.outputs.source }}
+      candidate: ${{ steps.stage.outputs.candidate }}
+      publish: ${{ steps.stage.outputs.publish }}
+      version: ${{ steps.stage.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - id: stage
+        env:
+          TZ: Asia/Ho_Chi_Minh
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          python3 tools/voice-release.py prepare "$GITHUB_SHA"
+
   verify:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.prepare.outputs.source }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
       - run: npm test
       - run: npm run compare
-  release:
-    needs: verify
+      - name: Check the voice API, admission queue and worker lifecycle
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uv"
+          "$RUNNER_TEMP/uv/bin/pip" install --only-binary=:all: uv==0.12.17
+          export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/voice-env"
+          "$RUNNER_TEMP/uv/bin/uv" sync --project VieNeu-TTS --frozen
+          "$UV_PROJECT_ENVIRONMENT/bin/python" tests/charlie-voice-runtime.py
+          cd VieNeu-TTS
+          "$UV_PROJECT_ENVIRONMENT/bin/python" -m unittest discover -s tests -p 'test_idle_worker.py'
+          "$UV_PROJECT_ENVIRONMENT/bin/python" -m unittest discover -s tests -p 'test_shared_prepack.py'
+
+  install:
+    needs: prepare
+    if: needs.prepare.outputs.publish == 'true'
+    uses: ./.github/workflows/install-test.yml
+    with:
+      candidate: ${{ needs.prepare.outputs.candidate }}
+
+  publish:
+    needs: [prepare, verify, install]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
+    env:
+      SOURCE: ${{ needs.prepare.outputs.source }}
+      STAGED: ${{ needs.prepare.outputs.candidate }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
+          ref: ${{ needs.prepare.outputs.source }}
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
-      - name: Tag and publish the release when the version is new
+          package-manager-cache: false
+      - name: Verify the exact tested build and package the pinned model
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(node -p "require('./manifest.json').version")
-          tag="v$version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists: nothing to do."
-            exit 0
-          fi
-          node tools/publish-share.js --out "$RUNNER_TEMP/share"
-          (cd "$RUNNER_TEMP/share/extension" && zip -qr "$GITHUB_WORKSPACE/vietnamese-subtitle-translator-$tag.zip" .)
+          python3 tools/voice-release.py validate "$SOURCE" "$STAGED"
+          mkdir "$RUNNER_TEMP/share" "$RUNNER_TEMP/models"
+          git archive "$STAGED" | tar -x -C "$RUNNER_TEMP/share"
+          git archive --format=zip --mtime=2020-01-01T00:00:00Z -o "vietnamese-subtitle-translator-v$VERSION.zip" "$STAGED:extension"
+          unzip -tq "vietnamese-subtitle-translator-v$VERSION.zip"
           model_tag="$(node -p "require('./tools/share/vieneu-model.json').release.tag")"
-          mkdir "$RUNNER_TEMP/models"
           gh release download "$model_tag" --dir "$RUNNER_TEMP/models"
           python3 tools/charlie-bundle.py installer Charlie-Vietsub.zip \
             --share "$RUNNER_TEMP/share" --models "$RUNNER_TEMP/models"
           unzip -tq Charlie-Vietsub.zip
-          gh release create "$tag" "Charlie-Vietsub.zip" "vietnamese-subtitle-translator-$tag.zip" \
-            --target "$GITHUB_SHA" --title "Charlie Vietsub $tag" \
-            --notes "Tải **[Charlie-Vietsub.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Charlie-Vietsub.zip)** để cài tiện ích kèm bộ chạy VieNeu đã tối ưu và mô hình. Giải nén, mở **Cai-Charlie.command** trên Mac chip Apple hoặc **Cai-Charlie.cmd** trên Windows x64. Cần mạng để cài thư viện lần đầu. Bản ZIP nhỏ chỉ dùng để cập nhật thủ công phần tiện ích trong thư mục cũ."
+      - name: Release and promote only after all platform tests succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tools/voice-release.py validate "$SOURCE" "$STAGED"
+          tag="v$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$SOURCE"
+          fi
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" "Charlie-Vietsub.zip" "vietnamese-subtitle-translator-$tag.zip" \
+              --target "$SOURCE" --title "Charlie Vietsub $tag" \
+              --notes "Tải **[Charlie-Vietsub.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Charlie-Vietsub.zip)** để cài tiện ích kèm VieNeu và mô hình. Giải nén, chạy **Cai-Charlie.command** trên Mac chip Apple hoặc **Cai-Charlie.cmd** trên Windows x64. Lần đầu cần mạng để cài thư viện. ZIP nhỏ dành cho cập nhật phần trình duyệt."
+          fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')" = "$SOURCE"
+          for asset in Charlie-Vietsub.zip "vietnamese-subtitle-translator-$tag.zip"; do
+            remote="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name==\"$asset\") | .digest")"
+            test "$remote" = "sha256:$(sha256sum "$asset" | cut -d ' ' -f1)"
+          done
+          python3 tools/voice-release.py validate "$SOURCE" "$STAGED"
+          git push origin "$STAGED:refs/heads/share"

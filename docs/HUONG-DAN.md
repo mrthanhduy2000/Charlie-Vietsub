@@ -252,4 +252,7 @@ lời người nói. Nó tăng tốc đọc và rút ngắn khoảng nghỉ tron
 
 **Tôi muốn dịch cả video tiếng Việt sang ngôn ngữ khác?** Tiện ích chỉ dịch sang tiếng Việt.
 
-**Cập nhật bản mới thế nào?** Cách 1: tự cập nhật. Cách 2: `git pull` rồi bấm **Tải lại** ở trang tiện ích.
+**Cập nhật bản mới thế nào?** Bộ cài tự cập nhật khi đóng hẳn trình duyệt trên máy có dịch vụ giọng.
+Khởi động lại máy chủ giọng hoặc máy tính để dùng mã giọng mới. Khi thư viện Python thay đổi, chạy lại
+bộ cài vào đúng thư mục hiện tại. Với mã nguồn, chạy `git pull` tại Charlie và bấm **Tải lại** ở trang
+tiện ích. Bản VieNeu tối ưu nằm trong thư mục con `VieNeu-TTS` của Charlie.

@@ -1,16 +1,13 @@
 #!/usr/bin/env node
 // Builds the public share repo (github.com/mrthanhduy2000/Charlie-Vietsub) that friends
 // install from: the extension's runtime files under extension/, the two installers and the patched
-// VieNeu server file. Nothing else of this private repo (docs, tests, tools, review data) goes out.
+// VieNeu server file. Development tools, test data and the training project stay out of the installer.
 //   node tools/publish-share.js                  build into ../vietnamese-subtitle-translator-share
 //   node tools/publish-share.js --stage          build, commit and push it to the share repo's branch
 //       `share-staging` only: the install test runs there, and friends' updaters (share only) never see it
 //   node tools/publish-share.js --promote        once that test is green on the staged commit, move
 //       share to it (refused while it runs, failed, or share-staging is not this checkout's commit)
-//   node tools/publish-share.js --push           build, commit and push straight to share (no test
-//       first). Every way in is refused while a shipped file differs from the share repo's last
-//       commit and the version is not higher than the one it holds (friends' updaters only take a
-//       higher version: bump first)
+//   Direct --push is retired. A main push runs the gated release workflow.
 //   node tools/publish-share.js --out DIR        build somewhere else (tests use this)
 //   node tools/publish-share.js --release-model [--dry-run] [--vieneu DIR]
 //       create or update the GitHub release that mirrors the pinned VieNeu model
@@ -39,9 +36,8 @@ const EXT_TOOLS = ["vieneu-autostart.command", "vieneu-autostart.ps1", "vieneu-a
 // Where an EXT_TOOLS file comes from, when not tools/<name>
 const EXT_TOOL_SRC = { "vieneu-model.json": "share/vieneu-model.json" };
 const SHARE_FILES = ["README.md", "Cai-Charlie.command", "Cai-Charlie.cmd", "install-mac.sh", "install-windows.ps1",
-    "vieneu/openai_speech.py", "vieneu/openai_speech.patch", LICENSE,
-    // the install test: the one-line install on clean Windows and macOS machines at every push
-    ".github/workflows/install-test.yml"];
+    LICENSE,
+];
 
 function runtimeFiles() {
     return fs.readdirSync(ROOT).filter(f => f === "manifest.json" || /\.(js|html|css)$/.test(f))
@@ -78,7 +74,7 @@ function notice(pin) {
         `   - vieneu/openai_speech.py is apps/openai_speech.py of VieNeu-TTS at commit ${pin.voices.commit},`,
         "     MODIFIED by this project (it frees a stream slot when the caller hangs up, and listens",
         "     on 127.0.0.1 unless HOST says otherwise);",
-        "     vieneu/openai_speech.patch shows every change.",
+        "     the full source with history lives in Charlie-Vietsub/VieNeu-TTS.",
         "   - extension/tools/vieneu-runtime.zip includes the optimized Charlie voice server,",
         "     deferred ONNX sessions, the idle voice worker, the Turbo presets and the required",
         "     components of the same upstream version. See LICENSE and NOTICE inside the archive.",
@@ -120,6 +116,10 @@ function writeBundle(out) {
         // cmd.exe mis-reads some LF-only batch files; the .gitattributes below keeps these bytes as-is
         if (f.endsWith(".cmd")) fs.writeFileSync(to, fs.readFileSync(to, "utf8").replace(/\r?\n/g, "\r\n"));
     }
+    // 3.1 updaters still read this path. Source it from the exact same file as the ZIP.
+    copy(path.join(ROOT, "VieNeu-TTS/apps/openai_speech.py"), path.join(out, "vieneu/openai_speech.py"));
+    const checks = ".github/workflows/install-test.yml";
+    copy(path.join(ROOT, checks), path.join(out, checks));
     for (const f of SHARE_FILES) {
         const to = path.join(out, f);
         copy(path.join(SHARE, f), to);
@@ -166,12 +166,16 @@ function checkOutputTree(out, built) {
         for (let d = path.posix.dirname(name); d !== "."; d = path.posix.dirname(d)) directories.add(d);
     }
     const existing = [];
+    const retired = "vieneu/openai_speech.patch";
+    const before = fs.existsSync(path.join(out, ".git")) ? publishedState(out) : null;
     function inspect(dir) {
         for (const name of fs.readdirSync(path.join(out, dir))) {
             const rel = dir ? dir + "/" + name : name;
             const entry = fs.lstatSync(path.join(out, rel));
             if (entry.isSymbolicLink()) throw new Error("Refusing a link inside the share output.");
             if (rel === ".git" && (entry.isDirectory() || entry.isFile())) continue;
+            if (rel === retired && entry.isFile() && entry.nlink === 1 && before?.committed &&
+                before.files.get(rel) === blobId(fs.readFileSync(path.join(out, rel)))) continue;
             if (entry.isDirectory() && directories.has(rel)) inspect(rel);
             else if (entry.isFile() && entry.nlink === 1 && desired.has(rel)) existing.push(rel);
             else throw new Error("Refusing an unknown or linked entry in the share output.");
@@ -184,7 +188,7 @@ function checkOutputTree(out, built) {
         JSON.parse(fs.readFileSync(path.join(out, manifest), "utf8")).name !== require("../manifest.json").name) {
         throw new Error("Refusing an unrecognised share output directory.");
     }
-    const prior = fs.existsSync(path.join(out, ".git")) ? publishedState(out) : null;
+    const prior = before;
     for (const name of existing) {
         const id = blobId(fs.readFileSync(path.join(out, name)));
         if (id !== desired.get(name) && (!prior?.committed || id !== prior.files.get(name))) {
@@ -200,6 +204,8 @@ function build(out) {
     try {
         const version = writeBundle(temp);
         checkOutputTree(dest, temp);
+        const obsolete = path.join(dest, "vieneu/openai_speech.patch");
+        if (fs.existsSync(obsolete)) fs.unlinkSync(obsolete); // Only the unmodified tracked legacy patch was allowed.
         for (const name of filesOnDisk(temp).keys()) copy(path.join(temp, name), path.join(dest, name));
         return version;
     } finally {
@@ -426,6 +432,10 @@ if (require.main === module) {
         console.error(check.message);
         if (pushing) process.exit(1);
     }
+    if (args.includes("--push")) {
+        console.error("Direct publication is disabled. Push main for the tested release workflow.");
+        process.exit(1);
+    }
     const version = build(out);
     console.log(`Built ${version} into ${out}`);
     if (pushing) {
@@ -437,6 +447,6 @@ if (require.main === module) {
             git("push", "origin", "HEAD:refs/heads/share-staging");
             console.log("Staged: the install test runs on staging (gh run list -R mrthanhduy2000/Charlie-Vietsub). " +
                 "When it is green: node tools/publish-share.js --promote");
-        } else git("push");
+        }
     }
 }

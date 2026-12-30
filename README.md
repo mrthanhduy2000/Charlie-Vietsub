@@ -133,8 +133,7 @@ Ví dụ trên Mac chip Apple đã có Python 3.9 trở lên và `uv`, chạy �
   ditto -x -k "$voice/vieneu-runtime.zip" "$voice"
   (cd "$voice" && uv sync --frozen)
   "$voice/.venv/bin/python" tools/vieneu-pin.py --install --vieneu "$voice"
-  cd "$voice"
-  HF_HOME="$voice/models/hf" HF_HUB_OFFLINE=1 HOST=127.0.0.1 VIENEU_QUEUE=4 VIENEU_QUEUE_TIMEOUT=20 VIENEU_IDLE_SECONDS=60 VIENEU_BACKEND=onnx VIENEU_PRECISION=fp32 .venv/bin/python -m apps.openai_speech
+  VIENEU_HOME="$voice" ./VieNeu-TTS/cst-start.command
 )
 ```
 
@@ -197,10 +196,18 @@ node tools/regress.js
 After committing the release, run `node tools/local-build.js verify` and push to
 `origin/main`. Reload the existing unpacked extension in place.
 
-Share distribution is a separate, explicitly requested step. Run
-`node tools/publish-share.js --stage` to test the build on `share-staging`.
-After the installation checks pass, `node tools/publish-share.js --promote`
-promotes that same commit to `share`.
+### Phát triển giọng đọc cùng Charlie
+
+Sửa mã giọng trong [VieNeu-TTS](VieNeu-TTS/), cùng kho với tiện ích. Mã máy chủ nằm ở
+`apps/openai_speech.py` và `apps/idle_worker.py`. Bộ đọc và xử lý văn bản nằm ở
+`src/vieneu` và `src/vieneu_utils`. Các mô-đun Python mới trong hai thư mục này được đưa vào gói tự động, trừ thử nghiệm `shared_prepack.py`.
+
+Khi đẩy thay đổi lên `main`, [quy trình phát hành](https://github.com/mrthanhduy2000/Charlie-Vietsub/actions/workflows/release.yml)
+so sánh bộ cài với bản đã phát hành. Nếu bộ cài thay đổi, quy trình tự tăng phiên bản khi cần,
+chạy kiểm thử rồi phát hành ZIP và cập nhật nhánh `share`. Chỉ sửa tài liệu nội bộ hoặc mã huấn luyện sẽ không làm thay đổi bộ cài.
+Khi thay mô hình, cần cập nhật danh sách tệp, mã kiểm tra và bộ trọng số đã phát hành theo [hướng dẫn kỹ thuật](docs/MAP.md).
+Máy dùng bộ cài tự nhận mã giọng mới. Khởi động lại dịch vụ giọng hoặc máy để nạp mã mới.
+Nếu đổi thư viện Python, chạy lại bộ cài đầy đủ vào đúng vị trí đang dùng.
 
 - `manifest.json` giữ số phiên bản thật.
 - `CLAUDE.md` là quy tắc làm việc; `docs/` mô tả kiến trúc: `MAP.md` (từng tệp làm gì), `SUBTITLE.md`

@@ -22,7 +22,8 @@ root = Path(os.environ.get("VIENEU_HOME", Path.home() / "VieNeu-TTS")).resolve()
 os.environ.update(HF_HOME=str(root / "models" / "hf"), HF_HUB_OFFLINE="1", VIENEU_BACKEND="onnx",
                   VIENEU_DEVICE="cpu", VIENEU_PRECISION="fp32", VIENEU_MAX_STREAMS="1",
                   VIENEU_QUEUE="4", VIENEU_QUEUE_TIMEOUT="20", VIENEU_LAZY="0")
-sys.path.insert(0, str(root))
+source = Path(__file__).resolve().parents[1] / "VieNeu-TTS"
+sys.path[:0] = [str(source), str(source / "src")]
 import httpx
 from apps.openai_speech import app
 
@@ -32,7 +33,7 @@ def send(data):
 async def main():
     logging.disable(logging.INFO)
     async with app.router.lifespan_context(app):
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://vieneu.local") as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as client:
             send({"ready": True})
             for line in sys.stdin:
                 try:

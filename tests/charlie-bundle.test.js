@@ -57,3 +57,34 @@ with zipfile.ZipFile(sys.argv[1]) as z:
         assert not any(part in f for f in voice.namelist() for part in ("__pycache__", ".git/", ".venv/", "shared_prepack", "bench", ".wav", "server.log"))
 `, zip]);
 });
+
+test("new engine modules ship from the single source while local data stays out", t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "charlie-source-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    execFileSync(python, ["-B", "-c", String.raw`
+import importlib.util, pathlib, sys, zipfile
+spec = importlib.util.spec_from_file_location("bundle", sys.argv[1])
+bundle = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bundle)
+tmp = pathlib.Path(sys.argv[2])
+# Use only files already selected for distribution to construct the isolated input.
+bundle.make_runtime(tmp / "before.zip")
+with zipfile.ZipFile(tmp / "before.zip") as z:
+    for name in z.namelist():
+        if name.endswith(".py"):
+            assert z.read(name) == (bundle.VOICE / name).read_bytes()
+    z.extractall(tmp / "source")
+(tmp / "source/pyproject.toml").write_bytes((bundle.VOICE / "pyproject.toml").read_bytes())
+bundle.VOICE = tmp / "source"
+for module in ["src/vieneu/new_code.py", "src/vieneu_utils/new_code.py"]:
+    (bundle.VOICE / module).write_bytes(b"fresh = True")
+for private in ["src/vieneu/private.wav", "src/vieneu_utils/.env", "apps/debug.py"]:
+    (bundle.VOICE / private).write_bytes(b"private data")
+bundle.make_runtime(tmp / "after.zip")
+with zipfile.ZipFile(tmp / "after.zip") as z:
+    for module in ["src/vieneu/new_code.py", "src/vieneu_utils/new_code.py"]:
+        assert z.read(module) == b"fresh = True"
+    for private in ["src/vieneu/private.wav", "src/vieneu_utils/.env", "apps/debug.py"]:
+        assert private not in z.namelist()
+`, pack, dir]);
+});

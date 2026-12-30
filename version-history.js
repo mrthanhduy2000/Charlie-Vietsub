@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.3.9", luc: "30/12/2026", ten: "Charlie và VieNeu dùng chung một bộ mã nguồn",
+            y: [
+                "Mỗi cải tiến của bộ đọc tích hợp được đóng gói cùng Charlie và kiểm tra trên Mac, Windows trước khi phát hành.",
+                "Bộ cập nhật nhận cả mô-đun giọng mới và có thể khôi phục tệp khi cập nhật bị gián đoạn. Bộ cài bảo vệ thư mục có sẵn và giữ lại dữ liệu dùng chung.",
+                "Máy chủ giọng kiểm tra nguồn yêu cầu, giới hạn lượt chờ và kích thước tệp gửi lên. Giữ đủ lời thoại và 25 giọng đã có."
+            ]
+        },
+        {
             v: "3.3.8", luc: "30/12/2026", ten: "Charlie Vietsub tích hợp giọng VieNeu đã tối ưu",
             y: [
                 "Bộ cài cho Mac và Windows đã có sẵn mã giọng cùng 25 giọng đọc. Bản ZIP đầy đủ kèm cả mô hình, không cần tải thêm dự án VieNeu.",

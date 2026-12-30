@@ -1,3 +1,4 @@
+# Modified for Charlie Vietsub: loopback guard, disconnect cleanup and idle worker support.
 """
 VieNeu-TTS — OpenAI-compatible speech API (streaming), CPU or GPU.
 ==================================================================
@@ -39,20 +40,25 @@ Extra requests wait up to ``VIENEU_QUEUE_TIMEOUT`` s in a queue of at most
 ``VIENEU_QUEUE`` entries, then get 429 with Retry-After.
 
 Environment:
-    VIENEU_LAZY=1 (single ONNX stream)  VIENEU_IDLE_SECONDS=120  VIENEU_ADAPTIVE=1
+    VIENEU_LAZY=1 (default on Apple Silicon with one ONNX stream, 0 forces eager)
+    VIENEU_IDLE_SECONDS=60   VIENEU_SINGLE_IDLE_SECONDS=15   VIENEU_ADAPTIVE=1
     VIENEU_BACKEND=auto|onnx|pytorch   VIENEU_DEVICE=auto|cuda|cpu
     VIENEU_PRECISION=fp32|int8 (CPU)   VIENEU_ONNX_DIR=... (local ONNX export)
     VIENEU_MAX_STREAMS=16 (GPU)        VIENEU_QUEUE=16   VIENEU_QUEUE_TIMEOUT=10
-    VIENEU_API_KEY=...  (Bearer auth; unset = open)
-    VIENEU_WATERMARK=1                 HOST=0.0.0.0  PORT=8000
+    VIENEU_API_KEY=...  (Bearer auth; required when binding outside loopback)
+    VIENEU_WATERMARK=1                 HOST=127.0.0.1  PORT=8000
 """
 from __future__ import annotations
 
 import base64
+from contextlib import asynccontextmanager
+import hmac
 import io
 import json
 import logging
 import os
+import platform
+import sys
 import re
 import struct
 import threading
@@ -64,9 +70,9 @@ from typing import Iterator, Optional
 import anyio
 import uvicorn
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
-
+from pydantic import BaseModel, Field, field_validator
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -98,7 +104,7 @@ class Engine:
         kw: dict = dict(backend=backend, device=device,
                         precision=os.environ.get("VIENEU_PRECISION", "fp32"),
                         onnx_dir=os.environ.get("VIENEU_ONNX_DIR") or None,
-                        max_streams=_env_int("VIENEU_MAX_STREAMS", 16))
+                        max_streams=max(1, _env_int("VIENEU_MAX_STREAMS", 16)))
         log.info("⏳ loading VieNeu-TTS v3 Turbo (backend=%s device=%s)", backend, device)
         t = time.perf_counter()
         self.tts = Vieneu(mode="v3turbo", **kw)
@@ -113,9 +119,12 @@ class Engine:
             self.max_streams = self.sched.B
         else:
             cpu_default = 2 if kw["precision"] == "int8" else 1
-            self.max_streams = _env_int("VIENEU_MAX_STREAMS", cpu_default) if "VIENEU_MAX_STREAMS" in os.environ else cpu_default
-        self.max_queue = _env_int("VIENEU_QUEUE", self.max_streams)
-        self.queue_timeout = float(os.environ.get("VIENEU_QUEUE_TIMEOUT", "10"))
+            self.max_streams = max(1, _env_int("VIENEU_MAX_STREAMS", cpu_default))
+        self.max_queue = min(32, max(0, _env_int("VIENEU_QUEUE", self.max_streams)))
+        try:
+            self.queue_timeout = min(300, max(0, float(os.getenv("VIENEU_QUEUE_TIMEOUT", "10"))))
+        except ValueError:
+            self.queue_timeout = 10
         self._gate = threading.BoundedSemaphore(self.max_streams)
         self._lock = threading.Lock()
         self.active = 0
@@ -130,6 +139,10 @@ class Engine:
 
     def acquire(self) -> None:
         with self._lock:
+            # A zero-length queue still permits immediate use of a free stream.
+            if self._gate.acquire(blocking=False):
+                self.active += 1
+                return
             if self.waiting >= self.max_queue:
                 raise HTTPException(429, "server busy: queue full", headers={"Retry-After": "1"})
             self.waiting += 1
@@ -146,7 +159,7 @@ class Engine:
     def release(self) -> None:
         with self._lock:
             self.active -= 1
-        self._gate.release()
+            self._gate.release()
 
     def known(self, name):
         return self.tts.resolve_voice_name(name) is not None
@@ -163,27 +176,46 @@ class Engine:
         return out
 
 
-ENGINE: Optional[Engine] = None
+# Older updaters may refresh this one file on its own. Keep their existing
+# eager engine working until a compatible local runtime has been installed.
+try:
+    from apps.idle_worker import CHARLIE_VOICE, Worker
+except ImportError:
+    CHARLIE_VOICE, Worker = "legacy", None
+if CHARLIE_VOICE != "optimized-v1":
+    CHARLIE_VOICE, Worker = "legacy", None
 
 
-def engine() -> Engine:
+def _use_worker() -> bool:
+    automatic = sys.platform == "darwin" and platform.machine() == "arm64"
+    return (
+        Worker is not None
+        and os.name == "posix"  # pass_fds is POSIX-only
+        and os.getenv("VIENEU_LAZY", "1" if automatic else "0") == "1"
+        and os.getenv("VIENEU_BACKEND", "auto") in ("auto", "onnx")
+        and os.getenv("VIENEU_DEVICE", "auto") in ("auto", "cpu")
+        and os.getenv("VIENEU_PRECISION", "fp32") == "fp32"
+        and _env_int("VIENEU_MAX_STREAMS", 1) == 1
+    )
+
+
+ENGINE = None
+_ENGINE_LOCK = threading.Lock()
+
+
+def engine():
     global ENGINE
-    if ENGINE is None:
-        if os.getenv("VIENEU_LAZY") == "1":
-            from apps.idle_worker import Worker
-            if os.getenv("VIENEU_BACKEND") != "onnx" or _env_int("VIENEU_MAX_STREAMS", 1) != 1:
-                raise ValueError("lazy mode requires single-stream ONNX")
-            ENGINE = Worker()
-        else:
-            ENGINE = Engine()
-    return ENGINE
+    with _ENGINE_LOCK:
+        if ENGINE is None:
+            ENGINE = Worker() if _use_worker() else Engine()
+        return ENGINE
 
 
 # ── auth / errors in OpenAI's shape ───────────────────────────────────────────
 
 def _auth(authorization: Optional[str] = Header(default=None)) -> None:
     key = os.environ.get("VIENEU_API_KEY")
-    if key and authorization != f"Bearer {key}":
+    if key and not hmac.compare_digest((authorization or "").encode(), f"Bearer {key}".encode()):
         raise HTTPException(401, "invalid api key")
 
 
@@ -192,7 +224,92 @@ def _error(status: int, message: str, code: Optional[str] = None, headers=None) 
                                    "code": code or status}}, status_code=status, headers=headers)
 
 
-app = FastAPI(title="VieNeu-TTS speech API", version="1.0")
+# Validate browser requests before JSON or multipart parsing. Local scripts have
+# no Origin. Extension IDs vary by installation, so validate the complete origin.
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+_BIND_HOST = os.getenv("HOST", "127.0.0.1").strip().lower()
+_LOOPBACK_BIND = _BIND_HOST in _LOOPBACK_HOSTS
+_LOCAL_HOST = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", re.I)
+_EXTENSION_ORIGIN = re.compile(r"chrome-extension://[a-p]{32}")
+_MAX_CLIP_BYTES = 20 * 1024 * 1024
+# 20,000 Unicode characters, including JSON surrogate pairs, plus metadata.
+_MAX_SPEECH_BYTES = 256 * 1024
+
+
+class _LoopbackOnly:
+    """Keep streaming responses intact and bound request sizes before parsing."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        headers = {}
+        for key, value in scope["headers"]:
+            key = key.lower()
+            if key in headers and key in (b"host", b"origin", b"authorization", b"content-length"):
+                return await _error(400, "duplicate request header")(scope, receive, send)
+            headers[key] = value.decode("latin-1")
+        origin = headers.get(b"origin")
+        if ((_LOOPBACK_BIND and not _LOCAL_HOST.fullmatch(headers.get(b"host", "")))
+                or (origin is not None and not _EXTENSION_ORIGIN.fullmatch(origin))):
+            return await _error(403, "only local extension requests are accepted")(scope, receive, send)
+        if scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        try:
+            _auth(headers.get(b"authorization"))
+        except HTTPException as exc:
+            return await _error(exc.status_code, exc.detail)(scope, receive, send)
+
+        upload = scope["path"].rstrip("/") == "/v1/voices"
+        limit = _MAX_CLIP_BYTES + 65536 if upload else _MAX_SPEECH_BYTES
+        size = headers.get(b"content-length")
+        if size is not None:
+            if not re.fullmatch(r"[0-9]{1,12}", size):
+                return await _error(400, "invalid request size")(scope, receive, send)
+            if int(size) > limit:
+                return await _error(413, "request too large")(scope, receive, send)
+
+        received = 0
+        complete = False
+
+        async def bounded_receive():
+            nonlocal received, complete
+            if complete:  # streaming responses use receive() to watch for disconnects
+                return await receive()
+            try:
+                with anyio.fail_after(30):
+                    message = await receive()
+            except TimeoutError as exc:
+                raise HTTPException(408, "request body timeout") from exc
+            received += len(message.get("body", b""))
+            if received > limit:
+                raise HTTPException(413, "request too large")
+            complete = not message.get("more_body", False)
+            return message
+
+        await self.app(scope, bounded_receive, send)
+
+
+@asynccontextmanager
+async def _lifespan(_app):
+    global ENGINE
+    if not _LOOPBACK_BIND and not os.getenv("VIENEU_API_KEY"):
+        raise RuntimeError("a non-local HOST requires VIENEU_API_KEY")
+    current = engine()
+    try:
+        yield
+    finally:
+        if hasattr(current, "shutdown"):
+            await anyio.to_thread.run_sync(current.shutdown)
+        with _ENGINE_LOCK:
+            if ENGINE is current:
+                ENGINE = None
+
+
+app = FastAPI(title="VieNeu-TTS speech API", version="1.0", lifespan=_lifespan)
+app.add_middleware(_LoopbackOnly)
 
 
 @app.exception_handler(HTTPException)
@@ -200,18 +317,13 @@ async def _http_exc(_req: Request, exc: HTTPException):
     return _error(exc.status_code, str(exc.detail), headers=exc.headers)
 
 
-@app.on_event("startup")
-def _startup() -> None:
-    engine()
+@app.exception_handler(RequestValidationError)
+async def _bad_input(_req: Request, exc: RequestValidationError):
+    # Do not echo subtitle text, file contents or non-finite JSON values.
+    return _error(422, "invalid request fields")
 
 
 # ── audio helpers ────────────────────────────────────────────────────────────
-
-@app.on_event("shutdown")
-def _shutdown():
-    if hasattr(ENGINE, "shutdown"):
-        ENGINE.shutdown()
-
 
 def _pcm16(x: np.ndarray) -> bytes:
     return (np.asarray(x, dtype=np.float32) * 32767).clip(-32768, 32767).astype("<i2").tobytes()
@@ -250,19 +362,26 @@ class _Resampler:
 # ── /v1/audio/speech ─────────────────────────────────────────────────────────
 
 class SpeechRequest(BaseModel):
-    model: str = MODEL_ID
+    model: str = Field(default=MODEL_ID, max_length=256)
     input: str = Field(min_length=1, max_length=20_000)
-    voice: Optional[str] = None
-    response_format: str = "wav"
-    stream_format: str = "audio"
-    speed: Optional[float] = None
-    instructions: Optional[str] = None
+    voice: Optional[str] = Field(default=None, max_length=128)
+    response_format: str = Field(default="wav", max_length=16)
+    stream_format: str = Field(default="audio", max_length=16)
+    speed: Optional[float] = Field(default=None, allow_inf_nan=False)
+    instructions: Optional[str] = Field(default=None, max_length=4096)
     sample_rate: int = SAMPLE_RATE
-    temperature: float = 0.8
-    top_k: int = 25
-    top_p: float = 0.95
-    repetition_penalty: float = 1.2
-    max_chars: int = 256
+    temperature: float = Field(default=0.8, ge=0, le=10, allow_inf_nan=False)
+    top_k: int = Field(default=25, ge=0, le=65536)
+    top_p: float = Field(default=0.95, ge=0, le=1, allow_inf_nan=False)
+    repetition_penalty: float = Field(default=1.2, ge=0.01, le=100, allow_inf_nan=False)
+    max_chars: int = Field(default=256, ge=1, le=1024)
+
+    @field_validator("input")
+    @classmethod
+    def validate_text(cls, value):
+        if not value.strip() or "\x00" in value:
+            raise ValueError("speech text is empty or contains a null character")
+        return value
 
 
 class SpeechResponse(StreamingResponse):
@@ -405,7 +524,7 @@ def voices():
 # voices file, so anything else is rejected at the boundary.
 _VOICE_NAME = re.compile(r"[^\W_][\w .\-]{0,63}")
 _CLIP_EXTS = {".wav": ".wav", ".mp3": ".mp3", ".flac": ".flac", ".ogg": ".ogg", ".m4a": ".m4a"}
-_MAX_CLIP_BYTES = 20 * 1024 * 1024
+_ENROLLMENT = threading.Lock()
 
 
 @app.post("/v1/voices", dependencies=[Depends(_auth)])
@@ -422,26 +541,44 @@ def add_voice(name: str = Form(...), file: UploadFile = File(...), denoise: bool
         raise HTTPException(400, "voice name: 1-64 letters, digits, spaces, '.', '-' or '_'")
     if not _VOICE_NAME.fullmatch(description or "x"):
         raise HTTPException(400, "description: 1-64 letters, digits, spaces, '.', '-' or '_'")
-    # The suffix only picks the decoder; it is mapped to a constant, never taken from the client.
-    ext = _CLIP_EXTS.get(os.path.splitext(file.filename or "")[1].lower(), ".wav")
-    data = file.file.read(_MAX_CLIP_BYTES + 1)
-    if len(data) > _MAX_CLIP_BYTES:
+    ext = _CLIP_EXTS.get(os.path.splitext(file.filename or "")[1].lower())
+    if not ext:
+        raise HTTPException(415, "unsupported reference clip type")
+    if file.size is not None and file.size > _MAX_CLIP_BYTES:
         raise HTTPException(413, "reference clip larger than 20 MB")
-    fd, path = tempfile.mkstemp(suffix=ext)
+    # Registration is rare. Only one may modify the catalog at once, even when
+    # synthesis uses concurrent streams. Never replace a preset or its aliases.
+    if not _ENROLLMENT.acquire(blocking=False):
+        raise HTTPException(429, "enrollment in progress", headers={"Retry-After": "1"})
     try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        eng.acquire()
-        try:
-            eng.enroll(name, path, denoise, description)
-        finally:
-            eng.release()
+        if eng.known(name):
+            raise HTTPException(409, "voice name already in use")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "reference" + ext)
+            written = 0
+            with open(path, "wb") as dest:
+                while block := file.file.read(65536):
+                    written += len(block)
+                    if written > _MAX_CLIP_BYTES:
+                        raise HTTPException(413, "reference clip larger than 20 MB")
+                    dest.write(block)
+            # Reject long compressed recordings before decoding their samples.
+            import soundfile
+            info = soundfile.info(path)
+            if (not 1 <= info.channels <= 2 or not 1 <= info.samplerate <= 192000
+                    or not 0 < info.frames <= 30 * info.samplerate):
+                raise HTTPException(400, "use a mono or stereo clip up to 30 seconds")
+            eng.acquire()
+            try:
+                eng.enroll(name, path, denoise, description)
+            finally:
+                eng.release()
     except HTTPException:
         raise
-    except Exception as e:   # noqa: BLE001
-        raise HTTPException(400, f"could not enroll voice: {e}")
+    except Exception as exc:
+        raise HTTPException(400, "could not enroll reference clip") from exc
     finally:
-        os.unlink(path)
+        _ENROLLMENT.release()
     return {"id": name, "name": name, "description": description}
 
 
@@ -449,11 +586,12 @@ def add_voice(name: str = Form(...), file: UploadFile = File(...), denoise: bool
 def health():
     eng = engine()
     return {"status": "ok", "backend": eng.backend, "max_streams": eng.max_streams,
+            "charlie_voice": CHARLIE_VOICE, "lazy": Worker is not None and isinstance(eng, Worker),
             "active": eng.active, "waiting": eng.waiting, "sample_rate": SAMPLE_RATE}
 
 
 def main() -> None:
-    host = os.environ.get("HOST", "0.0.0.0")
+    host = _BIND_HOST
     port = _env_int("PORT", 8000)
     # One worker: the model (and on GPU the scheduler) is process-local.
     uvicorn.run(app, host=host, port=port, workers=1, log_level="info")

@@ -157,7 +157,7 @@ trang tiện ích (bản tự cập nhật thì không cần: nó chỉ chép kh
 **Windows:** `$env:DPD_UNINSTALL='1'; irm https://raw.githubusercontent.com/mrthanhduy2000/Charlie-Vietsub/share/install-windows.ps1 | iex`
 
 Lệnh gỡ tắt VieNeu và tự cập nhật, xóa thư mục `DichPhuDe`, `VieNeu-TTS` (mô hình giọng nằm trong đó)
-và bản mô hình mà các bản cài cũ để trong thư mục `.cache`. Cuối cùng bấm **Xóa** trên thẻ
+do bộ cài quản lý. Thư mục dùng chung `.cache/huggingface` được giữ nguyên. Cuối cùng bấm **Xóa** trên thẻ
 "Charlie Vietsub" ở trang tiện ích của trình duyệt (`chrome://extensions`,
 `edge://extensions`...).
 
@@ -176,7 +176,7 @@ và bản mô hình mà các bản cài cũ để trong thư mục `.cache`. Cu�
 
 - Trong trình duyệt, tiện ích mang tên **Charlie Vietsub**.
 - `extension/tools/vieneu-runtime.zip` chứa mã VieNeu đã tối ưu. Trên Mac chip Apple, mô hình chỉ được nạp khi cần và tự giải phóng RAM khi nghỉ. Windows x64 dùng cùng mã xử lý luồng đọc, với chế độ nạp mô hình phù hợp Windows.
-- `vieneu/openai_speech.py` giúp các bản cũ chuyển sang bộ chạy mới. `openai_speech.patch` ghi thay đổi của máy chủ so với mã nguồn gốc. Bộ cài kiểm tra mã SHA-256 của gói và từng tệp mô hình.
+- `vieneu/openai_speech.py` giúp các bản cũ chuyển sang bộ chạy mới. Mã nguồn và lịch sử thay đổi nằm ở [VieNeu-TTS trong Charlie](https://github.com/mrthanhduy2000/Charlie-Vietsub/tree/main/VieNeu-TTS). Bộ cài kiểm tra mã SHA-256 của gói và từng tệp mô hình.
 - Mô hình giọng trong mục Releases là bản sao nguyên vẹn của
   [VieNeu-TTS-v3-Turbo](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo) và
   [MOSS-Audio-Tokenizer-Nano-ONNX](https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX),
@@ -187,6 +187,7 @@ và bản mô hình mà các bản cài cũ để trong thư mục `.cache`. Cu�
 - Tự cập nhật: mỗi 6 giờ hỏi GitHub; bản mới được tải sẵn và chỉ chép vào thư mục tiện ích khi trình
   duyệt đang dùng tiện ích đã đóng hẳn, nên không bao giờ chen ngang lúc bạn đang xem. Edge trên
   Windows thường vẫn chạy ngầm sau khi đóng cửa sổ, nên bản mới có thể chờ tới lần khởi động lại máy.
-  Mỗi nửa giờ bộ cập nhật cũng kiểm mô hình giọng và tải bù tệp thiếu; bản mô hình mà các bản cài cũ để
-  trong thư mục `.cache` (khoảng 600 MB) được tự xóa một lần, sau khi giọng đã chạy bằng bản đã khóa.
+  Mỗi nửa giờ bộ cập nhật cũng kiểm mô hình giọng và tải bù tệp thiếu. Mã giọng mới có hiệu lực khi
+  máy chủ giọng khởi động lại. Nếu thư viện Python thay đổi, hãy chạy lại bộ cài vào đúng thư mục đang dùng.
+  Bộ cập nhật và lệnh gỡ đều giữ nguyên bộ nhớ đệm dùng chung của Hugging Face.
   Nhật ký: `VieNeu-TTS/update.log`.

@@ -5,11 +5,15 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-VOICE = ROOT / "share" / "vieneu"
+VOICE = ROOT.parent / "VieNeu-TTS"
+PIN = ROOT / "share" / "vieneu-model.json"
+# Development-only native experiment, never activated in the distributed runtime.
+EXPERIMENT = "src/vieneu/_v3_turbo_engine/shared_prepack.py"
 CORE = ("apps/idle_worker.py", "apps/openai_speech.py",
         "src/vieneu/_v3_turbo_engine/onnx_runtime_lite.py")
 PRESETS = "src/vieneu/assets/voices_v3_turbo.json"
@@ -30,12 +34,16 @@ def entry(name, executable=False):
 
 
 def make_runtime(out):
-    src = VOICE / "runtime"
-    pin = json.loads((VOICE.parent / "vieneu-model.json").read_bytes())["voices"]
+    src = VOICE
+    pin = json.loads(PIN.read_bytes())["voices"]
     files = {name: src / name for name in META}
-    files["apps/openai_speech.py"] = VOICE / "openai_speech.py"
+    files["apps/openai_speech.py"] = VOICE / "apps" / "openai_speech.py"
+    # New engine and text front-end modules are discovered automatically. Samples,
+    # local configs, notebooks, experimental native code and model caches stay out.
     for p in (src / "src").rglob("*.py"):
         name = p.relative_to(src).as_posix()
+        if name == EXPERIMENT:
+            continue
         if not re.fullmatch(r"src/(?:vieneu|vieneu_utils)/(?:[a-zA-Z0-9_]+/)*[a-zA-Z0-9_]+\.py", name):
             raise ValueError("Unknown module " + name)
         files[name] = p
@@ -49,6 +57,27 @@ def make_runtime(out):
             if path.is_symlink() or not path.resolve().is_relative_to(VOICE.resolve()):
                 raise ValueError("Invalid voice path " + name)
             data = path.read_bytes()
+            if name == "pyproject.toml":
+                # Keep the developer's optional web tools in the source tree.
+                # Package only the CPU server. All dependency declarations and the
+                # lock are read directly from this checkout, never from a second copy.
+                text = data.decode("utf-8")
+                start, end = text.index("[project.scripts]"), text.index("[tool.uv.sources]")
+                build = """# Charlie Vietsub bundles the speech server, without the web or examples packages.
+[tool.setuptools]
+package-dir = {"" = "src", "apps" = "apps"}
+
+[tool.setuptools.packages.find]
+where = ["src", "."]
+include = ["vieneu*", "vieneu_utils*", "apps*"]
+
+[tool.setuptools.package-data]
+vieneu = ["assets/voices_v3_turbo.json"]
+
+"""
+                data = (text[:start] + build + text[end:]).encode("utf-8")
+            if name.endswith(".py") and sys.version_info >= (3, 12):
+                compile(data, name, "exec")
             if name == PRESETS:
                 checked(data, pin)
                 if len(json.loads(data)["presets"]) != pin["presets"]:
@@ -65,7 +94,7 @@ def make_installer(share, source, out):
     prefix = "Charlie-Vietsub/"
     paths = [share / n for n in ("Cai-Charlie.cmd", "Cai-Charlie.command", "install-mac.sh",
              "install-windows.ps1", "README.md", "NOTICE", "LICENSE-Apache-2.0.txt",
-             "vieneu/openai_speech.py", "vieneu/openai_speech.patch")]
+             "vieneu/openai_speech.py")]
     paths.extend(sorted(p for p in (share / "extension").rglob("*") if p.is_file()))
     if out.exists():
         raise FileExistsError(out)
@@ -81,7 +110,7 @@ def make_installer(share, source, out):
             for repo in pin["repos"]:
                 for spec in repo["files"]:
                     name = spec["asset"]
-                    if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+                    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]+", name):
                         raise ValueError(name)
                     p = source / name
                     if not p.is_file():

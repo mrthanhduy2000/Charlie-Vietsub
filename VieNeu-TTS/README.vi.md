@@ -1,3 +1,5 @@
+> Đây là mã giọng tích hợp của Charlie Vietsub. Hãy sửa trực tiếp tại đây và đẩy lên nhánh main của Charlie. Muốn cài tiện ích, hãy dùng [bộ cài Charlie](../README.md). Phần dưới là tài liệu của dự án gốc.
+
 # 🦜 VieNeu-TTS
 
 [Kết quả thử nghiệm chia sẻ trọng số FP32 trên Mac Apple Silicon](docs/mac-prepack/README.md)

@@ -10,14 +10,23 @@ existing comments and test names are Vietnamese; what new ones use is in **Langu
 ## Canonical project
 
 The user keeps only Charlie Vietsub for subtitle translation and dubbing.
-- Work only in `/Users/damduy/Downloads/Charlie Vietsub` and push every update to
+- Work only in `~/Downloads/Extensions/Charlie Vietsub` and push every update to
   `https://github.com/mrthanhduy2000/Charlie-Vietsub` on `main`.
 - Do not recreate the deleted `translator` or `dich-phu-de-long-tieng` repositories,
   alternate install folders, or old project copies unless the user explicitly requests one.
-- Chrome now loads the canonical folder directly under ID `alijbbmpkioojdegjipbbhmlgchpfgof`.
+- Keep the existing Chrome compatibility links intact and preserve ID `alijbbmpkioojdegjipbbhmlgchpfgof`.
   Settings were migrated on 2026-11-15. Do not recreate the retired old-path symlink or load a second copy.
 - Check the remote `main` manifest and commit when reporting the installed/source version;
   old share branches, release assets and archived screenshots may have older versions.
+
+## Integrated VieNeu
+
+Edit the server and engine in this checkout under VieNeu-TTS/apps and VieNeu-TTS/src.
+The separate home directory holds the existing environment, logs and pinned weights.
+Keep it out of the release. Never copy back an upstream server or maintain a second fork.
+A main push automatically stages changed distribution files and tests the exact build
+before publishing the release and promoting share. Check the release run after pushing.
+See docs/MAP.md for dependency, model and installer changes.
 
 ## Session start, in this order
 
@@ -148,13 +157,13 @@ npm test                       # fully offline, ~25 s. The bar is 0 fail. 1 skip
                                # (the count grows as tests are added: never compare it to a number in a doc)
 npm run compare                # old vs new segmenter over the fixtures
 node tools/release-changes.js  # release step only: collect docs/changes/*.md into one version bump (--apply to write)
-git push                       # after every commit: private repo on GitHub (see Definition of done)
-node tools/publish-share.js --push  # update the PUBLIC repo friends install from (only when asked; docs/MAP.md)
+git push                       # after every commit to public main (see Definition of done)
+python3 tools/voice-release.py prepare "$(git rev-parse HEAD)" --dry-run  # CI preview on clean remote main
 node tools/review.js           # a batch review in one command ("Đã có dữ liệu rà soát mới"); --close when done
 node tools/regress.js          # regression net over every reviewed video, ~75 s (docs/TESTING.md)
 node tests/vieneu.live.js      # needs the local TTS server running
 curl 127.0.0.1:8000/health     # is the VieNeu TTS server up?
-open ~/VieNeu-TTS/cst-start.command   # start it (lives outside this repo)
+open VieNeu-TTS/cst-start.command     # start the integrated server if stopped
 ```
 
 The one skipped test needs `OLD_YT=<path-to-an-older-youtube.js>`; skipping it is normal.
@@ -187,7 +196,7 @@ By hand, `/ban-giao` is:
 6. Run `node tools/local-build.js verify` after committing. Git hooks refresh the ignored stamp
    after commit/merge/checkout/rewrite and verify the stamp plus pending main releases before push.
    Then `git push` to `origin`. The repo lives at `github.com/mrthanhduy2000/Charlie-Vietsub`
-   (**private**), and the user wants every update there. `gh` keeps the credentials in the macOS
+   and is public. Never commit credentials, recordings, model caches or private datasets. `gh` keeps the credentials in the macOS
    keychain, which the Bash sandbox cannot read: on an auth or keychain error, retry the push with
    the sandbox disabled. Never force-push.
 7. Report to the user in Vietnamese: what changed, whether the version moved, whether they need to

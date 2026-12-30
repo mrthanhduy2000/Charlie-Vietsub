@@ -1,17 +1,21 @@
 """Offline tests for the bundled API. Run with the runtime's Python, no model or live server needed."""
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import sys
+import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
 sys.dont_write_bytecode = True
-BASE = Path(__file__).resolve().parents[1] / "tools/share/vieneu"
-RUNTIME = BASE / "runtime"
+ROOT = Path(__file__).resolve().parents[1]
+RUNTIME = ROOT / "VieNeu-TTS"
+BASE = RUNTIME / "apps"
 sys.path.insert(0, str(RUNTIME))
 
 from fastapi.testclient import TestClient
@@ -35,7 +39,7 @@ class CharlieVoiceTests(unittest.TestCase):
         self.api = load_api()
 
     def test_bundled_presets_match_the_model_pin(self):
-        pin = json.loads((BASE.parent / "vieneu-model.json").read_text(encoding="utf-8"))["voices"]
+        pin = json.loads((ROOT / "tools/share/vieneu-model.json").read_text(encoding="utf-8"))["voices"]
         data = (RUNTIME / pin["path"]).read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(), pin["sha256"])
         presets = json.loads(data)["presets"]
@@ -84,6 +88,109 @@ class CharlieVoiceTests(unittest.TestCase):
             invalid = client.post("/v1/audio/speech", json={"voice": "missing", "input": "test"})
             self.assertEqual(invalid.status_code, 400)
             self.assertIsNone(api.ENGINE.proc)
+
+    def client(self):
+        self.api.ENGINE = idle_worker.Worker()
+        self.addCleanup(self.api.ENGINE.shutdown)
+        return TestClient(self.api.app, base_url="http://127.0.0.1:8000")
+
+    def test_request_checks_precede_parsing(self):
+        with self.client() as client:
+            url = "/v1/audio/speech"
+            self.assertEqual(client.get("/health", headers={"Origin": "chrome-extension://invalid"}).status_code, 403)
+            self.assertEqual(client.get("/health", headers={"Host": "[::1]:8000"}).status_code, 200)
+            with patch.dict(os.environ, VIENEU_API_KEY="test-key"):
+                self.assertEqual(client.post(url, content=b"").status_code, 401)
+                headers = {"Authorization": "Bearer test-key"}
+                self.assertEqual(client.get("/v1/voices", headers=headers).status_code, 200)
+            self.assertEqual(client.post(url, headers={"Content-Length": "999999"}).status_code, 413)
+            chunks = iter([b"a" * 150000, b"b" * 150000])
+            self.assertEqual(client.post(url, content=chunks).status_code, 413)
+            self.assertIsNone(self.api.ENGINE.proc)
+
+    def test_nonlocal_service_requires_auth(self):
+        with patch.object(self.api, "_LOOPBACK_BIND", False):
+            with self.assertRaisesRegex(RuntimeError, "VIENEU_API_KEY"), self.client():
+                self.fail("unprotected non-local server started")
+
+    def test_parameter_limits_preserve_all_valid_text(self):
+        text = "á" * 20000
+        self.assertEqual(self.api.SpeechRequest(input=text, temperature=0).input, text)
+        with self.client() as client:
+            for args in ({"input": text + "á"}, {"input": "  "}, {"max_chars": 0},
+                         {"top_k": -1}, {"top_p": 2}, {"repetition_penalty": 0},
+                         {"temperature": float("nan")}):
+                with self.subTest(field=next(iter(args))):
+                    response = client.post("/v1/audio/speech", content=json.dumps({"input": "private", **args}),
+                                           headers={"Content-Type": "application/json"})
+                    self.assertEqual(response.status_code, 422)
+                    self.assertNotIn("private", response.text)
+            self.assertIsNone(self.api.ENGINE.proc)
+
+    def test_enrollment_is_bounded_and_presets_are_immutable(self):
+        with self.client() as client:
+            def enroll(name, data=b"bad"):
+                return client.post("/v1/voices", data={"name": name}, files={"file": ("voice.wav", data)})
+
+            self.assertEqual(enroll("Mỹ Duyên").status_code, 409)
+            self.assertEqual(enroll("Minh Quân").status_code, 409)
+            with patch.object(self.api, "_MAX_CLIP_BYTES", 4):
+                self.assertEqual(enroll("Test", b"12345").status_code, 413)
+            with patch("soundfile.info", return_value=Mock(frames=31*48000, samplerate=48000, channels=1)):
+                self.assertEqual(enroll("Test").status_code, 400)
+            self.assertIsNone(self.api.ENGINE.proc)
+            self.assertEqual((self.api.ENGINE.active, self.api.ENGINE.waiting), (0, 0))
+
+    def test_zero_queue_allows_immediate_admission(self):
+        engine = self.api.Engine.__new__(self.api.Engine)
+        engine._lock = threading.Lock()
+        engine._gate = threading.BoundedSemaphore(1)
+        engine.active = engine.waiting = engine.max_queue = 0
+        engine.acquire()
+        with self.assertRaises(self.api.HTTPException) as error:
+            engine.acquire()
+        self.assertEqual(error.exception.status_code, 429)
+        engine.release()
+        engine.acquire()
+        engine.release()
+        self.assertEqual((engine.active, engine.waiting), (0, 0))
+
+    def test_shutdown_wakes_waiters_and_closes_after_the_active_stream(self):
+        worker = idle_worker.Worker()
+        self.addCleanup(worker.shutdown)
+        worker.acquire()
+        worker.proc, worker.pipe = Mock(pid=123), Mock()
+        with ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(worker.acquire)
+            deadline = time.monotonic() + 2
+            while not worker.waiting and time.monotonic() < deadline:
+                time.sleep(.01)
+            worker.shutdown()
+            with self.assertRaises(self.api.HTTPException) as error:
+                pending.result(timeout=2)
+            self.assertEqual(error.exception.status_code, 503)
+        worker.pipe.close.assert_not_called()
+        worker.release()
+        worker.pipe.close.assert_called_once()
+        self.assertIsNone(worker.proc)
+        self.assertEqual((worker.active, worker.waiting), (0, 0))
+
+    def test_timeout_discards_child_and_failed_restore_does_not_respawn(self):
+        worker = idle_worker.Worker()
+        self.addCleanup(worker.shutdown)
+        worker.acquire()
+        worker.proc, worker.pipe = Mock(pid=123), Mock()
+        worker.proc.poll.return_value = None
+        worker.pipe.poll.return_value = False
+        with self.assertRaises(self.api.HTTPException) as error:
+            worker.call("next")
+        self.assertEqual(error.exception.status_code, 504)
+        self.assertIsNone(worker.proc)
+        with patch("subprocess.Popen") as spawn, self.assertRaises(self.api.HTTPException) as error:
+            worker.call("restore", {})
+        self.assertEqual(error.exception.status_code, 503)
+        spawn.assert_not_called()
+        worker.release()
 
     def test_idle_pressure_and_queue(self):
         with patch.dict(os.environ, VIENEU_QUEUE_TIMEOUT="0"):

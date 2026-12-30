@@ -1,3 +1,4 @@
+# Charlie Vietsub defers auxiliary sessions and gates the optional prepack experiment.
 """
 VieNeu-TTS v3 Turbo — torch-free ONNX engine (CPU).
 ===================================================
@@ -122,7 +123,8 @@ class OnnxV3LiteEngine:
         self.speaker_encoder_filename = c.get("speaker_encoder_filename", "speaker_encoder.onnx")
 
         # ── Tied embeddings/heads + xvec_proj (numpy) ──────────────────────────
-        experiment = onnx_subfolder == "onnx_update" and os.getenv("VIENEU_SHARED_PREPACK") == "1"
+        experiment = (onnx_subfolder == "onnx_update" and os.getenv("VIENEU_SHARED_PREPACK") == "1"
+                      and Path(__file__).with_name("shared_prepack.py").is_file())
         if experiment:
             from .shared_prepack import mapped_embedding, try_shared
         z = np.load(vd / "vieneu_v3_heads.npz")

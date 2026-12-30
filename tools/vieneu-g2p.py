@@ -11,7 +11,7 @@ import json
 import os
 import sys
 
-root = os.environ.get("VIENEU_DIR", os.path.expanduser("~/VieNeu-TTS"))
+root = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "VieNeu-TTS")
 sys.path.insert(0, os.path.join(root, "src"))
 from vieneu_utils.phonemize_text import normalize_to_chunks_v3_with_gaps, phonemize_text_with_emotions  # noqa: E402
 

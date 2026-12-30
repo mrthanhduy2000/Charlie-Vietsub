@@ -73,7 +73,7 @@ test("both installers pin the same VieNeu commit, and the shipped server file ca
     const mac = pin("tools/share/install-mac.sh");
     assert.ok(mac);
     assert.equal(pin("tools/share/install-windows.ps1"), mac);
-    assert.match(R("tools/share/vieneu/openai_speech.py"), /class SpeechResponse/);
+    assert.match(R("VieNeu-TTS/apps/openai_speech.py"), /class SpeechResponse/);
     // Both keep the extension in one fixed folder: Chrome keys settings and the API key to its path
     assert.match(R("tools/share/install-mac.sh"), /\$HOME\/DichPhuDe/);
     assert.match(R("tools/share/install-windows.ps1"), /'DichPhuDe'/);
@@ -167,9 +167,9 @@ test("both installers install the model with VieNeu's Python after uv sync and b
     // A failed model install warns and goes on (the server then fetches it itself): never die/throw
     assert.match(mac, /if ! "\$VN_DIR\/\.venv\/bin\/python" "\$EXT_DIR\/tools\/vieneu-pin\.py" --install[^\n]*then\n\s+if \[\[ -f/);
     assert.doesNotMatch(win.slice(w[1], w[2]), /\bthrow\b/);
-    // The uninstallers keep clearing the cache older installs filled
-    assert.match(mac, /\.cache\/huggingface\/hub\/models--pnnbao-ump--/);
-    assert.match(win, /models--pnnbao-ump--\*/);
+    // Shared Hugging Face caches can belong to other applications.
+    assert.doesNotMatch(mac, /\.cache\/huggingface\/hub\/models--/);
+    assert.doesNotMatch(win, /models--pnnbao-ump--\*/);
 });
 
 test("every start script goes offline only behind the pinned-model marker", () => {
@@ -201,8 +201,8 @@ test("DPD_REF makes the installers and the updater fetch the commit under test",
     assert.match(upd, /REF = os\.environ\.get\("DPD_REF", "refs\/heads\/share"\)/);
     assert.match(upd, /zip\/%s" % \(REPO, REF or "refs\/heads\/share"\)/);
     assert.match(upd, /%s\/%s\/extension\/manifest\.json" % \(REPO, REF or "share"\)/);
-    const ci = R("tools/share/.github/workflows/install-test.yml");
-    assert.equal((ci.match(/DPD_REF: \$\{\{ github\.sha \}\}/g) || []).length, 2, "both install jobs");
+    const ci = R(".github/workflows/install-test.yml");
+    assert.equal((ci.match(/DPD_REF: \$\{\{ inputs\.candidate \|\| github\.sha \}\}/g) || []).length, 2, "both install jobs");
     assert.match(ci, /vieneu-pin\.py" --vieneu \$vn/);                 // Windows: every byte
     assert.match(ci, /grep -x HF_HUB_OFFLINE=1/);                       // macOS: the server's own env
 });
@@ -564,12 +564,9 @@ test("the updater rewrites only our own old service plist, once, through a helpe
     assert.deepEqual(r.log, ["service: plist rewritten for the pinned model, used from the next login"]);
 });
 
-test("the updater drops the old ~/.cache model only on our installs, once the server runs offline", skipPy, () => {
+test("the updater never deletes the shared Hugging Face cache", skipPy, () => {
     const r = pinCase("old_cache");
-    assert.deepEqual(r.ours_offline.left, ["models--someone--else"]);
-    assert.equal(r.ours_offline.log.length, 1, "logged once over two runs");
-    assert.match(r.ours_offline.log[0], /^model: removed the copy older versions left in ~\/\.cache\/huggingface/);
-    for (const k of ["ours_online", "not_ours"]) {
+    for (const k of ["ours_online", "ours_offline", "not_ours"]) {
         assert.equal(r[k].left.length, 3, k);
         assert.deepEqual(r[k].log, [], k);
     }
@@ -604,7 +601,7 @@ test("Stop-VieNeu also stops the updater and the model download of that VieNeu f
     assert.match(R("tools/dichphude-update.py"), /\[sys\.executable, path, "--install", "--vieneu", HERE\]/);
     // The uninstall stops everything before it removes the folder
     const win = R("tools/share/install-windows.ps1");
-    assert.ok(win.indexOf("Invoke-Autostart '-Uninstall'") < win.indexOf("Remove-Item $VnDir -Recurse -Force"));
+    assert.ok(win.indexOf("Invoke-Autostart '-Uninstall'") < win.indexOf("Remove-Item -LiteralPath $VnDir -Recurse -Force"));
 });
 
 test("the Mac installer opens the guide in the default browser when it is Chromium-based, else in the first one installed",{ skip: !fs.existsSync("/bin/bash") && "needs /bin/bash" }, () => {
@@ -657,7 +654,7 @@ test("--promote moves main only to the staged commit whose install test passed",
         assert.deepEqual(pushes(w.calls), [], String(re));
     }
     // the workflow runs on share-staging, and friends' updaters read share only
-    assert.match(R("tools/share/.github/workflows/install-test.yml"), /branches: \[share, share-staging\]/);
+    assert.match(R(".github/workflows/install-test.yml"), /branches: \[share, share-staging\]/);
     assert.match(R("tools/dichphude-update.py"), /REF or "share"/);
 });
 
@@ -688,7 +685,7 @@ test("the updater LaunchAgent carries DPD_REF only under the install test",{ ski
 });
 
 test("the install test fails without the model release and wants every model file from GitHub", { skip: !PY && "no python3" }, () => {
-    const ci = R("tools/share/.github/workflows/install-test.yml");
+    const ci = R(".github/workflows/install-test.yml");
     // The release job: a 404 fails (release first, then push), never a quiet exit 0
     const job = ci.slice(ci.indexOf("  model-release:"));
     assert.match(job, /if \[ "\$code" = 404 \]; then[^\n]*publish-share\.js --release-model[^\n]*exit 1; fi/);
@@ -831,10 +828,10 @@ test("release-model checks every asset's GitHub sha256 digest and cleans its sta
 });
 
 test("the local voice server refuses web pages and rebound host names", () => {
-    const py = R("tools/share/vieneu/openai_speech.py");
+    const py = R("VieNeu-TTS/apps/openai_speech.py");
     assert.match(py, /app\.add_middleware\(_LoopbackOnly\)/);
-    assert.match(py, /startswith\("chrome-extension:\/\/"\)/);
-    assert.match(R("tools/share/vieneu/openai_speech.patch"), /\+class _LoopbackOnly/);
+    assert.match(py, /_EXTENSION_ORIGIN\.fullmatch/);
+    assert.match(py, /class _LoopbackOnly/);
 });
 
 test("the Windows installer checks the Microsoft signature before running the elevated download", () => {

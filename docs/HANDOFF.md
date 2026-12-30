@@ -1,24 +1,21 @@
-# Handoff for 3.3.8 (lane D, release metadata across lanes)
+# Handoff for 3.3.9
 
-## Distribution
-- Keep both the complete Charlie-Vietsub.zip and one-command share installers on the
-  same optimized FP32 source. See MAP.md, Bundled VieNeu. No separate repository
-  access is needed. Source comes from the deployed idle worker and deferred ONNX
-  sessions. Shared prepack is experimental and excluded. Leave private checkouts alone.
-- On Apple Silicon the listener loads the model on demand. Windows x64 uses eager
-  inference. The same 25 presets and 15 model files are pinned in both installers.
-- All six staged installer checks passed. Validate the voice runtime with its venv
-  using tests/charlie-voice-runtime.py. Keep update assertions on resolved paths
-  because Windows runner temp paths can use either long names or 8.3 aliases.
-- Old updaters copy the API first. The new updater reconciles the three optimized
-  modules for managed folders on its next run. Allow a server restart before checking.
-- A source checkout is not an automatic install. Preserve the active unpacked path,
-  settings and manual VieNeu project. Reload the existing extension in place.
-- Release CI builds a full installer and a manual browser-only update archive. Publish
-  the model mirror on Charlie before staging any new model pin. Run the install test
-  on share-staging and promote the same commit to share after it passes.
-- Keep voice work on a separate loopback port during local tests. Never replace the
-  user's LaunchAgent or use its serving directory as the target of a test install.
+## Integrated voice development
+- Work in Charlie-Vietsub on main. VieNeu-TTS/ contains the engine, API, utilities,
+  training tools, tests and prior Git history through a459ec0. The old checkout
+  is retained for its environment and model data. Keep development data private.
+- The package reads apps/openai_speech.py, apps/idle_worker.py, both Python packages,
+  CPU dependencies and verified presets here. Experimental shared prepack stays opt-in
+  and out of the distributed server. See MAP.md and tools/charlie-bundle.py.
+- Run tests/charlie-voice-runtime.py with the voice environment. Use a separate
+  loopback port for live tests and preserve the existing Chrome registration.
+- Push to main. Check the release workflow. It stages a changed distribution,
+  bumps the version when needed, tests the exact commit and publishes both ZIPs
+  and share. A failed test can leave main ahead of share. Rerun from current main.
+- Before a model pin change, publish its verified files to Charlie's model release.
+  Existing managed installs update Python modules at the next service start.
+  A dependency change requires rerunning the full installer at the same location.
+- Preserve the existing user settings, Gemini auto selection and complete speech.
 
 ## Open validation from 3.3.7
 - Check fast toggles, navigation, ads, seek and cold/warm playback in real Chrome.

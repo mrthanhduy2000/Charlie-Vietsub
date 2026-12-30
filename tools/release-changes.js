@@ -67,7 +67,8 @@ function main() {
     execFileSync(process.execPath, [path.join(__dirname, "bump-version.js"), version], { stdio: "inherit" });
     for (const n of notes) fs.unlinkSync(path.join(DIR, n.file));
     console.log(`Done: v${version}. Run npm test, commit the release, then node tools/local-build.js verify before pushing main. Feature branches integrate their notes before the main handover release.`);
-    console.log("After the merge, CI tags v" + version + " and attaches the zip (.github/workflows/release.yml). Friends install from the public share repo: tell the user it is stale until `node tools/publish-share.js --stage` then `--promote` is run (docs/MAP.md, Share build).");
+    console.log("A main push stages the installer, runs platform tests, then promotes the tested build and publishes v" + version + " automatically.");
+
 }
 
 if (require.main === module) main();

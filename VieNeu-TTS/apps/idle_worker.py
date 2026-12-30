@@ -3,6 +3,7 @@
 import ctypes
 import json
 import logging
+import math
 import os
 from multiprocessing.connection import Connection
 from pathlib import Path
@@ -14,7 +15,19 @@ import time
 
 from fastapi import HTTPException
 
+# Charlie Vietsub uses this version to avoid activating incompatible worker code
+# when the speech API and the rest of the runtime are upgraded separately.
+CHARLIE_VOICE = "optimized-v1"
+
 log = logging.getLogger("vieneu.worker")
+
+
+def _seconds(name, default):
+    try:
+        value = float(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+    return min(86400, max(0, value)) if math.isfinite(value) else default
 
 
 def pressure():
@@ -48,11 +61,15 @@ class Worker:
         self._lock = threading.Condition()
         self._ipc = threading.RLock()
         self.active = self.waiting = 0
-        self.max_queue = int(os.getenv("VIENEU_QUEUE", "1"))
-        self.queue_timeout = float(os.getenv("VIENEU_QUEUE_TIMEOUT", "10"))
-        self.idle = max(0, float(os.getenv("VIENEU_IDLE_SECONDS", "120")))
+        try:
+            self.max_queue = min(32, max(0, int(os.getenv("VIENEU_QUEUE", "4"))))
+        except ValueError:
+            self.max_queue = 4
+        self.queue_timeout = min(300, _seconds("VIENEU_QUEUE_TIMEOUT", 20))
+        self.reply_timeout = max(1, _seconds("VIENEU_WORKER_TIMEOUT", 90))
+        self.idle = _seconds("VIENEU_IDLE_SECONDS", 60)
         self.adaptive = os.getenv("VIENEU_ADAPTIVE", "1") == "1"
-        self.single_idle = max(0, float(os.getenv("VIENEU_SINGLE_IDLE_SECONDS", "15")))
+        self.single_idle = _seconds("VIENEU_SINGLE_IDLE_SECONDS", 15)
         self.requests = 0
         self.last = time.monotonic()
         self.proc = None
@@ -62,7 +79,9 @@ class Worker:
             Path(__file__).resolve().parents[1]
             / "src/vieneu/assets/voices_v3_turbo.json"
         )
-        presets = json.loads(asset.read_text())["presets"]
+        if not asset.is_file():  # wheel installation instead of an editable checkout
+            asset = Path(__file__).resolve().parents[1] / "vieneu/assets/voices_v3_turbo.json"
+        presets = json.loads(asset.read_text(encoding="utf-8"))["presets"]
         self.catalog = {
             name: dict(
                 id=name,
@@ -82,22 +101,29 @@ class Worker:
             return list(self.catalog.values())
 
     def known(self, name):
-        return name in self.catalog or name in self.aliases
+        with self._lock:
+            return name in self.catalog or name in self.aliases
 
     def acquire(self):
         with self._lock:
+            if self.stopped.is_set():
+                raise HTTPException(503, "speech service is shutting down")
             if self.active and self.waiting >= self.max_queue:
                 raise HTTPException(
                     429, "server busy: queue full", headers={"Retry-After": "1"}
                 )
             self.waiting += 1
             try:
-                if not self._lock.wait_for(lambda: not self.active, self.queue_timeout):
+                if not self._lock.wait_for(
+                    lambda: not self.active or self.stopped.is_set(), self.queue_timeout
+                ):
                     raise HTTPException(
                         429,
                         "server busy: timed out waiting for a stream slot",
                         headers={"Retry-After": "2"},
                     )
+                if self.stopped.is_set():
+                    raise HTTPException(503, "speech service is shutting down")
                 self.active = 1
             finally:
                 self.waiting -= 1
@@ -107,6 +133,8 @@ class Worker:
             self.last = time.monotonic()
             self.active = 0
             self._lock.notify_all()
+            if self.stopped.is_set():
+                self._stop()
 
     def idle_limit(self):
         # A single preview rarely benefits from keeping the whole worker hot.
@@ -124,9 +152,12 @@ class Worker:
                         self._stop()
 
     def shutdown(self):
-        self.stopped.set()
         with self._lock:
-            if not (self.active or self.waiting):
+            self.stopped.set()
+            self._lock.notify_all()
+            # The active response still owns its IPC channel. Its release()
+            # closes the process after the last in-flight chunk has finished.
+            if not self.active:
                 self._stop()
 
     def _stop(self):
@@ -150,13 +181,16 @@ class Worker:
             self._stop()
             if op == "close":
                 return
-            if op == "next":
-                raise RuntimeError("worker exited during stream")
+            if op in ("next", "restore"):
+                # A failed startup must not recursively replace the same child.
+                raise HTTPException(503, "speech worker exited unexpectedly")
             parent, child = socket.socketpair()
             with parent, child:
                 fd = child.fileno()
                 self.proc = subprocess.Popen(
-                    [sys.executable, "-m", "apps.idle_worker", str(fd)], pass_fds=(fd,)
+                    [sys.executable, "-m", "apps.idle_worker", str(fd)], pass_fds=(fd,),
+                    env={**os.environ, "VIENEU_BACKEND": "onnx", "VIENEU_DEVICE": "cpu",
+                         "VIENEU_MAX_STREAMS": "1"},
                 )
                 self.pipe = Connection(parent.detach())
             self.requests = 0
@@ -164,6 +198,11 @@ class Worker:
             self.call("restore", self.custom)
         try:
             self.pipe.send((op, args))
+            # The deadline is per reply, never per recording. A long stream can
+            # keep producing chunks while a hung child cannot hold the slot forever.
+            if not self.pipe.poll(self.reply_timeout):
+                self._stop()
+                raise HTTPException(504, "speech worker response timeout")
             ok, result = self.pipe.recv()
         except (OSError, EOFError) as exc:
             self._stop()
@@ -171,7 +210,7 @@ class Worker:
         if op in ("start", "clone"):
             self.requests += 1
         if not ok:
-            raise HTTPException(400 if op == "clone" else 500, result)
+            raise HTTPException(400 if op == "clone" else 500, "speech worker operation failed")
         return result
 
     def stream(self, req, rid):
@@ -231,9 +270,9 @@ def serve(pipe):
                     chunks = None
             else:
                 raise ValueError(op)
-        except Exception as exc:
+        except Exception:
             log.exception("worker operation %s failed", op)
-            pipe.send((False, str(exc)))
+            pipe.send((False, None))
         else:
             pipe.send((True, result))
 

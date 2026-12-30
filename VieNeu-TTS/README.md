@@ -1,3 +1,5 @@
+> This is the integrated Charlie Vietsub development tree. Edit the voice code here and push to Charlie’s main branch. For the extension use the [Charlie installer](../README.md). The original project documentation follows.
+
 # 🦜 VieNeu-TTS
 
 [Apple Silicon FP32 shared weights experiment](docs/mac-prepack/README.md)

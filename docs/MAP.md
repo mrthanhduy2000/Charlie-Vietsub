@@ -125,15 +125,17 @@ the `vieneu-pin.py` download, whose lock goes with them), then the server; only 
 whose command line holds that VieNeu folder are touched. ASCII only (5.1 reads BOM-less as ANSI).
 
 **Share build.** Charlie has a single public repository. The default branch is `main`.
-The installers download `share`, which is promoted independently from `share-staging`.
-Use `node tools/publish-share.js --out <fresh-directory>` for a local build. For a release use
-`--out <clean-share-checkout> --stage`, then the same output path with `--promote` only
-after the staged commit's Install test succeeds. Keep the manifest version increasing.
+The release workflow runs on main. It compares the generated distribution with `share`.
+A change creates a candidate on `share-staging` and advances the source version if needed.
+Read-only jobs test the exact source and installer revisions. Publication checks both heads,
+rebuilds the candidate, verifies both release assets and advances `share` by fast-forward.
+Re-run release on current main after a failure. A changed source cannot reuse an issued tag.
+Use `node tools/publish-share.js --out <fresh-directory>` for a local build.
 The generated tree has the following files. The runtime
 files under `extension/` (plus the autostart helpers and the runner in `extension/tools/`), and from
 `tools/share/` the Vietnamese `README.md` (the prompt friends give their AI, an error table),
-`install-mac.sh`, `install-windows.ps1`, `vieneu/openai_speech.py` (our patched VieNeu server file;
-`.patch` is the diff), `LICENSE-Apache-2.0.txt`, a `NOTICE` built from the pin (attribution for
+`install-mac.sh`, `install-windows.ps1`, `vieneu/openai_speech.py` (generated from
+`VieNeu-TTS/apps/openai_speech.py` for legacy updates), `LICENSE-Apache-2.0.txt`, a `NOTICE` built from the pin (attribution for
 VieNeu-TTS and MOSS, both Apache 2.0) and `.github/workflows/install-test.yml`. The installers need no
 git and no admin: they download zips, keep the extension in a fixed `~/DichPhuDe` (Chrome keys
 settings to the path), unpack Charlie’s checked local runtime, run `uv sync --frozen`, install the pinned voice model with
@@ -142,7 +144,7 @@ the autostart and wait until `/health` answers with a `sample_rate`; re-running 
 `--uninstall` (Mac) / `DPD_UNINSTALL=1` (Windows) removes (the model goes with the VieNeu folder).
 `DPD_REF=<commit>` makes the installers and the updater download that commit instead of `share`. Guards: a port 8000 owner that is not VieNeu is named and stops the install; a
 `VieNeu-TTS` folder without `.dichphude-vieneu` is never overwritten; on the Mac the
-voice service is touched only when its plist runs that folder. **Each staged or promoted push runs the install test** on clean GitHub
+voice service is touched only when its plist runs that folder. **The release calls the installer tests** on clean GitHub
 machines (Windows x64, x64 with a Vietnamese path, Windows ARM, macOS Apple chip, macOS Intel), at
 `DPD_REF` = the pushed commit (the macOS updater LaunchAgent carries it too): the one-line install,
 the pinned model (all its files from the GitHub release, read from the first install's summary, none
@@ -162,10 +164,8 @@ processes are waited for; no holder at all applies at once, a process list that 
 30 min, Windows from the supervisor. Every run it also keeps the pinned model current: a stat-only
 `quick_ok` (marker names this pin, every file at its pinned size, `refs/main` on the revision); on any
 mismatch `vieneu-pin.py --install`, which repairs the copy or withdraws the marker (a failed pin is
-retried after 6 h, a success or a held lock clears that wait). Once the copy passes and the server's
-last `VieNeu model:` log line says offline, an install our installer made (`.dichphude-vieneu`)
-drops the copy older versions left in `~/.cache/huggingface` (logged once; never on the author's
-machine). On macOS a service plist without the size-checked start line (`pinned_ok`) is rewritten
+retried after 6 h, a success or a held lock clears that wait). Updates and removal preserve the shared Hugging Face cache.
+On macOS a service plist without the size-checked start line (`pinned_ok`) is rewritten
 once (`vieneu-autostart.command --write-only`, read at the next login). Applying only while Chrome is
 closed, not `chrome.runtime.reload()`: a probe on 2026-10-11 (headless branded Chrome, throwaway
 profile, developer mode ON) kept the extension enabled with its storage after a reload from the
@@ -187,8 +187,11 @@ rule and the pin, and runs the start lines, the downloads, the updater and the p
 Test the Mac installer locally only with `DPD_NO_AUTOSTART=1` and outside the
 sandbox (it cannot reach 127.0.0.1).
 
-**Bundled VieNeu (3.3.8).** The distributable source is in `tools/share/vieneu/runtime`,
-plus the sibling `openai_speech.py`. Use the deployed FP32 worker and deferred sessions.
+**Bundled VieNeu (3.3.9).** Edit `VieNeu-TTS/` in this repository. Only the API,
+idle worker, Python modules in `src/vieneu` and `src/vieneu_utils`, pinned catalog,
+CPU packaging metadata, lockfile and notices ship. New modules in both packages
+are discovered automatically. Explicitly select new entry points and data files in
+the bundle and updater. Use the deployed FP32 worker and deferred sessions.
 Exclude local experiments, recordings, custom voices, environment files, developer data and
 shared prepack. Never replace this code with an upstream clone or depend on private GitHub access.
 `tools/charlie-bundle.py runtime` builds the reproducible ZIP and SHA-256 alongside the extension
@@ -199,10 +202,11 @@ Its Mac/Windows launchers set `DPD_SRC`, which also selects the local model file
 New installs still use the network for system-specific Python dependencies.
 `/health` reports `charlie_voice=optimized-v1` with the bundled worker and `lazy=true` on
 Apple Silicon. Other supported CPUs use the eager engine. Test real synthesis separately.
-The updater validates the managed base and archive digest and refreshes three modules on
-an upgrade or a later offline repair. The legacy server entry remains separately available
-during the migration. The next service start picks up the changes. Bump the installer if
-an upgrade needs package or environment changes beyond these modules.
+The updater checks the managed installation, paths, runtime digest, model catalog
+and dependency compatibility before committing new or changed Python modules.
+A journal supports rollback after interruptions. Voice changes take effect at the
+next service start. If dependencies change the updater logs a request to rerun
+the installer. Never deploy a virtual environment or a developer model cache.
 
 **Pinned model** (2026-10-10; friends' installs built 2026-10-11, live once the release is published
 and pushed: BACKLOG 42). `tools/share/vieneu-model.json` lists every

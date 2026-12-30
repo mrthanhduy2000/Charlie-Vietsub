@@ -8,8 +8,12 @@ on:
   pull_request:
     paths:
       - tools/share/install-mac.sh
-      - tools/share/vieneu/**
+      - VieNeu-TTS/**
+      - tools/charlie-bundle.py
       - .github/workflows/intel-voice.yml
+
+permissions:
+  contents: read
 
 jobs:
   intel:
@@ -21,7 +25,9 @@ jobs:
       DPD_NO_DESKTOP: "1"
       DPD_INTEL_VOICE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: The machine
         run: |
           uname -m; sysctl -n machdep.cpu.brand_string hw.logicalcpu hw.memsize

@@ -96,7 +96,7 @@ legacy = [
     "torch",
     "torchaudio",
     "transformers",
-    "neucodec>=0.0.4",  
+    "neucodec>=0.0.4",
     "accelerate; sys_platform == 'darwin'",
 ]
 
