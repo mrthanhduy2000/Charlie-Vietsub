@@ -26,12 +26,15 @@
 # (read at the next login), so its server reads that copy only while it is whole.
 #   python dichphude-update.py          normal run
 #   python dichphude-update.py --now    ask GitHub now, whatever the 6-hour gap (tests)
-# DPD_REF=<commit> reads that commit of the share repo instead of main (the install test).
+# DPD_REF=<commit> reads that commit of the share repo instead of share (the install test).
 # Standard library only, ASCII only (the Windows helpers' rule).
+import hashlib
 import importlib.util
 import json
 import os
+from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -54,6 +57,9 @@ SERVICE_PLIST = os.path.expanduser("~/Library/LaunchAgents/com.damduy.vieneu.pli
 # What a current service plist runs: the start line that stats the files the marker lists
 START_TOKEN = "pinned_ok"
 OUR_MARK = ".dichphude-vieneu"              # the installer made this VieNeu folder
+# The first two modules must be ready before a new server can import them.
+VOICE_MODULES = ("src/vieneu/_v3_turbo_engine/onnx_runtime_lite.py",
+                 "apps/idle_worker.py", "apps/openai_speech.py")
 # Where VieNeu kept the model before the pinned copy (huggingface_hub's default cache)
 OLD_CACHE = ["models--pnnbao-ump--VieNeu-TTS-v3-Turbo", "models--OpenMOSS-Team--MOSS-Audio-Tokenizer-Nano-ONNX"]
 
@@ -245,9 +251,82 @@ def same(a, b):
         return False
 
 
+def managed():
+    mark = Path(HERE, OUR_MARK)
+    return not mark.is_symlink() and mark.is_file()
+
+
+def voice_changes(ext, legacy=None):
+    # Only selected Python modules ever cross into a managed installation. In
+    # particular, never unpack the rest of the distribution over a live venv.
+    if not managed():
+        return []
+    tools = Path(ext).resolve() / "tools"
+    archive = tools / "vieneu-runtime.zip"
+    digest = tools / "vieneu-runtime.sha256"
+    if not os.path.lexists(archive) and not os.path.lexists(digest):
+        if not legacy:
+            return []
+        patch = Path(legacy)
+        if patch.is_symlink() or not patch.is_file():
+            raise ValueError("missing legacy speech server")
+        sources = {VOICE_MODULES[-1]: patch.read_bytes()}
+    else:
+        pin = tools / "vieneu-model.json"
+        if any(p.resolve() != p or not p.is_file() for p in (archive, digest, pin)):
+            raise ValueError("missing or linked voice package file")
+        commit = json.loads(pin.read_text(encoding="utf-8"))["voices"]["commit"]
+        if Path(HERE, OUR_MARK).read_text(encoding="utf-8-sig").strip() != commit:
+            raise ValueError("installed VieNeu base differs from the package; rerun the installer")
+        checksum = hashlib.sha256()
+        sources = {}
+        with archive.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                checksum.update(block)
+            if checksum.hexdigest() != digest.read_text(encoding="ascii").strip():
+                raise ValueError("voice package checksum mismatch")
+            with zipfile.ZipFile(stream) as bundle:
+                names = bundle.namelist()
+                for name in VOICE_MODULES:
+                    if names.count(name) != 1:
+                        raise ValueError("missing or duplicate voice module: " + name)
+                    info = bundle.getinfo(name)
+                    if stat.S_ISLNK(info.external_attr >> 16) or not 0 < info.file_size <= 2**20:
+                        raise ValueError("invalid voice module: " + name)
+                    sources[name] = bundle.read(info)
+
+    # Check the whole set first. Never follow a redirected apps/ or src/ directory.
+    changes = []
+    base = Path(HERE).resolve()
+    for name, data in sources.items():
+        dest = base / name
+        if dest.resolve() != dest or not dest.parent.is_dir() or (dest.exists() and not dest.is_file()):
+            raise ValueError("invalid voice module destination: " + name)
+        if not dest.exists() or dest.read_bytes() != data:
+            compile(data, name, "exec")
+            changes.append((dest, data))
+    return changes
+
+
+def write_voice_changes(changes):
+    for dest, data in changes:
+        tmp = tempfile.NamedTemporaryFile(dir=dest.parent, delete=False)
+        try:
+            with tmp:
+                tmp.write(data)
+            os.replace(tmp.name, dest)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+    if changes:
+        log("voice: updated %d modules for the next server start" % len(changes))
+
+
 def apply(ext):
+    if not managed():
+        return
     staged = manifest_version(STAGE)
     patch = os.path.join(STAGE, ".openai_speech.py")
+    updates = voice_changes(STAGE, patch)
     keep = set()
     for root, _dirs, files in os.walk(STAGE):
         rel = os.path.relpath(root, STAGE)
@@ -265,9 +344,8 @@ def apply(ext):
                 os.remove(p)
         if root != ext and not os.listdir(root):
             os.rmdir(root)
-    # VieNeu's patched server file and the Windows runner take effect at the next server start
-    if os.path.exists(patch) and not same(patch, os.path.join(HERE, "apps", "openai_speech.py")):
-        shutil.copy2(patch, os.path.join(HERE, "apps", "openai_speech.py"))
+    # No interruption to speech already in progress.
+    write_voice_changes(updates)
     runner = os.path.join(ext, "tools", "vieneu-runner.pyw")
     if WINDOWS and os.path.exists(runner) and not same(runner, os.path.join(HERE, "run-vieneu.pyw")):
         shutil.copy2(runner, os.path.join(HERE, "run-vieneu.pyw"))
@@ -404,6 +482,8 @@ def load_state():
 
 
 def main():
+    if not managed():
+        return
     now = "--now" in sys.argv
     ext = ext_dir()
     local = manifest_version(ext)
@@ -428,10 +508,18 @@ def main():
 def keep_model_current():
     # After main(), so a version just applied that moves the pin acts on it in the same run, and
     # apart from it, so a failed version check (GitHub down) does not skip it
+    if not managed():
+        return
     try:
         ext = ext_dir()
     except OSError:
         return
+    # Older updaters copied only openai_speech.py and this updater. Complete
+    # that migration on the next run, even offline or with no newer version.
+    try:
+        write_voice_changes(voice_changes(ext))
+    except Exception as e:
+        log("voice: %s: %s" % (type(e).__name__, e))
     try:
         ensure_model(ext, load_state())
     except Exception as e:

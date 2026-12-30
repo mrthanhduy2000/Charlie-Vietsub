@@ -40,7 +40,7 @@ test("share build carries every file the manifest and the extension pages load",
 test("share build leaves the private parts out", () => {
     const out = built();
     assert.deepEqual(fs.readdirSync(out).sort(),
-        [".gitattributes", ".github", "LICENSE-Apache-2.0.txt", "NOTICE", "README.md", "extension", "install-mac.sh",
+        [".gitattributes", ".github", "Cai-Charlie.cmd", "Cai-Charlie.command", "LICENSE-Apache-2.0.txt", "NOTICE", "README.md", "extension", "install-mac.sh",
             "install-windows.ps1", "vieneu"]);
     const ext = fs.readdirSync(path.join(out, "extension"));
     for (const f of ["docs", "tests", "review-archive", "CLAUDE.md", "package.json", "README.md"]) {
@@ -73,7 +73,7 @@ test("both installers pin the same VieNeu commit, and the shipped server file ca
     const mac = pin("tools/share/install-mac.sh");
     assert.ok(mac);
     assert.equal(pin("tools/share/install-windows.ps1"), mac);
-    assert.match(R("tools/share/vieneu/openai_speech.py"), /class _Lease/);
+    assert.match(R("tools/share/vieneu/openai_speech.py"), /class SpeechResponse/);
     // Both keep the extension in one fixed folder: Chrome keys settings and the API key to its path
     assert.match(R("tools/share/install-mac.sh"), /\$HOME\/DichPhuDe/);
     assert.match(R("tools/share/install-windows.ps1"), /'DichPhuDe'/);
@@ -121,7 +121,7 @@ const py = (args, opts = {}) => spawnSync(PY, args, {
 
 test("the pin names a release whose flat asset names are unique and derived from repo + path", () => {
     const pin = JSON.parse(R("tools/share/vieneu-model.json"));
-    assert.equal(pin.release.repo, "mrthanhduy2000/dich-phu-de-long-tieng");
+    assert.equal(pin.release.repo, "mrthanhduy2000/Charlie-Vietsub");
     // Both revisions in the tag: a change to either repo alone never overwrites older assets
     assert.equal(pin.release.tag, releaseTag(pin));
     assert.match(pin.release.tag, /^vieneu-model-[0-9a-f]{7}-[0-9a-f]{7}$/);

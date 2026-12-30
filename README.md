@@ -11,9 +11,19 @@ các trang video khác có phụ đề dạng text track cũng dịch được k
 Chạy trên Chrome, Cốc Cốc, Edge, Brave, Opera, Vivaldi, Arc và Chromium. Không chạy trên Firefox và
 Safari. Không có bước build, không có thư viện ngoài: mã nguồn trong thư mục này chính là tiện ích.
 
-Bạn bè cài bằng một lệnh từ kho công khai
-[Charlie Vietsub](https://github.com/mrthanhduy2000/Charlie-Vietsub) (bản dựng từ kho
-này, có bộ cài cho Mac và Windows, tự cập nhật).
+## Tải Charlie Vietsub kèm giọng đọc
+
+**[Tải Charlie-Vietsub.zip](https://github.com/mrthanhduy2000/Charlie-Vietsub/releases/latest/download/Charlie-Vietsub.zip)** gồm tiện ích, bộ chạy VieNeu đã tối ưu, 25 giọng và các tệp mô hình đã kiểm tra. Gói này dành cho Mac chip Apple và Windows 10/11 x64. Lần đầu cần mạng để cài thư viện.
+
+1. Giải nén toàn bộ tệp ZIP. Trên Mac, mở `Cai-Charlie.command`. Trên Windows, mở `Cai-Charlie.cmd`.
+2. Làm theo trang hướng dẫn tự mở. Trong Chrome, vào `chrome://extensions`, bật **Chế độ dành cho nhà phát triển**, chọn **Tải tiện ích đã giải nén** rồi chọn thư mục **DichPhuDe** mà bộ cài vừa tạo.
+3. Muốn kiểm tra giọng, mở [trạng thái giọng](http://127.0.0.1:8000/health) bằng cách dán địa chỉ vào thanh trình duyệt. Khi thấy `"charlie_voice":"optimized-v1"`, bạn đang dùng bộ chạy của Charlie. Thử nghe một câu ở **Cài đặt → Lồng tiếng**.
+
+Nếu đã cài Charlie bằng bộ cài, hãy giữ nguyên thư mục và bấm **Tải lại** trên thẻ tiện ích sau khi cập nhật. Nếu đã tự cài một bộ VieNeu khác, giữ nguyên thư mục đó và kiểm tra nguồn trước khi chuyển bản. Bộ cài không ghi đè dự án riêng.
+
+**Nhờ AI cài giúp** có thể gửi đoạn sau.
+
+> Cài Charlie Vietsub từ https://github.com/mrthanhduy2000/Charlie-Vietsub bằng gói Charlie-Vietsub.zip đầy đủ hoặc lệnh chính thức ở nhánh share. Dùng bản VieNeu tối ưu đi kèm. Không clone VieNeu riêng và không cài gói vieneu từ PyPI. Giữ cài đặt hiện có. Kiểm tra phiên bản tiện ích, trường charlie_voice ở /health trên máy hỗ trợ và thử tạo một câu tiếng Việt trước khi báo kết quả.
 
 ## Tính năng
 
@@ -67,7 +77,7 @@ này, có bộ cài cho Mac và Windows, tự cập nhật).
 ### Cách 1: một lệnh (khuyên dùng)
 
 Cài cả tiện ích lẫn giọng VieNeu, cho VieNeu tự chạy cùng máy và tự cập nhật. Chi tiết, bảng lỗi, cách
-gỡ: [Charlie Vietsub](https://github.com/mrthanhduy2000/Charlie-Vietsub).
+gỡ: [hướng dẫn bộ cài](https://github.com/mrthanhduy2000/Charlie-Vietsub/tree/share).
 
 **Mac** (Terminal):
 
@@ -110,31 +120,25 @@ bộ cài đặt lồng tiếng.
 
 ### Bật giọng VieNeu bằng tay (cách 2)
 
-Máy chủ giọng là một chương trình riêng, chạy ngoài tiện ích. Máy của tác giả đang chạy đúng như sau:
+Khi chỉ nạp thư mục mã nguồn, trình duyệt chạy phần phụ đề. Để có cả lồng tiếng trên máy mới, dùng gói đầy đủ hoặc lệnh cài ở cách 1. Nếu đã nạp tiện ích thủ công, giữ nguyên thư mục để tránh tạo thêm bản trong trình duyệt. Người phát triển có thể chạy riêng thành phần giọng từ chính mã nguồn Charlie.
+
+Ví dụ trên Mac chip Apple đã có Python 3.9 trở lên và `uv`, chạy ở thư mục Charlie khi chưa có dịch vụ khác tại cổng 8000. Các lệnh tạo thư mục mới và dừng nếu đường dẫn đã có dữ liệu.
 
 ```bash
-brew install uv
-git clone https://github.com/pnnbao97/VieNeu-TTS.git ~/VieNeu-TTS
-cd ~/VieNeu-TTS && git checkout d350c63fceb0792d7b2db9a51d61cc040b1f8efa && uv sync
-cp tools/share/vieneu/openai_speech.py ~/VieNeu-TTS/apps/   # chạy trong thư mục tiện ích
-~/VieNeu-TTS/.venv/bin/python tools/vieneu-pin.py --install  # tải mô hình cố định, kiểm mã băm, ghi dấu .pinned-ok
+(
+  set -e
+  voice="$HOME/VieNeu-TTS"
+  mkdir "$voice"
+  python3 tools/charlie-bundle.py runtime "$voice/vieneu-runtime.zip"
+  ditto -x -k "$voice/vieneu-runtime.zip" "$voice"
+  (cd "$voice" && uv sync --frozen)
+  "$voice/.venv/bin/python" tools/vieneu-pin.py --install --vieneu "$voice"
+  cd "$voice"
+  HF_HOME="$voice/models/hf" HF_HUB_OFFLINE=1 HOST=127.0.0.1 VIENEU_QUEUE=4 VIENEU_QUEUE_TIMEOUT=20 VIENEU_IDLE_SECONDS=60 VIENEU_BACKEND=onnx VIENEU_PRECISION=fp32 .venv/bin/python -m apps.openai_speech
+)
 ```
 
-- Bản VieNeu bị khóa ở một phiên bản, vì 25 giọng (trong đó có Mỹ Duyên) nằm trong chính mã VieNeu.
-- `openai_speech.py` là bản vá máy chủ của tiện ích này: trả luồng khi phía gọi ngắt giữa chừng, và
-  chỉ nghe trên `127.0.0.1` nếu không đặt `HOST` khác (bản gốc mở cho cả mạng).
-- Mô hình 580 MB nằm cố định ở `~/VieNeu-TTS/models/hf`, không nằm trong `~/.cache`, vì công cụ
-  dọn đĩa hay xóa thư mục đó. Danh sách tệp và mã băm: `tools/share/vieneu-model.json`.
-
-Khởi động máy chủ với mô hình cố định và không lên mạng, rồi kiểm tra:
-
-```bash
-cd ~/VieNeu-TTS && HF_HOME=~/VieNeu-TTS/models/hf HF_HUB_OFFLINE=1 .venv/bin/python -m apps.openai_speech
-curl 127.0.0.1:8000/health
-python3 tools/vieneu-pin.py   # mô hình trên máy còn đúng bản đã khóa không
-```
-
-Máy chủ chưa chạy thì tiện ích báo một lần rồi tự chờ, máy chủ lên là bắt đầu đọc.
+Giọng chạy ngoài trình duyệt, chỉ nhận yêu cầu nội bộ. Mac chip Apple sẽ nạp mô hình khi cần và tự giải phóng RAM sau thời gian nghỉ. Windows x64 nạp mô hình khi khởi động. Cả hai dùng cùng bộ 25 giọng FP32, trì hoãn tải các thành phần phụ đến khi cần và dọn luồng cũ khi tua. Dữ liệu giọng có trong gói đầy đủ hoặc được tải theo `tools/share/vieneu-model.json` và kiểm tra SHA-256.
 
 ## Sử dụng
 

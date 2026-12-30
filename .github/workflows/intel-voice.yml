@@ -30,13 +30,7 @@ jobs:
         run: |
           set -e
           SRC="$RUNNER_TEMP/share"
-          mkdir -p "$SRC/extension/tools"
-          rsync -a --exclude .git --exclude tests --exclude docs --exclude tools --exclude .github ./ "$SRC/extension/"
-          for f in vieneu-autostart.command vieneu-autostart.ps1 vieneu-autostart.cmd vieneu-runner.pyw dichphude-update.py huong-dan-cai-dat.html vieneu-pin.py; do
-            cp "tools/$f" "$SRC/extension/tools/$f"
-          done
-          cp tools/share/vieneu-model.json "$SRC/extension/tools/vieneu-model.json"
-          cp -R tools/share/vieneu "$SRC/vieneu"
+          node tools/publish-share.js --out "$SRC"
           echo "DPD_SRC=$SRC" >> "$GITHUB_ENV"
       - name: Install with the voice
         run: |
@@ -45,7 +39,7 @@ jobs:
       - name: Render a sentence and time it
         run: |
           set -x
-          curl -fsS 127.0.0.1:8000/health; echo
+          curl -fsS 127.0.0.1:8000/health | python3 -c 'import json,sys; h=json.load(sys.stdin); print(h); assert h["charlie_voice"] == "optimized-v1" and h["lazy"] is False'
           for i in 1 2 3; do
             curl -fsS -o "$RUNNER_TEMP/t.wav" -w "take $i: %{time_total} s\n" 127.0.0.1:8000/v1/audio/speech \
               -H 'content-type: application/json' \

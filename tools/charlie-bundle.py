@@ -1,0 +1,113 @@
+"""Build a reproducible voice runtime, or a single installer with verified weights."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parent
+VOICE = ROOT / "share" / "vieneu"
+CORE = ("apps/idle_worker.py", "apps/openai_speech.py",
+        "src/vieneu/_v3_turbo_engine/onnx_runtime_lite.py")
+PRESETS = "src/vieneu/assets/voices_v3_turbo.json"
+META = ("LICENSE", "NOTICE", ".python-version", "README_PYPI.md", "pyproject.toml",
+        "uv.lock", "apps/__init__.py", "apps/idle_worker.py", PRESETS)
+
+
+def checked(data, spec):
+    if len(data) != spec["size"] or hashlib.sha256(data).hexdigest() != spec["sha256"]:
+        raise ValueError("Unexpected bytes in " + spec["path"])
+
+
+def entry(name, executable=False):
+    info = zipfile.ZipInfo(name, (2020, 1, 1, 0, 0, 0))
+    info.create_system = 3
+    info.external_attr = (0o100755 if executable else 0o100644) << 16
+    return info
+
+
+def make_runtime(out):
+    src = VOICE / "runtime"
+    pin = json.loads((VOICE.parent / "vieneu-model.json").read_bytes())["voices"]
+    files = {name: src / name for name in META}
+    files["apps/openai_speech.py"] = VOICE / "openai_speech.py"
+    for p in (src / "src").rglob("*.py"):
+        name = p.relative_to(src).as_posix()
+        if not re.fullmatch(r"src/(?:vieneu|vieneu_utils)/(?:[a-zA-Z0-9_]+/)*[a-zA-Z0-9_]+\.py", name):
+            raise ValueError("Unknown module " + name)
+        files[name] = p
+    for required in (*CORE, "src/vieneu/v3turbo.py", "src/vieneu/__init__.py"):
+        if required not in files:
+            raise ValueError("Missing voice module " + required)
+    # Stored entries keep the inner ZIP identical across platforms and zlib versions.
+    # The outer release and GitHub source ZIPs compress it.
+    with zipfile.ZipFile(out, "x") as z:
+        for name, path in sorted(files.items()):
+            if path.is_symlink() or not path.resolve().is_relative_to(VOICE.resolve()):
+                raise ValueError("Invalid voice path " + name)
+            data = path.read_bytes()
+            if name == PRESETS:
+                checked(data, pin)
+                if len(json.loads(data)["presets"]) != pin["presets"]:
+                    raise ValueError("Wrong preset count")
+            z.writestr(entry(name), data)
+    out.with_suffix(".sha256").write_bytes((hashlib.sha256(out.read_bytes()).hexdigest()+"\n").encode())
+
+
+def make_installer(share, source, out):
+    # Use a newly generated share directory. Never sweep a developer checkout into a release.
+    if (share / ".git").exists() or not (share / "extension/manifest.json").is_file():
+        raise ValueError("Build a fresh share directory first")
+    pin = json.loads((share / "extension/tools/vieneu-model.json").read_bytes())
+    prefix = "Charlie-Vietsub/"
+    paths = [share / n for n in ("Cai-Charlie.cmd", "Cai-Charlie.command", "install-mac.sh",
+             "install-windows.ps1", "README.md", "NOTICE", "LICENSE-Apache-2.0.txt",
+             "vieneu/openai_speech.py", "vieneu/openai_speech.patch")]
+    paths.extend(sorted(p for p in (share / "extension").rglob("*") if p.is_file()))
+    if out.exists():
+        raise FileExistsError(out)
+    with tempfile.TemporaryDirectory(dir=out.parent) as temp:
+        tmp = Path(temp) / "archive.zip"
+        with zipfile.ZipFile(tmp, "x") as z:
+            for p in paths:
+                if p.is_symlink() or not p.resolve().is_relative_to(share.resolve()):
+                    raise ValueError("Invalid bundle path " + str(p))
+                name = p.relative_to(share).as_posix()
+                z.writestr(entry(prefix + name, name.endswith((".command", ".sh"))),
+                           p.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+            for repo in pin["repos"]:
+                for spec in repo["files"]:
+                    name = spec["asset"]
+                    if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
+                        raise ValueError(name)
+                    p = source / name
+                    if not p.is_file():
+                        p = source / "hub" / ("models--" + repo["repo"].replace("/", "--")) / "snapshots" / repo["revision"] / spec["path"]
+                    h, size = hashlib.sha256(), 0
+                    with p.open("rb") as f, z.open(entry(prefix + "model-files/" + name), "w") as dst:
+                        while block := f.read(1024*1024):
+                            dst.write(block)
+                            h.update(block)
+                            size += len(block)
+                    if h.hexdigest() != spec["sha256"] or size != spec["size"]:
+                        raise ValueError("Model mismatch: " + name)
+        os.replace(tmp, out)
+    print(f"{out.name} ({out.stat().st_size:,} bytes)")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("kind", choices=["runtime", "installer"])
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--share", type=Path)
+    parser.add_argument("--models", type=Path)
+    args = parser.parse_args()
+    if args.kind == "runtime":
+        make_runtime(args.out)
+    elif args.share and args.models:
+        make_installer(args.share, args.models, args.out)
+    else:
+        parser.error("installer requires --share and --models")

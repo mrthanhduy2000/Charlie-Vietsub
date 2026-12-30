@@ -1,0 +1,59 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const crypto = require("node:crypto");
+const { build } = require("../tools/publish-share.js");
+
+const python = process.platform === "win32" ? "python" : "python3";
+const pack = path.resolve(__dirname, "../tools/charlie-bundle.py");
+const sha = x => crypto.createHash("sha256").update(x).digest("hex");
+
+test("one archive includes the optimized voice and both local launchers without a second checkout", t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "charlie-zip-"));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const built = path.join(dir, "share");
+    build(built);
+    const tools = path.join(built, "extension/tools");
+    const runtime = fs.readFileSync(path.join(tools, "vieneu-runtime.zip"));
+    assert.equal(sha(runtime), fs.readFileSync(path.join(tools, "vieneu-runtime.sha256"), "ascii").trim());
+    const second = path.join(dir, "runtime.zip");
+    execFileSync(python, [pack, "runtime", second]);
+    assert.equal(sha(fs.readFileSync(second)), sha(runtime));
+    for (const f of ["install-mac.sh", "install-windows.ps1"]) {
+        const body = fs.readFileSync(path.join(built, f), "utf8");
+        assert.match(body, /vieneu-runtime\.zip/);
+        assert.match(body, /vieneu-runtime\.sha256/);
+        assert.match(body, /model-files/);
+        assert.doesNotMatch(body, /github\.com\/(?:pnnbao97|mrthanhduy2000)\/VieNeu-TTS|pip install vieneu/i);
+    }
+    const mock = Buffer.from("pinned voice weights");
+    const asset = "synthetic.bin";
+    const pin = { repos: [{repo: "test/mock", revision: "rev", files: [
+        {path: "mock", asset, size: mock.length, sha256: sha(mock)}
+    ]}] };
+    fs.writeFileSync(path.join(tools, "vieneu-model.json"), JSON.stringify(pin));
+    const zip = path.join(dir, "Charlie-Vietsub.zip");
+    const args = [pack, "installer", zip, "--share", built, "--models", dir];
+    fs.writeFileSync(path.join(dir, asset), Buffer.alloc(mock.length));
+    assert.throws(() => execFileSync(python, args, { stdio: "pipe" }), /Model mismatch/);
+    assert.equal(fs.existsSync(zip), false);
+    fs.writeFileSync(path.join(dir, asset), mock);
+    execFileSync(python, args);
+    execFileSync(python, ["-c", String.raw`
+import sys, zipfile, io, json
+with zipfile.ZipFile(sys.argv[1]) as z:
+    assert z.testzip() is None
+    read = lambda name: z.read("Charlie-Vietsub/" + name)
+    assert read("model-files/synthetic.bin") == b"pinned voice weights"
+    assert b"DPD_SRC" in read("Cai-Charlie.cmd") and b"DPD_SRC" in read("Cai-Charlie.command")
+    assert z.getinfo("Charlie-Vietsub/Cai-Charlie.command").external_attr >> 16 & 0o100
+    with zipfile.ZipFile(io.BytesIO(read("extension/tools/vieneu-runtime.zip"))) as voice:
+        assert voice.read("apps/openai_speech.py") == read("vieneu/openai_speech.py")
+        assert b"optimized-v1" in voice.read("apps/idle_worker.py")
+        assert len(json.loads(voice.read("src/vieneu/assets/voices_v3_turbo.json"))["presets"]) == 25
+        assert not any(part in f for f in voice.namelist() for part in ("__pycache__", ".git/", ".venv/", "shared_prepack", "bench", ".wav", "server.log"))
+`, zip]);
+});

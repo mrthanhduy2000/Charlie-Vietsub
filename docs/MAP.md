@@ -124,28 +124,25 @@ hidden PowerShell for an antivirus to flag; a supervisor (one per user, mutex) r
 the `vieneu-pin.py` download, whose lock goes with them), then the server; only processes
 whose command line holds that VieNeu folder are touched. ASCII only (5.1 reads BOM-less as ANSI).
 
-**Share build.** Friends install from a separate **public** repo,
-`github.com/mrthanhduy2000/Charlie-Vietsub`, cloned next to this one as
-`../dich-phu-de-long-tieng`. `node tools/publish-share.js --stage` rebuilds it from here and pushes the
-build to the repo's `staging` branch, where the install test runs; `--promote` then pushes that same
-commit to `main` only when the test passed on it (it refuses a commit not on `staging`, a run still
-going or failed, or no run at all); `--push` still pushes `main` directly (refused, with
-"bump the version first", while any shipped file differs from that repo's last commit and
-`extension/manifest.json` is not higher than the version it holds: friends' updaters only take a
-higher version, and `tools/` changes earn no bump by the repo rule, so bump in the release): the runtime
+**Share build.** Charlie has a single public repository. The default branch is `main`.
+The installers download `share`, which is promoted independently from `share-staging`.
+Use `node tools/publish-share.js --out <fresh-directory>` for a local build. For a release use
+`--out <clean-share-checkout> --stage`, then the same output path with `--promote` only
+after the staged commit's Install test succeeds. Keep the manifest version increasing.
+The generated tree has the following files. The runtime
 files under `extension/` (plus the autostart helpers and the runner in `extension/tools/`), and from
 `tools/share/` the Vietnamese `README.md` (the prompt friends give their AI, an error table),
 `install-mac.sh`, `install-windows.ps1`, `vieneu/openai_speech.py` (our patched VieNeu server file;
 `.patch` is the diff), `LICENSE-Apache-2.0.txt`, a `NOTICE` built from the pin (attribution for
 VieNeu-TTS and MOSS, both Apache 2.0) and `.github/workflows/install-test.yml`. The installers need no
 git and no admin: they download zips, keep the extension in a fixed `~/DichPhuDe` (Chrome keys
-settings to the path), pin VieNeu to one commit, run `uv sync`, install the pinned voice model with
+settings to the path), unpack Charlie’s checked local runtime, run `uv sync --frozen`, install the pinned voice model with
 VieNeu's own Python (`extension/tools/vieneu-pin.py --install`, below; a failure only warns), install
 the autostart and wait until `/health` answers with a `sample_rate`; re-running one is the update,
 `--uninstall` (Mac) / `DPD_UNINSTALL=1` (Windows) removes (the model goes with the VieNeu folder).
-`DPD_REF=<commit>` makes the installers and the updater download that commit instead of `main`. Guards: a port 8000 owner that is not VieNeu is named and stops the install; a
+`DPD_REF=<commit>` makes the installers and the updater download that commit instead of `share`. Guards: a port 8000 owner that is not VieNeu is named and stops the install; a
 `VieNeu-TTS` folder without `.dichphude-vieneu` is never overwritten; on the Mac the
-voice service is touched only when its plist runs that folder. **Every push runs the install test** on clean GitHub
+voice service is touched only when its plist runs that folder. **Each staged or promoted push runs the install test** on clean GitHub
 machines (Windows x64, x64 with a Vietnamese path, Windows ARM, macOS Apple chip, macOS Intel), at
 `DPD_REF` = the pushed commit (the macOS updater LaunchAgent carries it too): the one-line install,
 the pinned model (all its files from the GitHub release, read from the first install's summary, none
@@ -185,11 +182,27 @@ by bundle id: Chrome, Cốc Cốc, Edge, Brave, Arc, Opera, Vivaldi, Chromium; W
 browser it runs in (Edge `Edg/`, Opera `OPR/`, Cốc Cốc `coc_coc_browser`, Brave, Vivaldi, Chrome by
 its brand) with its own extensions address and button names; Firefox and Safari get a card with the
 address to copy into a Chromium browser. After Load unpacked the service worker opens `onboarding.html` (key, VieNeu status, pin and shortcuts). The patched VieNeu server listens on 127.0.0.1
-unless `HOST` says otherwise (2.5.2; upstream defaults to 0.0.0.0); the desktop updater exists only where there is no VieNeu (no updater). If `~/VieNeu-TTS` moves to a new upstream commit, update the pin in both
-installers and copy the patched file again. `tests/share.test.js` guards the file list, the ASCII
+unless `HOST` says otherwise (2.5.2; upstream defaults to 0.0.0.0); the desktop updater exists only where there is no VieNeu (no updater). Keep the bundled runtime, dependency lock, model pin and both installer base revisions in sync. `tests/share.test.js` guards the file list, the ASCII
 rule and the pin, and runs the start lines, the downloads, the updater and the push guard offline.
 Test the Mac installer locally only with `DPD_NO_AUTOSTART=1` and outside the
 sandbox (it cannot reach 127.0.0.1).
+
+**Bundled VieNeu (3.3.8).** The distributable source is in `tools/share/vieneu/runtime`,
+plus the sibling `openai_speech.py`. Use the deployed FP32 worker and deferred sessions.
+Exclude local experiments, recordings, custom voices, environment files, developer data and
+shared prepack. Never replace this code with an upstream clone or depend on private GitHub access.
+`tools/charlie-bundle.py runtime` builds the reproducible ZIP and SHA-256 alongside the extension
+tools. The one-command installers verify and deploy it. For the complete release, pass
+`installer Charlie-Vietsub.zip --share <fresh-build> --models <hf-root-or-flat-release-assets>`
+to that script. The ZIP contains only verified model assets and the generated share files.
+Its Mac/Windows launchers set `DPD_SRC`, which also selects the local model files.
+New installs still use the network for system-specific Python dependencies.
+`/health` reports `charlie_voice=optimized-v1` with the bundled worker and `lazy=true` on
+Apple Silicon. Other supported CPUs use the eager engine. Test real synthesis separately.
+The updater validates the managed base and archive digest and refreshes three modules on
+an upgrade or a later offline repair. The legacy server entry remains separately available
+during the migration. The next service start picks up the changes. Bump the installer if
+an upgrade needs package or environment changes beyond these modules.
 
 **Pinned model** (2026-10-10; friends' installs built 2026-10-11, live once the release is published
 and pushed: BACKLOG 42). `tools/share/vieneu-model.json` lists every

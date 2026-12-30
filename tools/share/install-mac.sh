@@ -7,7 +7,7 @@
 #
 # Must run on macOS's own /bin/bash 3.2. Overrides, for testing only: DPD_SRC (an unpacked share
 # tree instead of the download), DPD_REF (a branch, tag or commit of the share repo to download
-# instead of main: the install test sets the commit under test), DPD_EXT_DIR, DPD_VIENEU_DIR,
+# instead of share: the install test sets the commit under test), DPD_EXT_DIR, DPD_VIENEU_DIR,
 # DPD_NO_AUTOSTART=1, DPD_NO_DESKTOP=1, DPD_NO_OPEN=1. DPD_INTEL_VOICE=1 tries the voice on an Intel Mac.
 set -euo pipefail
 
@@ -15,7 +15,7 @@ set -euo pipefail
 # from stdin, and a child that reads stdin would otherwise swallow the rest of it.
 main() {
 REPO="mrthanhduy2000/Charlie-Vietsub"
-# VieNeu is pinned: vieneu/openai_speech.py is a patched copy of this exact commit's file.
+# The bundled Charlie runtime and its voice list are based on this upstream revision.
 VIENEU_COMMIT="d350c63fceb0792d7b2db9a51d61cc040b1f8efa"
 EXT_DIR="${DPD_EXT_DIR:-$HOME/DichPhuDe}"
 VN_DIR="${DPD_VIENEU_DIR:-$HOME/VieNeu-TTS}"
@@ -159,6 +159,35 @@ else
 fi
 [[ -f "$SRC/extension/manifest.json" ]] || die "Bản tải về không có tiện ích (thiếu extension/manifest.json)."
 
+# Validate the included runtime before modifying an existing installation. Its base
+# revision can stay the same across Charlie releases, so always refresh the code.
+if [[ $WITH_VOICE == 1 ]]; then
+    if [[ -e "$VN_DIR" && ! -f "$VN_DIR/$MARK" ]] || [[ -L "$VN_DIR" ]]; then
+        die "Thư mục $VN_DIR đã có sẵn nhưng không do bộ cài này tạo. Bộ cài không ghi đè nó."
+    fi
+    RUNTIME="$SRC/extension/tools/vieneu-runtime.zip"
+    SUM="$SRC/extension/tools/vieneu-runtime.sha256"
+    [[ -f "$RUNTIME" && -f "$SUM" ]] || die "Bộ cài thiếu gói giọng Charlie. Hãy tải lại bộ cài đầy đủ."
+    EXPECTED="$(tr -d '\r\n' < "$SUM")"
+    [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ && "$(shasum -a 256 < "$RUNTIME" | awk '{print $1}')" == "$EXPECTED" ]] \
+        || die "Gói giọng Charlie bị lỗi. Hãy tải lại bộ cài đầy đủ."
+    # Never extract links, absolute paths, parent segments or files outside the runtime.
+    zipinfo -1 "$RUNTIME" | awk '
+        /^(\.python-version|uv\.lock|pyproject\.toml|LICENSE|README_PYPI\.md|NOTICE)$/ {next}
+        /^apps\/[A-Za-z0-9_]+\.py$/ {next}
+        /^src\/([A-Za-z0-9_]+\/)+[A-Za-z0-9_]+\.py$/ {next}
+        /^src\/vieneu\/assets\/voices_v3_turbo\.json$/ {next}
+        {exit 1}
+    ' || die "Gói giọng Charlie chứa đường dẫn không hợp lệ."
+    zipinfo -l "$RUNTIME" | awk '/^l/ {exit 1}' || die "Gói giọng Charlie chứa liên kết không hợp lệ."
+    ditto -x -k "$RUNTIME" "$TMP/runtime"
+    for f in .python-version pyproject.toml uv.lock LICENSE apps/openai_speech.py apps/idle_worker.py \
+            src/vieneu/_v3_turbo_engine/onnx_runtime_lite.py src/vieneu/assets/voices_v3_turbo.json; do
+        [[ -s "$TMP/runtime/$f" ]] || die "Bộ cài thiếu $f. Hãy tải lại bộ cài đầy đủ."
+    done
+fi
+[[ ! -L "$EXT_DIR" && ! "$SRC/extension" -ef "$EXT_DIR" ]] || die "Chọn thư mục cài tiện ích riêng với thư mục nguồn."
+
 # 2. Extension. Files are replaced inside the same folder: the browser ties the extension's settings
 # and the Gemini key to this exact path, so the folder itself must never move or be recreated elsewhere.
 UPDATE=0
@@ -175,9 +204,6 @@ VERSION="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$EXT_DIR/manifest.json" 
 
 # 3. VieNeu
 if [[ $WITH_VOICE == 1 ]]; then
-    if [[ -d "$VN_DIR" && ! -f "$VN_DIR/$MARK" ]]; then
-        die "Thư mục $VN_DIR đã có sẵn nhưng không do bộ cài này tạo. Bộ cài không ghi đè nó: đổi tên thư mục đó rồi chạy lại."
-    fi
     if ! is_vieneu; then
         OWNER="$(lsof -nP -iTCP:$PORT -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1}' || true)"
         if [[ -n "$OWNER" ]]; then
@@ -194,35 +220,34 @@ if [[ $WITH_VOICE == 1 ]]; then
         [[ -x "$UV" ]] || die "Cài uv không thành công."
     fi
 
-    if [[ "$(cat "$VN_DIR/$MARK" 2>/dev/null || true)" != "$VIENEU_COMMIT" ]]; then
-        say "Đang tải VieNeu-TTS..."
-        curl -fsSL "https://codeload.github.com/pnnbao97/VieNeu-TTS/zip/$VIENEU_COMMIT" -o "$TMP/vieneu.zip"
-        # ditto, not unzip: macOS unzip mangles VieNeu's Vietnamese file names ("Bình (nam miền Bắc).pt")
-        ditto -x -k "$TMP/vieneu.zip" "$TMP/vieneu"
-        mkdir -p "$VN_DIR"
-        cp -R "$TMP/vieneu/VieNeu-TTS-$VIENEU_COMMIT/." "$VN_DIR/"
-    fi
-    # The patch frees a stream slot left behind when the viewer seeks (else every later request 429s)
-    cp "$SRC/vieneu/openai_speech.py" "$VN_DIR/apps/openai_speech.py"
+    say "Đang cài VieNeu tối ưu từ gói Charlie Vietsub..."
+    mkdir -p "$VN_DIR"
+    cp -R "$TMP/runtime/." "$VN_DIR/"
+    printf '%s' "$VIENEU_COMMIT" > "$VN_DIR/$MARK"
 
     say "Đang cài thư viện cho VieNeu (lần đầu vài phút)..."
     # onnxruntime 1.24 dropped its macOS x86_64 wheel (the intel-voice CI run: "only has wheels for ...
     # macosx_14_0_arm64"), and uv.lock pins 1.24, so an Intel Mac leaves it out of the sync and takes
     # the last release that still has a wheel
     if [[ $APPLE_CHIP == 1 ]]; then
-        (cd "$VN_DIR" && "$UV" sync --quiet) || die "uv sync không thành công. Xem thông báo ở trên."
+        (cd "$VN_DIR" && "$UV" sync --frozen --quiet) || die "uv sync không thành công. Xem thông báo ở trên."
     else
-        (cd "$VN_DIR" && "$UV" sync --quiet --no-install-package onnxruntime \
+        (cd "$VN_DIR" && "$UV" sync --frozen --quiet --no-install-package onnxruntime \
             && "$UV" pip install --quiet --python .venv/bin/python "onnxruntime<1.24") \
             || die "uv sync không thành công. Xem thông báo ở trên."
     fi
-    printf '%s' "$VIENEU_COMMIT" > "$VN_DIR/$MARK"
 
     # The voice model (~600 MB), pinned and checked file by file (size + sha256): from this
     # project's GitHub release, else from Hugging Face at the pinned revision. A failure is not
     # fatal: without the marker the server fetches the model itself, as before, and the background
     # updater tries again.
-    say "Đang tải mô hình giọng đã khóa phiên bản (lần đầu khoảng 600 MB, các lần sau chỉ kiểm tra)..."
+    if [[ -d "$SRC/model-files" && -z "${DPD_MODEL_URL:-}" ]]; then
+        say "Đang kiểm tra và cài mô hình giọng có sẵn trong bộ cài..."
+        DPD_MODEL_URL="$("$VN_DIR/.venv/bin/python" -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$SRC/model-files")"
+        export DPD_MODEL_URL
+    else
+        say "Đang tải mô hình giọng đã khóa phiên bản (lần đầu khoảng 600 MB, các lần sau chỉ kiểm tra)..."
+    fi
     if ! "$VN_DIR/.venv/bin/python" "$EXT_DIR/tools/vieneu-pin.py" --install --vieneu "$VN_DIR" </dev/null; then
         if [[ -f "$VN_DIR/$PIN_MARK" ]]; then
             say "CẢNH BÁO: chưa tải được bản mô hình giọng mới. Giọng vẫn dùng bản đã khóa trước đó; bộ tự cập nhật sẽ thử lại sau."
@@ -238,6 +263,9 @@ if [[ $WITH_VOICE == 1 ]]; then
 cd "$VN_DIR" || exit 1
 export HOST=127.0.0.1 PORT=$PORT VIENEU_BACKEND=onnx VIENEU_DEVICE=cpu VIENEU_PRECISION=fp32
 export VIENEU_QUEUE=4 VIENEU_QUEUE_TIMEOUT=20
+if [[ "\$(uname -m)" == arm64 && -f apps/idle_worker.py ]]; then
+    export VIENEU_LAZY=1 VIENEU_IDLE_SECONDS=60 VIENEU_ADAPTIVE=1 VIENEU_SINGLE_IDLE_SECONDS=15
+fi
 # The pinned model, offline, only behind its marker and only while every file it lists is there at
 # its size (tools/vieneu-pin.py; the same check as the service plist). POSIX sh, zsh alike.
 pinned_ok() { [ -f $PIN_MARK ] || return 1; cat $PIN_MARK | ( n=0; while read -r k a b; do case "\$k" in ref) [ "\$(cat "models/hf/\$b" 2>/dev/null)" = "\$a" ] || exit 1;; size) [ "\$(stat -f%z "models/hf/\$b" 2>/dev/null)" = "\$a" ] || exit 1; n=\$((n+1));; esac; done; [ "\$n" -gt 0 ] ); }
@@ -300,7 +328,7 @@ if [[ $WITH_VOICE == 1 ]]; then
 elif [[ -z "${DPD_NO_DESKTOP:-}" && -d "$HOME/Desktop" ]]; then
     cat > "$UPD" <<EOF
 #!/bin/bash
-curl -fsSL https://raw.githubusercontent.com/$REPO/main/install-mac.sh | bash
+curl -fsSL https://raw.githubusercontent.com/$REPO/share/install-mac.sh | bash
 echo
 read -n 1 -s -r -p "Xong. Nhấn phím bất kỳ để đóng cửa sổ."
 EOF

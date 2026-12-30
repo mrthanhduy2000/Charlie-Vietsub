@@ -18,7 +18,9 @@ Dành cho người dùng, không cần biết lập trình. Muốn xem tiện í
 
 ## 1. Cài đặt trong 5 phút
 
-Hai cách. Chọn cách 1 nếu bạn muốn có cả giọng lồng tiếng.
+**[Tải gói Charlie Vietsub đầy đủ](https://github.com/mrthanhduy2000/Charlie-Vietsub/releases/latest/download/Charlie-Vietsub.zip)** để có sẵn giọng tối ưu và mô hình. Giải nén rồi chạy `Cai-Charlie.command` trên Mac chip Apple hoặc `Cai-Charlie.cmd` trên Windows x64. Cần mạng lần đầu để cài thư viện. Làm theo hướng dẫn trong trình duyệt như cách 1 bên dưới.
+
+Bạn cũng có thể cài bằng lệnh hoặc nạp mã nguồn.
 
 | | Cách 1: một lệnh | Cách 2: từ mã nguồn |
 |---|---|---|
@@ -69,8 +71,7 @@ mới nhất, cập nhật theo cách bạn đã cài:
   của bản mới nhất, giải nén **đè lên đúng thư mục đã Tải tiện ích đã giải nén** (đừng chọn thư mục khác,
   trình duyệt gắn cài đặt với đường dẫn), rồi bấm **Tải lại**.
 
-Nhờ AI cài hộ trên Windows? Bảo nó dùng lệnh `irm ... | iex` ở Cách 1, không tự tải zip, và sau khi xong
-đọc lại `version` trong `manifest.json` để đối chiếu với bản mới nhất.
+Nếu nhờ AI cài giúp, dùng gói đầy đủ hoặc lệnh ở cách 1 và giữ đúng bản VieNeu tích hợp. Có thể kiểm tra `charlie_voice` tại `http://127.0.0.1:8000/health` và nghe thử ở mục Lồng tiếng. Bộ cài quản lý dịch vụ chạy ngoài trình duyệt. Chỉ nạp mã JavaScript sẽ không tự khởi động dịch vụ.
 
 ## 2. Lấy khóa Gemini API
 

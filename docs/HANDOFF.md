@@ -1,20 +1,29 @@
-# Handoff for 3.3.7 (lanes B/C/D)
+# Handoff for 3.3.8 (lane D, release metadata across lanes)
 
-## Implementation
-- Prioritize the due take and wake the normal playback gates on readiness. Overlap
-  cache reads with one local synthesis. Retire obsolete work on seek and regeneration.
-  Use nominal timing for pause variants. Keep spoken order, words, rate caps and auto.
-- Manual preparation can hold the playing source for up to five seconds. Play bypasses
-  that wait. Test fast toggles, navigation, ads and seek with cold and warm VieNeu.
-- Page and worker audio share validation and byte limits in CST_CACHE.policy. Local
-  WAVs can play during queued writes. A worker shutdown, failed write or overflow may
-  require regeneration. Paid requests still await persistence. See CACHE.md and
-  DUBBING.md. Do not clear stores to invalidate in-flight work.
-- Run node tests/vieneu-queue.live.js on an idle local server for the isolated
-  complete-speech test. Playback is simulated. The older live harness uses a skip
-  policy and can fail cold speed or skip a line. Check both separately.
+## Distribution
+- Keep both the complete Charlie-Vietsub.zip and one-command share installers on the
+  same optimized FP32 source. See MAP.md, Bundled VieNeu. No separate repository
+  access is needed. Source comes from the deployed idle worker and deferred ONNX
+  sessions. Shared prepack is experimental and excluded. Leave private checkouts alone.
+- On Apple Silicon the listener loads the model on demand. Windows x64 uses eager
+  inference. The same 25 presets and 15 model files are pinned in both installers.
+- Run tests/charlie-voice-runtime.py with the bundle's venv. Verify the health fields,
+  WAV generation and staged share workflow. Compare archive contents before promoting.
+- Old updaters copy the API first. The new updater reconciles the three optimized
+  modules for managed folders on its next run. Allow a server restart before checking.
+- A source checkout is not an automatic install. Preserve the active unpacked path,
+  settings and manual VieNeu project. Reload the existing extension in place.
+- Release CI builds a full installer and a manual browser-only update archive. Publish
+  the model mirror on Charlie before staging any new model pin. Run the install test
+  on share-staging and promote the same commit to share after it passes.
+- Keep voice work on a separate loopback port during local tests. Never replace the
+  user's LaunchAgent or use its serving directory as the target of a test install.
 
-## Open validation
+## Open validation from 3.3.7
+- Check fast toggles, navigation, ads, seek and cold/warm playback in real Chrome.
+  Preserve all speech, rate caps, auto selection and cache consistency (CACHE.md).
+- Use node tests/vieneu-queue.live.js on an idle local server for complete speech.
+  Playback is simulated. The older live harness can skip a line or fail cold timing.
 - The prior full waveform run is incomplete and its Chrome inputs changed. Do not
   overwrite or resume it. Keep private ledgers and measurements in ignored lab-data.
   Check node tools/vieneu-audit.js --status and follow TESTING.md. Before any
@@ -31,11 +40,5 @@
 - Check native fullscreen, overlay fade, sparse subtitles, TED embed and hold,
   macOS update installation, both themes, reduced motion, UI notes and sidebar wording.
 
-## Release
-- The owner confirmed public development on the canonical GitHub repository.
-  Verify visibility before publishing. Exclude local audit data and Chrome records.
-- Review node tools/regress.js --both --progress --save --review --pace before
-  accepting baselines. Archive refreshed. Preserve the Chrome baseline on input drift.
-- Compare remote main, manifest and file hashes. Local Git metadata may lag when
-  .git is read-only. Do not force-push, reset or hand-edit the generated stamp.
-- Reload the existing unpacked extension in place. Do not uninstall or duplicate it.
+- Review both regression baselines separately when input records change. Do not
+  publish local audit data, Chrome records, personal directories or playback ledgers.

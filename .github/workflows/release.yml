@@ -52,6 +52,12 @@ jobs:
           fi
           node tools/publish-share.js --out "$RUNNER_TEMP/share"
           (cd "$RUNNER_TEMP/share/extension" && zip -qr "$GITHUB_WORKSPACE/vietnamese-subtitle-translator-$tag.zip" .)
-          gh release create "$tag" "vietnamese-subtitle-translator-$tag.zip" \
-            --target "$GITHUB_SHA" --title "$tag" \
-            --notes "Unzip, then at chrome://extensions press Reload (or Load unpacked the first time). Update steps: docs/HUONG-DAN.md section Cập nhật."
+          model_tag="$(node -p "require('./tools/share/vieneu-model.json').release.tag")"
+          mkdir "$RUNNER_TEMP/models"
+          gh release download "$model_tag" --dir "$RUNNER_TEMP/models"
+          python3 tools/charlie-bundle.py installer Charlie-Vietsub.zip \
+            --share "$RUNNER_TEMP/share" --models "$RUNNER_TEMP/models"
+          unzip -tq Charlie-Vietsub.zip
+          gh release create "$tag" "Charlie-Vietsub.zip" "vietnamese-subtitle-translator-$tag.zip" \
+            --target "$GITHUB_SHA" --title "Charlie Vietsub $tag" \
+            --notes "Tải **[Charlie-Vietsub.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Charlie-Vietsub.zip)** để cài tiện ích kèm bộ chạy VieNeu đã tối ưu và mô hình. Giải nén, mở **Cai-Charlie.command** trên Mac chip Apple hoặc **Cai-Charlie.cmd** trên Windows x64. Cần mạng để cài thư viện lần đầu. Bản ZIP nhỏ chỉ dùng để cập nhật thủ công phần tiện ích trong thư mục cũ."

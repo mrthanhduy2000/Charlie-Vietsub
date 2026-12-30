@@ -34,10 +34,11 @@ const RUNTIME_DIRS = ["icons", "images"];
 // Settings page points the user at them. vieneu-pin.py and its pin install the voice model
 // (installers, background updater), so they ship side by side.
 const EXT_TOOLS = ["vieneu-autostart.command", "vieneu-autostart.ps1", "vieneu-autostart.cmd", "vieneu-runner.pyw",
-    "dichphude-update.py", "huong-dan-cai-dat.html", "vieneu-pin.py", "vieneu-model.json"];
+    "dichphude-update.py", "huong-dan-cai-dat.html", "vieneu-pin.py", "vieneu-model.json",
+    "vieneu-runtime.zip", "vieneu-runtime.sha256"];
 // Where an EXT_TOOLS file comes from, when not tools/<name>
 const EXT_TOOL_SRC = { "vieneu-model.json": "share/vieneu-model.json" };
-const SHARE_FILES = ["README.md", "install-mac.sh", "install-windows.ps1",
+const SHARE_FILES = ["README.md", "Cai-Charlie.command", "Cai-Charlie.cmd", "install-mac.sh", "install-windows.ps1",
     "vieneu/openai_speech.py", "vieneu/openai_speech.patch", LICENSE,
     // the install test: the one-line install on clean Windows and macOS machines at every push
     ".github/workflows/install-test.yml"];
@@ -67,7 +68,7 @@ function notice(pin) {
         .map(n => pin.repos.find(r => r.repo === n));
     const tag = pin.release.tag;
     return [
-        "Dich Phu De & Long Tieng AI: third-party notices",
+        "Charlie Vietsub: third-party notices",
         "",
         "This repository and its model release redistribute parts of two works licensed under the",
         `Apache License, Version 2.0 (full text: ${LICENSE}, or https://www.apache.org/licenses/LICENSE-2.0).`,
@@ -78,7 +79,9 @@ function notice(pin) {
         "     MODIFIED by this project (it frees a stream slot when the caller hangs up, and listens",
         "     on 127.0.0.1 unless HOST says otherwise);",
         "     vieneu/openai_speech.patch shows every change.",
-        "   - The installers download the VieNeu-TTS code itself, unchanged, from GitHub at that commit.",
+        "   - extension/tools/vieneu-runtime.zip includes the optimized Charlie voice server,",
+        "     deferred ONNX sessions, the idle voice worker, the Turbo presets and the required",
+        "     components of the same upstream version. See LICENSE and NOTICE inside the archive.",
         `   - The model files of https://huggingface.co/${turbo.repo} at revision`,
         `     ${turbo.revision}, unchanged, are assets of the GitHub release ${tag}.`,
         "",
@@ -107,14 +110,24 @@ function writeBundle(out) {
     fs.writeFileSync(path.join(ext, "build-stamp.js"), stampSource({ commit: "", committedAt: "" }));
     for (const f of EXT_TOOLS) {
         const to = path.join(ext, "tools", f);
+        if (f === "vieneu-runtime.sha256") continue; // Created alongside the ZIP.
+        if (f === "vieneu-runtime.zip") {
+            const python = process.platform === "win32" ? "python" : "python3";
+            execFileSync(python, [path.join(__dirname, "charlie-bundle.py"), "runtime", to]);
+            continue;
+        }
         copy(path.join(ROOT, "tools", EXT_TOOL_SRC[f] || f), to);
         // cmd.exe mis-reads some LF-only batch files; the .gitattributes below keeps these bytes as-is
         if (f.endsWith(".cmd")) fs.writeFileSync(to, fs.readFileSync(to, "utf8").replace(/\r?\n/g, "\r\n"));
     }
-    for (const f of SHARE_FILES) copy(path.join(SHARE, f), path.join(out, f));
+    for (const f of SHARE_FILES) {
+        const to = path.join(out, f);
+        copy(path.join(SHARE, f), to);
+        if (f.endsWith(".cmd")) fs.writeFileSync(to, fs.readFileSync(to, "utf8").replace(/\r?\n/g, "\r\n"));
+    }
     fs.writeFileSync(path.join(out, "NOTICE"), notice(readPin()));
     fs.writeFileSync(path.join(out, ".gitattributes"), "* -text\n");
-    for (const f of ["install-mac.sh", "extension/tools/vieneu-autostart.command"]) fs.chmodSync(path.join(out, f), 0o755);
+    for (const f of ["install-mac.sh", "Cai-Charlie.command", "extension/tools/vieneu-autostart.command"]) fs.chmodSync(path.join(out, f), 0o755);
     return JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8")).version;
 }
 
@@ -298,7 +311,7 @@ function releaseNotes(pin) {
     const lines = pin.repos.flatMap(r => r.files.map(f =>
         `| \`${f.asset || assetName(r.repo, f.path)}\` | ${size(f.size)} | \`${f.sha256.slice(0, 16)}...\` |`));
     return [
-        "Mô hình giọng VieNeu đã khóa phiên bản cho bộ cài **Dịch Phụ Đề & Lồng Tiếng AI**. Bộ cài tự tải",
+        "Mô hình giọng VieNeu đã khóa phiên bản cho bộ cài **Charlie Vietsub**. Bộ cài tự tải",
         "các tệp này và kiểm từng tệp bằng sha256; không cần tải tay.",
         "",
         "| Asset | Size | sha256 |",
@@ -343,7 +356,7 @@ function releaseModel({ vieneu = path.join(os.homedir(), "VieNeu-TTS"), dryRun =
         }
         const title = `Mô hình giọng VieNeu (${tag.replace("vieneu-model-", "")})`;
         if (exists) gh("release", "edit", tag, "-R", repo, "--title", title, "--notes-file", notes);
-        else gh("release", "create", tag, "-R", repo, "--title", title, "--notes-file", notes);
+        else gh("release", "create", tag, "-R", repo, "--latest=false", "--title", title, "--notes-file", notes);
         gh("release", "upload", tag, "-R", repo, "--clobber", ...files);
         // 4. What GitHub holds now: every model asset at its pinned size and sha256 (GitHub hashes
         // what it stored, so a cut or swapped upload shows here, not on a friend's machine)

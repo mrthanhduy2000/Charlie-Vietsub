@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.3.8", luc: "30/12/2026", ten: "Charlie Vietsub tích hợp giọng VieNeu đã tối ưu",
+            y: [
+                "Bộ cài cho Mac và Windows đã có sẵn mã giọng cùng 25 giọng đọc. Bản ZIP đầy đủ kèm cả mô hình, không cần tải thêm dự án VieNeu.",
+                "Trên Mac dùng chip Apple, giọng đọc chỉ nạp mô hình khi cần và tự giải phóng bộ nhớ lúc nghỉ. Khi tua video, lệnh đọc cũ được dọn trước khi nhận câu mới."
+            ]
+        },
+        {
             v: "3.3.7", luc: "30/12/2026", ten: "Ưu tiên giọng đọc ở vị trí đang xem",
             y: [
                 "Khi bật lồng tiếng hoặc tua video, Charlie ưu tiên câu cần nghe ngay. Nếu bật Chờ chuẩn bị, bạn có thể bấm phát để bỏ qua lúc chờ.",

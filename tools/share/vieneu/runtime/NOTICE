@@ -1,0 +1,11 @@
+VieNeu-TTS by Phạm Nguyễn Ngọc Bảo (pnnbao97) and contributors
+https://github.com/pnnbao97/VieNeu-TTS
+Upstream base d350c63fceb0792d7b2db9a51d61cc040b1f8efa
+Licensed under Apache License 2.0. See LICENSE.
+
+Charlie Vietsub includes the local ONNX server changes from aa185b5080470c65abc89f086ded20d0dc901779.
+apps/openai_speech.py handles disconnects, local browser access and worker selection.
+apps/idle_worker.py releases the speech model when idle.
+src/vieneu/_v3_turbo_engine/onnx_runtime_lite.py defers unused sessions.
+pyproject.toml and README_PYPI.md describe the bundled runtime without the upstream web apps.
+Only the Turbo preset catalog is included. Model weights are installed separately.
