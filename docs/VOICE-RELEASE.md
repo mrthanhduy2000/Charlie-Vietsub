@@ -72,6 +72,6 @@ allow the updater to retry. No user credentials are required for release assets.
 The 3.3.9 updater rejects changed locks before installing its own replacement.
 For incompatible revisions the generated share places three voice files under
 `vieneu/`. Installers map them back to `extension/tools/`. A client that skipped
-3.4.0 receives the new updater first. Its stamped payload hash triggers the
-second pass at the same version. The first service restart on a pre-3.4.0
+3.4.1 receives the new updater first. Its stamped payload hash triggers the
+second pass at the same version. The first service restart on a pre-3.4.1
 installation can still require a normal sign-in.
