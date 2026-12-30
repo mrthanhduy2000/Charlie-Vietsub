@@ -58,6 +58,7 @@ import json
 import logging
 import os
 import platform
+from pathlib import Path
 import sys
 import re
 import struct
@@ -73,6 +74,13 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
+
+
+# Use the sibling engine even when Python skips the environment's editable
+# .pth files (e.g. a hidden flag on macOS). An installed wheel has no src/.
+_source = Path(__file__).resolve().parents[1] / "src"
+if (_source / "vieneu" / "__init__.py").is_file() and sys.path[:1] != [str(_source)]:
+    sys.path.insert(0, str(_source))
 
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
