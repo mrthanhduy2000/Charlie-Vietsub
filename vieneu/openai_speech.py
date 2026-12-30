@@ -80,6 +80,16 @@ if (__name__ == "__main__" and (_home / ".dichphude-vieneu").is_file()
         runpy.run_path(str(_updater))["launch_selected"]()
 
 
+# Optional Mac memory mode follows the managed base across voice upgrades.
+# Never enable it in an external checkout or override an explicit process choice.
+if sys.platform == "darwin" and __name__ == "__main__":
+    _base = Path(os.environ.get("CHARLIE_VOICE_BASE", str(_home)))
+    _opt_in = _base / ".charlie-shared-prepack"
+    if ((_base / ".dichphude-vieneu").is_file() and not (_base / ".git").exists()
+            and _opt_in.is_file() and not _opt_in.is_symlink()):
+        os.environ.setdefault("VIENEU_SHARED_PREPACK", "1")
+
+
 import anyio
 import uvicorn
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile

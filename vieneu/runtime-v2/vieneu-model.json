@@ -1,9 +1,9 @@
 {
-  "note": "VieNeu files the voice server needs, pinned and hashed (2026-10-10: 0 mismatches against the Hugging Face LFS hashes). Check, install or rebuild with tools/vieneu-pin.py; see docs/DUBBING.md 'Pinned model'.",
+  "note": "The complete upstream VieNeu runtime includes the speaker encoder. The earlier 15-file release remains unchanged for older installations.",
   "license": "apache-2.0",
   "release": {
     "repo": "mrthanhduy2000/Charlie-Vietsub",
-    "tag": "vieneu-model-61b85e3-ceff0d0",
+    "tag": "vieneu-model-61b85e3-ceff0d0-full",
     "note": "Every file below is mirrored, unchanged, as an asset of this GitHub release of the public share repo (asset name: <repo name>__<path with / as __>). tools/vieneu-pin.py --install downloads from here first, else from Hugging Face at the pinned revision. Publish with: node tools/publish-share.js --release-model."
   },
   "repos": [
@@ -64,6 +64,12 @@
           "asset": "VieNeu-TTS-v3-Turbo__onnx_update__vieneu_v3_heads.npz",
           "size": 52219622,
           "sha256": "fb22484baa424bbb775133a6e5f0d00d6299b2b256fbe3312a864b85b9aed01e"
+        },
+        {
+          "path": "speaker_encoder.onnx",
+          "asset": "VieNeu-TTS-v3-Turbo__speaker_encoder.onnx",
+          "size": 28303423,
+          "sha256": "a6ac6a63997761ae2997373e2ee1c47040854b4b759ea41ec48e4e42df0f4d73"
         }
       ]
     },
@@ -125,6 +131,6 @@
   "localCopy": {
     "HF_HOME": "~/VieNeu-TTS/models/hf",
     "HF_HUB_OFFLINE": "1",
-    "bytes": 608636118
+    "bytes": 636939541
   }
 }

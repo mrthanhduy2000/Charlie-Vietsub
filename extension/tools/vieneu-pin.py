@@ -108,9 +108,23 @@ def asset_name(repo, path):
     return repo.split("/")[-1] + "__" + path.replace("/", "__")
 
 
+# Only the original upstream pair has two public inventories at the same
+# revisions. Never publish a new asset over the original 15-file release.
+_ORIGINAL_REVISIONS = ("61b85e3d937fbbacb387714180e8182823512523",
+                       "ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae")
+_ENCODER = "speaker_encoder.onnx"
+
+
+def _original_pair(pin):
+    return (tuple(r["revision"] for r in pin["repos"]) == _ORIGINAL_REVISIONS
+            and not any(r.get("githubOnly") for r in pin["repos"]))
+
+
 def release_tag(pin):
-    # Both revisions: a change to either repo alone must not overwrite the assets an older pin names
-    return "vieneu-model-" + "-".join(r["revision"][:7] for r in pin["repos"])
+    base = "vieneu-model-" + "-".join(r["revision"][:7] for r in pin["repos"])
+    if _original_pair(pin) and any(f["path"] == _ENCODER for f in pin["repos"][0]["files"]):
+        return base + "-full"
+    return base
 
 
 def voices_commit(pin):
@@ -696,7 +710,7 @@ _MODEL_FILES = {
         "config.json", "denoiser.onnx", "onnx_update/config.json", "onnx_update/tokenizer.json",
         "onnx_update/vieneu_acoustic_cached.onnx", "onnx_update/vieneu_backbone_shared.data",
         "onnx_update/vieneu_decode_step.onnx", "onnx_update/vieneu_prefill.onnx",
-        "onnx_update/vieneu_v3_heads.npz"},
+        "onnx_update/vieneu_v3_heads.npz", _ENCODER},
     "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX": {
         "codec_browser_onnx_meta.json", "moss_audio_tokenizer_decode_full.onnx",
         "moss_audio_tokenizer_decode_shared.data", "moss_audio_tokenizer_decode_step.onnx",
@@ -728,6 +742,8 @@ def validate_managed_pin(pin):
                 require(r.get("githubOnly") and re.fullmatch("[0-9a-f]{40}", r["upstreamRevision"]),
                         "original revision")
             expected_paths = _MODEL_FILES[r["repo"]]
+            if _original_pair(pin) and "version" not in release and release["tag"] == "vieneu-model-61b85e3-ceff0d0":
+                expected_paths = expected_paths - {_ENCODER}
             require(isinstance(r["files"], list) and len(r["files"]) == len(expected_paths)
                     and {f["path"] for f in r["files"]} == expected_paths, "file list")
             for f in r["files"]:

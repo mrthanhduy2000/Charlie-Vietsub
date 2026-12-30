@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.4.3", luc: "31/12/2026", ten: "Bổ sung bộ mã hóa giọng mẫu và tùy chọn tiết kiệm RAM",
+            y: [
+                "Bộ cài chứa đủ 16 tệp của mô hình, bao gồm bộ mã hóa giọng mẫu dùng ngoại tuyến. Charlie giữ nguyên 25 giọng cùng các điều chỉnh về phát âm, ngắt nghỉ và tốc độ.",
+                "Trên Mac Apple Silicon tương thích, bạn có thể bật thử chế độ chia sẻ bộ nhớ FP32. Mặc định vẫn dùng cấu hình ổn định.",
+                "Bản cập nhật kiểm tra các tệp trước khi chuyển sang dùng. Máy đã có bộ 15 tệp hợp lệ chỉ cần tải thêm tệp mô hình còn thiếu."
+            ]
+        },
+        {
             v: "3.4.2", luc: "30/12/2026", ten: "Kiểm tra đúng giọng trước khi phát",
             y: [
                 "Charlie đối chiếu phiên bản giọng với máy chủ mỗi khi dùng mô hình đã huấn luyện. Âm thanh từ bản cũ sẽ không được lưu vào bản mới.",

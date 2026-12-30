@@ -251,6 +251,26 @@ jobs:
           ps eww -o command= -p "$pid" | tr ' ' '\n' | grep -x HF_HUB_OFFLINE=1
           test ! -e ~/.cache/huggingface/hub/models--pnnbao-ump--VieNeu-TTS-v3-Turbo
 
+      - name: Check offline speaker features and the optional Apple Silicon bridge
+        if: matrix.voice == '1'
+        run: |
+          cd ~/VieNeu-TTS
+          export HF_HOME="$PWD/models/hf" HF_HUB_OFFLINE=1 PYTHONPATH="$PWD:$PWD/src"
+          export VIENEU_BACKEND=onnx VIENEU_PRECISION=fp32 VIENEU_DEVICE=cpu VIENEU_SHARED_PREPACK=1
+          .venv/bin/python -B - <<'PY'
+          from apps.openai_speech import Engine
+          from pathlib import Path
+          import numpy as np
+          core = Engine(warmup=False).tts.engine
+          assert core.speaker_encoder is None
+          features = core._ensure_speaker_encoder().embed(np.sin(np.arange(32000)*.064).astype('float32')*.08, 16000)
+          assert features.size == 192 and np.isfinite(features).all()
+          if list(Path('models/hf/hub').glob('*VieNeu*/snapshots/61b85e3d937fbbacb387714180e8182823512523/onnx_update')):
+              import onnxruntime, sys
+              if sys.version_info[:2] == (3, 12) and onnxruntime.__version__ == "1.24.4":
+                  assert core.using_shared_prepack and not core.audio_emb.flags.writeable
+          PY
+
       - name: The server comes back after it is killed
         if: matrix.voice == '1'
         run: |
@@ -334,6 +354,7 @@ jobs:
         shell: bash
         run: |
           if test -f vieneu/vieneu-model.json; then cp vieneu/vieneu-model.json extension/tools/; fi
+          if test -f vieneu/runtime-v2/vieneu-model.json; then cp vieneu/runtime-v2/vieneu-model.json extension/tools/; fi
           read -r repo tag < <(python3 -c 'import json; r = json.load(open("extension/tools/vieneu-model.json"))["release"]; print(r["repo"], r["tag"])')
           code="$(curl -s -o /dev/null -w '%{http_code}' "https://github.com/$repo/releases/tag/$tag")"
           if [ "$code" = 404 ]; then echo "::error::release $tag is not published: publish it first (node tools/publish-share.js --release-model), then push"; exit 1; fi

@@ -119,13 +119,23 @@ Bản mới chỉ tới máy bạn sau khi lần cài thử đó đạt.
 
 ## Giọng đọc chạy không cần mạng
 
-Bản ZIP đầy đủ chứa sẵn mô hình. Khi dùng lệnh cài nhanh, mô hình giọng (khoảng 609 MB) được tải một lần từ mục
+Bản ZIP đầy đủ chứa sẵn mô hình. Khi dùng lệnh cài nhanh, mô hình giọng (khoảng 637 MB) được tải một lần từ mục
 [Releases](https://github.com/mrthanhduy2000/Charlie-Vietsub/releases) của trang này, đúng một
 phiên bản đã khóa, và bộ cài kiểm từng tệp bằng mã băm sha256 trước khi dùng. Sau đó máy chủ giọng
 đọc mô hình ngay trong thư mục `VieNeu-TTS`, không hỏi Hugging Face hay trang nào khác, nên giọng
 không tự đổi khi bên ngoài cập nhật và vẫn đọc được khi mất mạng. Mỗi lần khởi động, máy chủ giọng
-kiểm lại đủ tệp, đúng kích thước; nếu lỡ mất một tệp (ví dụ do phần mềm dọn ổ đĩa), giọng vẫn chạy
-bằng cách tạm tải mô hình từ Hugging Face, và bộ tự cập nhật tải bù tệp thiếu trong vòng nửa giờ.
+kiểm lại số tệp và kích thước. Nếu thiếu tệp, bộ cập nhật sẽ thử khôi phục ở lần kiểm tra tiếp theo.
+Khi cài bằng ZIP đầy đủ, Charlie dừng nếu không xác minh được bộ mô hình đi kèm.
+
+Bộ 16 tệp chứa trọng số gốc của VieNeu Turbo và MOSS cùng bộ mã hóa giọng mẫu. Charlie
+dùng 25 giọng có sẵn với các cải tiến riêng về bộ nhớ, phát âm, tốc độ đọc và ngắt nghỉ.
+
+### Tùy chọn tiết kiệm RAM trên Mac
+
+Trên Mac Apple Silicon chạy macOS 14 trở lên, mở `vieneu/Tiet-kiem-RAM.command` trong ZIP.
+Nhập `1` để bật hoặc `0` để tắt. Khi dịch vụ giọng khởi động lại, Charlie áp dụng tùy chọn
+nếu bộ mô hình, Python và thư viện tương thích. Mặc định tắt vì thời gian xử lý câu dài
+và khoảng nghỉ có thể thay đổi. Không cần cài công cụ biên dịch.
 
 ## Khi gặp lỗi
 
