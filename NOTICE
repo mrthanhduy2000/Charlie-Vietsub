@@ -8,7 +8,7 @@ Copyright in each work stays with its authors.
    - vieneu/openai_speech.py is apps/openai_speech.py of VieNeu-TTS at commit d350c63fceb0792d7b2db9a51d61cc040b1f8efa,
      MODIFIED by this project (it frees a stream slot when the caller hangs up, and listens
      on 127.0.0.1 unless HOST says otherwise);
-     vieneu/openai_speech.patch shows every change.
+     the full source with history lives in Charlie-Vietsub/VieNeu-TTS.
    - extension/tools/vieneu-runtime.zip includes the optimized Charlie voice server,
      deferred ONNX sessions, the idle voice worker, the Turbo presets and the required
      components of the same upstream version. See LICENSE and NOTICE inside the archive.

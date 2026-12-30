@@ -26,13 +26,86 @@ $Port = 8000                                # the extension calls 127.0.0.1:8000
 $Mark = '.dichphude-vieneu'
 # A .cmd, not a .lnk: WScript.Shell rejects paths outside the ANSI code page (a Vietnamese user name)
 $UpdCmd = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Cap nhat Dich Phu De.cmd'
-$OldUpdLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Cap nhat Dich Phu De.lnk'   # 2.4.9 to 2.5.0
+# Never inherit paths through PowerShell's dynamic scope when run by irm | iex.
+$tmp = $null
+$stage = $null
+$oldVnEnv = $env:VIENEU_DIR
 # The pinned voice model lives inside the VieNeu folder; run-vieneu.pyw reads it offline only while
 # this marker is there and every file it lists is whole (vieneu-pin.py writes it once every file
 # is checked)
 $PinMark = 'models\hf\.pinned-ok'
 
 function Say($m) { Write-Host ''; Write-Host "==> $m" -ForegroundColor Cyan }
+
+function Assert-Target($dir) {
+    if ($dir -notmatch '^[a-zA-Z]:\\[^\\]+\\[^\\]' -or $dir -match '[*?\[\]]|[. \\]$|\\\.\.?\\' -or
+        $dir.Substring(2).Contains(':') -or [IO.Path]::GetFullPath($dir) -ne $dir) {
+        throw "Duong dan thu muc cai dat khong an toan: $dir"
+    }
+    if ($env:USERPROFILE.StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase) -or
+        $dir -in @($env:USERPROFILE, $env:SystemRoot, $env:ProgramFiles, $env:LOCALAPPDATA, $env:APPDATA,
+            "$env:USERPROFILE\Downloads", [Environment]::GetFolderPath('MyDocuments'), [Environment]::GetFolderPath('Desktop'))) { throw "Hay chon thu muc con rieng: $dir" }
+    $parent = $dir
+    while ($parent -and $parent.Length -gt 3) {
+        if ((Test-Path -LiteralPath $parent) -and ((Get-Item -Force -LiteralPath $parent).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Khong the cai qua lien ket: $parent"
+        }
+        $parent = [IO.Path]::GetDirectoryName($parent)
+    }
+}
+
+function Test-CharlieExtension($dir) {
+    try {
+        if (Test-Path -LiteralPath "$dir\.git") { return $false }
+        foreach ($name in @('manifest.json','popup.html','background.js','tools\dichphude-update.py','tools\vieneu-pin.py',
+                            'tools\huong-dan-cai-dat.html','tools\vieneu-autostart.ps1')) {
+            if (-not (Test-Path -LiteralPath "$dir\$name" -PathType Leaf)) { return $false }
+        }
+        if ((Get-Item -Force -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+        if (Get-ChildItem -LiteralPath $dir -Recurse -Force -Attributes ReparsePoint | Select-Object -First 1) { return $false }
+        $manifest = Get-Content -LiteralPath "$dir\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+        return ($manifest.name -in @('Charlie Vietsub','Vietnamese Subtitle Translator (Coursera + YouTube)') -and
+                $manifest.background.service_worker -eq 'background.js')
+    } catch { return $false }
+}
+
+function Test-ManagedVoice {
+    if ((Test-Path -LiteralPath "$VnDir\.git") -or -not (Test-Path -LiteralPath "$VnDir\$Mark" -PathType Leaf) -or
+        (Get-Content -LiteralPath "$VnDir\$Mark" -Raw) -ne $VieNeuCommit -or
+        -not (Test-Path -LiteralPath "$VnDir\apps\openai_speech.py" -PathType Leaf) -or
+        -not (Test-Path -LiteralPath "$VnDir\pyproject.toml" -PathType Leaf)) { return $false }
+    foreach ($file in @($Mark, '.dichphude-ext', 'models', 'models\hf', 'apps', 'src', '.venv', 'run-vieneu.pyw', 'dichphude-update.py', 'server.log')) {
+        if ((Test-Path -LiteralPath "$VnDir\$file") -and ((Get-Item -Force -LiteralPath "$VnDir\$file").Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    }
+    if ((Test-Path -LiteralPath "$VnDir\.dichphude-ext") -and
+        (Get-Content -LiteralPath "$VnDir\.dichphude-ext" -Raw -Encoding UTF8) -ne $ExtDir) { return $false }
+    return $true
+}
+
+function Test-Shortcut {
+    return ((Test-Path -LiteralPath $UpdCmd -PathType Leaf) -and
+            -not ((Get-Item -Force -LiteralPath $UpdCmd).Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+            (Get-Content -LiteralPath $UpdCmd -Raw) -match 'raw\.githubusercontent\.com/mrthanhduy2000/(Charlie-Vietsub|vietnamese-subtitle-translator)/(main|share)/install-windows\.ps1')
+}
+
+function Assert-Archive($path, $voice) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($path)
+    $seen = @{}
+    try {
+        foreach ($entry in $archive.Entries) {
+            $name = $entry.FullName
+            if ($name -match '[^a-zA-Z0-9_./-]|^/|//|(^|/)\.\.?(/|$)' -or $seen.ContainsKey($name) -or
+                (($entry.ExternalAttributes -shr 16) -band 0xF000) -eq 0xA000) {
+                throw 'Goi cai chua duong dan khong hop le hoac trung nhau.'
+            }
+            $seen[$name] = $true
+            if ($voice -and $name -cnotmatch '^(\.python-version|uv\.lock|pyproject\.toml|LICENSE|README_PYPI\.md|NOTICE|apps/[A-Za-z0-9_]+\.py|src/([A-Za-z0-9_]+/)+[A-Za-z0-9_]+\.py|src/vieneu/assets/voices_v3_turbo\.json)\z') {
+                throw 'Goi giong Charlie chua tep khong hop le.'
+            }
+        }
+    } finally { $archive.Dispose() }
+}
 
 # What answers on the port: 'vieneu', 'other' (with a name), or $null
 function Test-Port {
@@ -82,27 +155,32 @@ function Invoke-Autostart($arg) {
     $env:VIENEU_DIR = $VnDir
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$ExtDir\tools\vieneu-autostart.ps1")
     if ($arg) { $a += $arg }
-    & powershell @a | Out-Host
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" @a | Out-Host
     return $LASTEXITCODE
 }
 
 try {
+    Assert-Target $ExtDir
+    Assert-Target $VnDir
+    if (($ExtDir + '\').StartsWith($VnDir + '\', [StringComparison]::OrdinalIgnoreCase) -or
+        ($VnDir + '\').StartsWith($ExtDir + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Thu muc giong va tien ich phai tach biet.'
+    }
+    $ownedExt = Test-CharlieExtension $ExtDir
+    $ownedVoice = Test-ManagedVoice
+    $runKey = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'DichPhuDe VieNeu' -ErrorAction SilentlyContinue
+    $foreignRun = $runKey -and $runKey.'DichPhuDe VieNeu' -ne ('"{0}\.venv\Scripts\pythonw.exe" "{0}\run-vieneu.pyw"' -f $VnDir)
     # ---- Uninstall ----
     if ($env:DPD_UNINSTALL) {
         Say 'Dang go Dich Phu De va VieNeu...'
         # Only a VieNeu this installer made: someone's own VieNeu is left running
-        if (Test-Path "$VnDir\$Mark") {
-            if (Test-Path "$ExtDir\tools\vieneu-autostart.ps1") { Invoke-Autostart '-Uninstall' | Out-Null }
+        if ($ownedVoice -and $ownedExt -and -not $foreignRun) {
+            if ((Invoke-Autostart '-Uninstall') -ne 0) { throw 'Khong dung duoc dich vu giong.' }
             Start-Sleep -Seconds 2
-            Remove-Item $VnDir -Recurse -Force      # the pinned model (models\hf) goes with it
-            # Installs made before the pinned model left it in the Hugging Face cache
-            $hf = Join-Path $env:USERPROFILE '.cache\huggingface\hub'
-            foreach ($f in @('models--pnnbao-ump--*', 'models--OpenMOSS-Team--MOSS-Audio-Tokenizer-Nano-ONNX')) {
-                Get-ChildItem $hf -Directory -Filter $f -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
-            }
-        } elseif (Test-Path $VnDir) { Write-Host "  Giu nguyen $VnDir (khong do bo cai nay tao)." }
-        if (Test-Path "$ExtDir\manifest.json") { Remove-Item $ExtDir -Recurse -Force }
-        Remove-Item $UpdCmd, $OldUpdLink -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $VnDir -Recurse -Force
+        } elseif (Test-Path -LiteralPath $VnDir) { Write-Host "  Giu nguyen thu muc giong khac: $VnDir" }
+        if ($ownedExt) { Remove-Item -LiteralPath $ExtDir -Recurse -Force }
+        if (Test-Shortcut) { Remove-Item -LiteralPath $UpdCmd -Force }
         Write-Host ''
         Write-Host ' DA GO XONG. Con mot buoc: o trang Tien ich cua trinh duyet (chrome://extensions,'
         Write-Host ' Edge: edge://extensions), bam "Xoa" tren the "Charlie Vietsub".'
@@ -115,6 +193,7 @@ try {
     $pinned = $false
     if (-not $withVoice) { Say 'May chip ARM: VieNeu chi chay tren may Intel/AMD 64-bit. Chi cai phan dich phu de.' }
 
+    if ($withVoice -and $foreignRun -and -not $env:DPD_NO_AUTOSTART) { throw 'May da co dich vu giong o thu muc khac.' }
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('dpd-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
 
@@ -124,16 +203,15 @@ try {
         Say 'Dang tai ban moi nhat...'
         $ref = if ($env:DPD_REF) { $env:DPD_REF } else { 'refs/heads/share' }
         Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/$Repo/zip/$ref" -OutFile "$tmp\share.zip"
-        Expand-Archive "$tmp\share.zip" -DestinationPath "$tmp\share"
+        Assert-Archive "$tmp\share.zip" $false
+        Expand-Archive -LiteralPath "$tmp\share.zip" -DestinationPath "$tmp\share"
         $src = (Get-ChildItem "$tmp\share" -Directory | Select-Object -First 1).FullName
     }
-    if (-not (Test-Path "$src\extension\manifest.json")) { throw 'Ban tai ve khong co tien ich (thieu extension\manifest.json).' }
+    if (-not (Test-CharlieExtension "$src\extension")) { throw 'Goi cai khong co du tep Charlie Vietsub.' }
 
     # Validate the included runtime before modifying the installed extension or stopping the server.
     if ($withVoice) {
-        if ((Test-Path -LiteralPath $VnDir) -and
-            (-not (Test-Path -LiteralPath "$VnDir\$Mark" -PathType Leaf) -or
-             ((Get-Item -LiteralPath $VnDir).Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+        if ((Test-Path -LiteralPath $VnDir) -and -not $ownedVoice) {
             throw "Thu muc $VnDir da co san nhung khong do bo cai nay tao. Bo cai khong ghi de no."
         }
         $runtime = "$src\extension\tools\vieneu-runtime.zip"
@@ -145,16 +223,7 @@ try {
         if ($expected -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $runtime -Algorithm SHA256).Hash -ne $expected) {
             throw 'Goi giong Charlie bi loi. Hay tai lai bo cai day du.'
         }
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $archive = [IO.Compression.ZipFile]::OpenRead($runtime)
-        try {
-            foreach ($entry in $archive.Entries) {
-                if ($entry.FullName -cnotmatch '^(\.python-version|uv\.lock|pyproject\.toml|LICENSE|README_PYPI\.md|NOTICE|apps/[A-Za-z0-9_]+\.py|src/([A-Za-z0-9_]+/)+[A-Za-z0-9_]+\.py|src/vieneu/assets/voices_v3_turbo\.json)\z' -or
-                    (($entry.ExternalAttributes -shr 16) -band 0xF000) -eq 0xA000) {
-                    throw 'Goi giong Charlie chua duong dan khong hop le.'
-                }
-            }
-        } finally { $archive.Dispose() }
+        Assert-Archive $runtime $true
         Expand-Archive -LiteralPath $runtime -DestinationPath "$tmp\runtime"
         foreach ($f in @('.python-version', 'pyproject.toml', 'uv.lock', 'LICENSE', 'apps\openai_speech.py', 'apps\idle_worker.py',
                          'src\vieneu\_v3_turbo_engine\onnx_runtime_lite.py', 'src\vieneu\assets\voices_v3_turbo.json')) {
@@ -169,39 +238,46 @@ try {
         throw 'Chon thu muc cai tien ich rieng voi thu muc nguon.'
     }
 
-    # 2. Extension. Files are replaced inside the same folder: the browser ties the extension's
-    # settings and the Gemini key to this exact path.
-    $update = $false
-    if ((Test-Path $ExtDir) -and (Get-ChildItem $ExtDir -Force | Select-Object -First 1)) {
-        if (-not (Test-Path "$ExtDir\manifest.json")) { throw "Thu muc $ExtDir da co tep khac, khong phai tien ich. Bo cai khong ghi de no." }
-        $update = $true
+    # Build the full replacement alongside the existing extension. Keep the original
+    # available until all setup has succeeded and retain Chrome's original path.
+    $update = $ownedExt
+    if ((Test-Path -LiteralPath $ExtDir) -and -not $ownedExt -and (Get-ChildItem -LiteralPath $ExtDir -Force | Select-Object -First 1)) {
+        throw "Thu muc $ExtDir khong phai ban cai Charlie. Bo cai khong ghi de no."
     }
     Say "Dang chep tien ich vao $ExtDir"
-    New-Item -ItemType Directory -Path $ExtDir -Force | Out-Null
-    Get-ChildItem $ExtDir -Force | Remove-Item -Recurse -Force
-    Copy-Item "$src\extension\*" $ExtDir -Recurse -Force
-    $version = (Get-Content "$ExtDir\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version
+    $stage = Join-Path ([IO.Path]::GetDirectoryName($ExtDir)) ('.charlie-stage-' + [Guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($stage) | Out-Null
+    Copy-Item -LiteralPath "$src\extension" -Destination "$stage\current" -Recurse -Force
+    if (Test-Path -LiteralPath $ExtDir) { [IO.Directory]::Move($ExtDir, "$stage\prior") }
+    [IO.Directory]::Move("$stage\current", $ExtDir)
+    $version = (Get-Content -LiteralPath "$ExtDir\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version
 
     # 3. VieNeu
     if ($withVoice) {
         # A running server keeps its .pyd files locked, and uv sync would fail on them
-        if (Test-Path "$VnDir\$Mark") { Invoke-Autostart '-Stop' | Out-Null; Start-Sleep -Seconds 2 }
-        $busy = Test-Port
+        if ($ownedVoice -and -not $env:DPD_NO_AUTOSTART) {
+            if ((Invoke-Autostart '-Stop') -ne 0) { throw 'Khong dung duoc dich vu giong.' }
+            Start-Sleep -Seconds 2
+        }
+        $busy = if (-not $env:DPD_NO_AUTOSTART) { Test-Port }
         if ($busy -like 'other:*') {
             throw ("Cong $Port dang bi chuong trinh khac dung (" + $busy.Substring(6) + "). Tien ich can cong nay cho VieNeu: " +
                    'tat chuong trinh do (hoac bo no khoi tu khoi dong) roi chay lai bo cai.')
         }
 
-        $uv = (Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+        $uv = (Get-Command uv.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
         if (-not $uv) {
             foreach ($c in @("$env:USERPROFILE\.local\bin\uv.exe", "$env:USERPROFILE\.cargo\bin\uv.exe")) { if (Test-Path $c) { $uv = $c; break } }
         }
         if (-not $uv) {
             Say 'Dang cai uv (trinh quan ly Python, khong can quyen quan tri)...'
-            $env:UV_NO_MODIFY_PATH = '1'
-            & powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/install.ps1 | iex" | Out-Null
-            $uv = "$env:USERPROFILE\.local\bin\uv.exe"
-            if (-not (Test-Path $uv)) { throw 'Cai uv khong thanh cong.' }
+            # Verify the official uv 0.12.17 archive before extracting its temporary binary.
+            Invoke-WebRequest -UseBasicParsing 'https://github.com/astral-sh/uv/releases/download/0.12.17/uv-x86_64-pc-windows-msvc.zip' -OutFile "$tmp\uv.zip"
+            if ((Get-FileHash -LiteralPath "$tmp\uv.zip" -Algorithm SHA256).Hash -ne 'a252121d5b59398fcb137c6ea448176459a44010f33f67e0072305a637119ca7') {
+                throw 'Goi uv sai ma kiem tra.'
+            }
+            Expand-Archive -LiteralPath "$tmp\uv.zip" -DestinationPath "$tmp\uv"
+            $uv = "$tmp\uv\uv.exe"
         }
 
         # The base revision can stay the same across releases. Always refresh the bundled
@@ -290,12 +366,12 @@ try {
 
     # 4. A desktop file that updates by running this installer again: only where nothing updates by
     # itself (no VieNeu, so no updater). Elsewhere one left by an older install goes.
-    if ($withVoice) { Remove-Item $UpdCmd, $OldUpdLink -ErrorAction SilentlyContinue }
-    elseif (-not $env:DPD_NO_DESKTOP) {
+    if ($withVoice) {
+        if (Test-Shortcut) { Remove-Item -LiteralPath $UpdCmd -Force }
+    } elseif (-not $env:DPD_NO_DESKTOP -and (-not (Test-Path -LiteralPath $UpdCmd) -or (Test-Shortcut))) {
         @('@echo off',
           "powershell -NoProfile -ExecutionPolicy Bypass -NoExit -Command `"irm https://raw.githubusercontent.com/$Repo/share/install-windows.ps1 | iex`"") |
             Set-Content -Path $UpdCmd -Encoding ASCII
-        Remove-Item $OldUpdLink -ErrorAction SilentlyContinue
     }
 
     # 5. The browser: a first install opens the step-by-step page (tools\huong-dan-cai-dat.html)
@@ -344,6 +420,14 @@ catch {
     $global:DPD_RESULT = "LOI: $($_.Exception.Message)"
 }
 finally {
-    if ($tmp -and (Test-Path $tmp)) { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    $env:VIENEU_DIR = $oldVnEnv
+    if ($stage -and (Test-Path -LiteralPath $stage)) {
+        if ($global:DPD_RESULT -ne 'ok' -and (Test-Path -LiteralPath "$stage\prior")) {
+            if (Test-Path -LiteralPath $ExtDir) { [IO.Directory]::Move($ExtDir, "$stage\failed") }
+            [IO.Directory]::Move("$stage\prior", $ExtDir)
+        }
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 }

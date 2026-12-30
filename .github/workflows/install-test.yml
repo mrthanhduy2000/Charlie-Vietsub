@@ -5,7 +5,7 @@
 # the GitHub release (no Hugging Face fallback), and a last job downloads each release asset: the
 # release is published FIRST (node tools/publish-share.js --release-model), then the share repo is
 # pushed, so a missing release fails this test instead of quietly sending friends to Hugging Face.
-# Built from tools/share/ in the private repo by tools/publish-share.js; edit it there.
+# Also called directly by release.yml for the exact generated candidate.
 name: Install test
 
 on:
@@ -13,10 +13,17 @@ on:
   # share only) once this test is green on it (tools/publish-share.js --stage, then --promote)
   push:
     branches: [share, share-staging]
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      candidate:
+        type: string
+        required: true
+
+permissions:
+  contents: read
 
 concurrency:
-  group: install-test
+  group: install-test-${{ inputs.candidate || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -34,10 +41,10 @@ jobs:
           - { name: ARM, os: windows-11-arm, voice: "0" }
     env:
       DPD_NO_OPEN: "1"
-      DPD_REF: ${{ github.sha }}
+      DPD_REF: ${{ inputs.candidate || github.sha }}
       DPD_EXT_DIR: ${{ matrix.ext }}
       DPD_VIENEU_DIR: ${{ matrix.vn }}
-      URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install-windows.ps1
+      URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ inputs.candidate || github.sha }}/install-windows.ps1
     defaults:
       run:
         shell: powershell
@@ -114,7 +121,7 @@ jobs:
         run: |
           $ext = if ($env:DPD_EXT_DIR) { $env:DPD_EXT_DIR } else { "$env:USERPROFILE\DichPhuDe" }
           $vn = if ($env:DPD_VIENEU_DIR) { $env:DPD_VIENEU_DIR } else { "$env:USERPROFILE\VieNeu-TTS" }
-          $want = (Invoke-RestMethod "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/extension/manifest.json").version
+          $want = (Invoke-RestMethod "https://raw.githubusercontent.com/${{ github.repository }}/${{ inputs.candidate || github.sha }}/extension/manifest.json").version
           $mf = "$ext\manifest.json"
           [IO.File]::WriteAllText($mf, ([IO.File]::ReadAllText($mf) -replace '"version": "[^"]+"', '"version": "0.0.1"'))
           New-Item "$ext\stale-file.js" -ItemType File | Out-Null
@@ -180,9 +187,9 @@ jobs:
           - { name: Intel, os: macos-15-intel, voice: "0" }
     env:
       DPD_NO_OPEN: "1"
-      DPD_REF: ${{ github.sha }}
+      DPD_REF: ${{ inputs.candidate || github.sha }}
       VOICE: ${{ matrix.voice }}
-      URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/install-mac.sh
+      URL: https://raw.githubusercontent.com/${{ github.repository }}/${{ inputs.candidate || github.sha }}/install-mac.sh
     defaults:
       run:
         shell: bash
@@ -234,7 +241,7 @@ jobs:
       - name: The background updater brings an old install up to date
         if: matrix.voice == '1'
         run: |
-          want="$(curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/extension/manifest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
+          want="$(curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$DPD_REF/extension/manifest.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
           sed -i '' 's/"version": "[^"]*"/"version": "0.0.1"/' ~/DichPhuDe/manifest.json
           touch ~/DichPhuDe/stale-file.js
           ~/VieNeu-TTS/.venv/bin/python ~/VieNeu-TTS/dichphude-update.py --now
@@ -273,7 +280,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.candidate || github.sha }}
+          persist-credentials: false
       # The release comes first (node tools/publish-share.js --release-model), the push second: a
       # missing release fails here. Every asset must download and match the pin byte for byte, with
       # no fallback.

@@ -1,7 +1,8 @@
 #!/bin/bash
 set -eu
-cd "$(dirname "$0")"
-if [[ ! -f ./extension/manifest.json ]]; then
+unset CDPATH
+cd -P -- "$(/usr/bin/dirname "$0")"
+if [[ ! -f ./extension/manifest.json || ! -f ./install-mac.sh || -L ./install-mac.sh ]]; then
     echo "Hãy giải nén toàn bộ gói Charlie Vietsub trước khi cài."
     exit 1
 fi

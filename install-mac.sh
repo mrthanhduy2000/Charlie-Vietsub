@@ -33,6 +33,71 @@ PIN_MARK="models/hf/.pinned-ok"
 
 say() { printf '\n==> %s\n' "$*"; }
 die() { printf '\nLỖI: %s\n' "$*" >&2; exit 1; }
+# Never accept an override pointing to a root, home or shared user folder.
+check_target() {
+    local p="$1" parent
+    case "$p/" in
+        /*/../*|/*/./*|*//*|/System/*|/usr/*|/Library/*|/etc/*) die "Đường dẫn cài đặt không an toàn: $p" ;;
+        /*/*/*) ;;
+        *) die "Cần đường dẫn tuyệt đối đến thư mục cài đặt riêng: $p" ;;
+    esac
+    case "$p" in
+        "$HOME"|"$HOME"/Desktop|"$HOME"/Documents|"$HOME"/Downloads|"$HOME"/Library|"$HOME"/Applications) die "Hãy chọn thư mục con riêng." ;;
+    esac
+    [[ "$HOME/" != "$p/"* ]] || die "Giữ nguyên thư mục cá nhân: $p"
+    parent="$p"
+    while [[ -n "$parent" && "$parent" != /tmp && "$parent" != /var ]]; do
+        [[ ! -L "$parent" ]] || die "Không thể cài qua liên kết: $parent"
+        parent="${parent%/*}"
+    done
+}
+is_extension() {
+    local dir="$1" f name
+    [[ -d "$dir" && ! -L "$dir" && ! -e "$dir/.git" && ! -L "$dir/.git" && ! -L "$dir/tools" ]] || return 1
+    for f in manifest.json background.js popup.html tools/dichphude-update.py tools/vieneu-pin.py tools/huong-dan-cai-dat.html; do
+        [[ -f "$dir/$f" && ! -L "$dir/$f" ]] || return 1
+    done
+    name="$(plutil -extract name raw -o - "$dir/manifest.json" 2>/dev/null)" || return 1
+    [[ "$name" == 'Charlie Vietsub' || "$name" == 'Vietnamese Subtitle Translator (Coursera + YouTube)' ]] &&
+        [[ "$(plutil -extract background.service_worker raw -o - "$dir/manifest.json" 2>/dev/null)" == background.js ]]
+}
+is_managed_voice() {
+    local f
+    [[ ! -e "$VN_DIR/.git" && ! -L "$VN_DIR/.git" && -f "$VN_DIR/$MARK" && ! -L "$VN_DIR/$MARK" && "$(cat "$VN_DIR/$MARK")" == "$VIENEU_COMMIT" ]] || return 1
+    [[ -f "$VN_DIR/apps/openai_speech.py" && -f "$VN_DIR/pyproject.toml" ]] || return 1
+    for f in .venv models models/hf apps src cst-start.command server.log dichphude-update.py .dichphude-ext; do
+        [[ ! -L "$VN_DIR/$f" ]] || return 1
+    done
+    if [[ -f "$VN_DIR/.dichphude-ext" ]]; then
+        local linked
+        linked="$(cat "$VN_DIR/.dichphude-ext")"
+        [[ "$linked" == "$EXT_DIR" || "$linked" -ef "$EXT_DIR" ]] || return 1
+    fi
+}
+own_shortcut() {
+    [[ -f "$UPD" && ! -L "$UPD" ]] &&
+        grep -qE 'raw\.githubusercontent\.com/mrthanhduy2000/(Charlie-Vietsub|vietnamese-subtitle-translator)/(share|main)/install-mac\.sh' "$UPD"
+}
+check_zip() {
+    zipinfo -1 "$1" | awk '
+        /[^a-zA-Z0-9_.\/-]|^\/|\/\/|(^|\/)\.\.?($|\/)/ || seen[tolower($0)]++ {exit 1}
+    ' || die "Tệp nén có đường dẫn không hợp lệ hoặc trùng nhau."
+    zipinfo -l "$1" | awk '/^l/ {exit 1}' || die "Tệp nén chứa liên kết không hợp lệ."
+}
+# Restore the previous code if dependency setup or server startup fails.
+finish_install() {
+    local result=$?
+    trap - EXIT
+    if [[ -n "$STAGE" ]]; then
+        if [[ "$result" != 0 && -d "$STAGE/prior" ]]; then
+            if [[ -d "$EXT_DIR" ]]; then mv "$EXT_DIR" "$STAGE/failed" || exit 1; fi
+            mv "$STAGE/prior" "$EXT_DIR" || exit 1
+        fi
+        rm -rf "$STAGE"
+    fi
+    rm -rf "$TMP"
+    exit "$result"
+}
 # VieNeu answers /health with its sample rate; anything else on the port is another program
 is_vieneu() { curl -s -m 3 "http://127.0.0.1:$PORT/health" 2>/dev/null | grep -q '"sample_rate"'; }
 # The service label is shared with a VieNeu set up by hand (the author's own machine): touch the
@@ -96,11 +161,16 @@ open_in_chromium() {
 
 [[ "$(uname -s)" == Darwin ]] || die "Tệp này dành cho macOS. Máy Windows dùng install-windows.ps1."
 
+check_target "$EXT_DIR"
+check_target "$VN_DIR"
+[[ "$EXT_DIR/" != "$VN_DIR/"* && "$VN_DIR/" != "$EXT_DIR/"* && ! "$EXT_DIR" -ef "$VN_DIR" ]] || die "Thư mục tiện ích và giọng phải tách biệt."
+[[ ! -L "$PLIST" && ! -L "$UPD_PLIST" ]] || die "Cấu hình tự khởi động là liên kết."
+
 # ---- Uninstall ----
 if [[ "${1:-}" == "--uninstall" ]]; then
     say "Đang gỡ Dịch Phụ Đề và VieNeu..."
     # Only a VieNeu this installer made: someone's own VieNeu (and its service) is left running
-    if [[ -f "$VN_DIR/$MARK" ]]; then
+    if is_managed_voice; then
         if service_is_ours; then
             launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
             rm -f "$PLIST"
@@ -109,14 +179,11 @@ if [[ "${1:-}" == "--uninstall" ]]; then
             launchctl bootout "gui/$(id -u)/$UPD_LABEL" 2>/dev/null || true
             rm -f "$UPD_PLIST"
         fi
-        pkill -f "$VN_DIR/.venv/bin/python -m apps.openai_speech" 2>/dev/null || true
-        rm -rf "$VN_DIR"                   # the pinned model (models/hf) goes with it
-        # Installs made before the pinned model left it in the Hugging Face cache
-        rm -rf "$HOME/.cache/huggingface/hub/models--pnnbao-ump--"* \
-               "$HOME/.cache/huggingface/hub/models--OpenMOSS-Team--MOSS-Audio-Tokenizer-Nano-ONNX" 2>/dev/null || true
+        rm -rf "$VN_DIR"    # Only this managed copy, never the shared Hugging Face cache.
     elif [[ -d "$VN_DIR" ]]; then echo "  Giữ nguyên $VN_DIR (không do bộ cài này tạo)."; fi
-    if [[ -f "$EXT_DIR/manifest.json" ]]; then rm -rf "$EXT_DIR"; fi
-    rm -f "$UPD"
+    if is_extension "$EXT_DIR"; then rm -rf "$EXT_DIR"
+    elif [[ -e "$EXT_DIR" ]]; then echo "  Giữ nguyên thư mục khác: $EXT_DIR"; fi
+    if own_shortcut; then rm -f "$UPD"; fi
     echo
     echo " ĐÃ GỠ XONG. Còn một bước: ở trang Tiện ích của trình duyệt (chrome://extensions,"
     echo " Edge: edge://extensions), bấm \"Xóa\" trên thẻ \"Charlie Vietsub\"."
@@ -145,7 +212,8 @@ elif [[ $APPLE_CHIP == 0 ]]; then
 fi
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/dpd.XXXXXX")"
-trap 'rm -rf "$TMP"' EXIT
+STAGE=""
+trap finish_install EXIT
 
 # 1. Source
 if [[ -n "${DPD_SRC:-}" ]]; then
@@ -153,17 +221,22 @@ if [[ -n "${DPD_SRC:-}" ]]; then
 else
     say "Đang tải bản mới nhất..."
     REF="${DPD_REF:-refs/heads/share}"
-    curl -fsSL "https://codeload.github.com/$REPO/zip/$REF" -o "$TMP/share.zip"
+    curl -q -fsSL --retry 2 "https://codeload.github.com/$REPO/zip/$REF" -o "$TMP/share.zip"
+    check_zip "$TMP/share.zip"
     ditto -x -k "$TMP/share.zip" "$TMP/share"
     SRC="$(find "$TMP/share" -mindepth 1 -maxdepth 1 -type d | head -1)"
 fi
-[[ -f "$SRC/extension/manifest.json" ]] || die "Bản tải về không có tiện ích (thiếu extension/manifest.json)."
+is_extension "$SRC/extension" || die "Gói tải về không có đủ tệp Charlie Vietsub."
+[[ -z "$(find "$SRC/extension" -type l -print -quit)" ]] || die "Tiện ích chứa liên kết không hợp lệ."
 
 # Validate the included runtime before modifying an existing installation. Its base
 # revision can stay the same across Charlie releases, so always refresh the code.
 if [[ $WITH_VOICE == 1 ]]; then
-    if [[ -e "$VN_DIR" && ! -f "$VN_DIR/$MARK" ]] || [[ -L "$VN_DIR" ]]; then
+    if [[ -e "$VN_DIR" ]] && ! is_managed_voice; then
         die "Thư mục $VN_DIR đã có sẵn nhưng không do bộ cài này tạo. Bộ cài không ghi đè nó."
+    fi
+    if [[ -z "${DPD_NO_AUTOSTART:-}" && -f "$PLIST" ]] && ! service_is_ours; then
+        die "Máy đã có một dịch vụ VieNeu khác ($PLIST). Bộ cài không ghi đè nó."
     fi
     RUNTIME="$SRC/extension/tools/vieneu-runtime.zip"
     SUM="$SRC/extension/tools/vieneu-runtime.sha256"
@@ -172,6 +245,7 @@ if [[ $WITH_VOICE == 1 ]]; then
     [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ && "$(shasum -a 256 < "$RUNTIME" | awk '{print $1}')" == "$EXPECTED" ]] \
         || die "Gói giọng Charlie bị lỗi. Hãy tải lại bộ cài đầy đủ."
     # Never extract links, absolute paths, parent segments or files outside the runtime.
+    check_zip "$RUNTIME"
     zipinfo -1 "$RUNTIME" | awk '
         /^(\.python-version|uv\.lock|pyproject\.toml|LICENSE|README_PYPI\.md|NOTICE)$/ {next}
         /^apps\/[A-Za-z0-9_]+\.py$/ {next}
@@ -179,8 +253,10 @@ if [[ $WITH_VOICE == 1 ]]; then
         /^src\/vieneu\/assets\/voices_v3_turbo\.json$/ {next}
         {exit 1}
     ' || die "Gói giọng Charlie chứa đường dẫn không hợp lệ."
-    zipinfo -l "$RUNTIME" | awk '/^l/ {exit 1}' || die "Gói giọng Charlie chứa liên kết không hợp lệ."
     ditto -x -k "$RUNTIME" "$TMP/runtime"
+    while IFS= read -r f; do
+        [[ ! -L "$VN_DIR/$f" ]] || die "Tệp giọng có liên kết ngoài thư mục cài."
+    done < <(cd "$TMP/runtime" && find . -mindepth 1 -print)
     for f in .python-version pyproject.toml uv.lock LICENSE apps/openai_speech.py apps/idle_worker.py \
             src/vieneu/_v3_turbo_engine/onnx_runtime_lite.py src/vieneu/assets/voices_v3_turbo.json; do
         [[ -s "$TMP/runtime/$f" ]] || die "Bộ cài thiếu $f. Hãy tải lại bộ cài đầy đủ."
@@ -188,36 +264,48 @@ if [[ $WITH_VOICE == 1 ]]; then
 fi
 [[ ! -L "$EXT_DIR" && ! "$SRC/extension" -ef "$EXT_DIR" ]] || die "Chọn thư mục cài tiện ích riêng với thư mục nguồn."
 
-# 2. Extension. Files are replaced inside the same folder: the browser ties the extension's settings
-# and the Gemini key to this exact path, so the folder itself must never move or be recreated elsewhere.
+# Stage the complete replacement beside its destination. Chrome keeps the same
+# path, and a failed copy or setup never discards the previous extension.
 UPDATE=0
 if [[ -d "$EXT_DIR" ]] && [[ -n "$(ls -A "$EXT_DIR")" ]]; then
-    [[ -f "$EXT_DIR/manifest.json" ]] || die "Thư mục $EXT_DIR đã có tệp khác, không phải tiện ích. Bộ cài không ghi đè nó."
+    is_extension "$EXT_DIR" || die "Thư mục $EXT_DIR có tệp khác. Bộ cài không ghi đè nó."
     UPDATE=1
 fi
 say "Đang chép tiện ích vào $EXT_DIR"
-mkdir -p "$EXT_DIR"
-find "$EXT_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-cp -R "$SRC/extension/." "$EXT_DIR/"
-chmod +x "$EXT_DIR"/tools/*.command 2>/dev/null || true
+mkdir -p "$(dirname "$EXT_DIR")"
+STAGE="$(mktemp -d "$(dirname "$EXT_DIR")/.charlie-stage.XXXXXX")"
+cp -R "$SRC/extension" "$STAGE/current"
+chmod +x "$STAGE/current"/tools/*.command
+if [[ -d "$EXT_DIR" ]]; then mv "$EXT_DIR" "$STAGE/prior"; fi
+mv "$STAGE/current" "$EXT_DIR"
 VERSION="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$EXT_DIR/manifest.json" | head -1)"
 
 # 3. VieNeu
 if [[ $WITH_VOICE == 1 ]]; then
-    if ! is_vieneu; then
+    if [[ -z "${DPD_NO_AUTOSTART:-}" ]] && ! is_vieneu; then
         OWNER="$(lsof -nP -iTCP:$PORT -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1}' || true)"
         if [[ -n "$OWNER" ]]; then
             die "Cổng $PORT đang bị chương trình khác dùng ($OWNER). Tiện ích cần cổng này cho VieNeu: tắt chương trình đó rồi chạy lại bộ cài."
         fi
     fi
 
-    UV="$(command -v uv || true)"
+    UV="$(type -P uv || true)"
     if [[ -z "$UV" && -x "$HOME/.local/bin/uv" ]]; then UV="$HOME/.local/bin/uv"; fi
     if [[ -z "$UV" ]]; then
         say "Đang cài uv (trình quản lý Python, không cần quyền quản trị)..."
-        curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null
-        UV="$HOME/.local/bin/uv"
-        [[ -x "$UV" ]] || die "Cài uv không thành công."
+        # Official uv 0.12.17 release artifacts. Check bytes before extraction,
+        # run only this temporary binary and never edit the user's shell profile.
+        if [[ $APPLE_CHIP == 1 ]]; then
+            ARCH=aarch64
+            UV_SUM=85f00cbdc6dd3e97eba4c31b4d014375a9fdfe8f570023b84e5102fc3456896b
+        else
+            ARCH=x86_64
+            UV_SUM=8dcf05a8c809bb3c471d2b614788ba27a6e41298fc8c31ac84b5f4339fd468e5
+        fi
+        curl -q -fsSL --retry 2 "https://github.com/astral-sh/uv/releases/download/0.12.17/uv-$ARCH-apple-darwin.tar.gz" -o "$TMP/uv.tar.gz"
+        [[ "$(shasum -a 256 < "$TMP/uv.tar.gz" | awk '{print $1}')" == "$UV_SUM" ]] || die "Gói uv sai mã kiểm tra."
+        tar -xzf "$TMP/uv.tar.gz" -C "$TMP" "uv-$ARCH-apple-darwin/uv"
+        UV="$TMP/uv-$ARCH-apple-darwin/uv"
     fi
 
     say "Đang cài VieNeu tối ưu từ gói Charlie Vietsub..."
@@ -260,7 +348,7 @@ if [[ $WITH_VOICE == 1 ]]; then
     cat > "$VN_DIR/cst-start.command" <<EOF
 #!/bin/zsh
 # Chạy tay máy chủ giọng VieNeu (khi chưa cài tự khởi động). Đóng cửa sổ này để tắt.
-cd "$VN_DIR" || exit 1
+cd "\$(dirname "\$0")" || exit 1
 export HOST=127.0.0.1 PORT=$PORT VIENEU_BACKEND=onnx VIENEU_DEVICE=cpu VIENEU_PRECISION=fp32
 export VIENEU_QUEUE=4 VIENEU_QUEUE_TIMEOUT=20
 if [[ "\$(uname -m)" == arm64 && -f apps/idle_worker.py ]]; then
@@ -270,7 +358,7 @@ fi
 # its size (tools/vieneu-pin.py; the same check as the service plist). POSIX sh, zsh alike.
 pinned_ok() { [ -f $PIN_MARK ] || return 1; cat $PIN_MARK | ( n=0; while read -r k a b; do case "\$k" in ref) [ "\$(cat "models/hf/\$b" 2>/dev/null)" = "\$a" ] || exit 1;; size) [ "\$(stat -f%z "models/hf/\$b" 2>/dev/null)" = "\$a" ] || exit 1; n=\$((n+1));; esac; done; [ "\$n" -gt 0 ] ); }
 if pinned_ok; then
-    export HF_HOME="$VN_DIR/models/hf" HF_HUB_OFFLINE=1
+    export HF_HOME="\$PWD/models/hf" HF_HUB_OFFLINE=1
     echo "VieNeu model: pinned copy in models/hf, offline"
 elif [ -f $PIN_MARK ]; then
     echo "VieNeu model: pinned copy incomplete, fetched from Hugging Face"
@@ -324,8 +412,8 @@ fi
 # 4. A desktop launcher that updates by running this installer again: only where nothing updates by
 # itself (no VieNeu, so no updater). Elsewhere one left by an older install goes.
 if [[ $WITH_VOICE == 1 ]]; then
-    rm -f "$UPD"
-elif [[ -z "${DPD_NO_DESKTOP:-}" && -d "$HOME/Desktop" ]]; then
+    if own_shortcut; then rm -f "$UPD"; fi
+elif [[ -z "${DPD_NO_DESKTOP:-}" && -d "$HOME/Desktop" && ! -L "$UPD" ]] && { [[ ! -e "$UPD" ]] || own_shortcut; }; then
     cat > "$UPD" <<EOF
 #!/bin/bash
 curl -fsSL https://raw.githubusercontent.com/$REPO/share/install-mac.sh | bash
