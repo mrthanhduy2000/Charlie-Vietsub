@@ -112,6 +112,32 @@ def catalog_info(root, original, opt_in):
     return {**v, "size": len(data), "sha256": digest(data), "presets": len(voices)}
 
 
+def browser_profile(root, pin, policy):
+    # Publish labels and a cache generation only. Embeddings and codec
+    # tokens belong solely in the pinned runtime catalog.
+    catalog = json.loads(catalog_file(root).read_bytes())["presets"]
+    original = set(re.findall(r'\{\s*id:\s*"([^"]+)",\s*sps:', policy))
+    extra = []
+    for name, entry in catalog.items():
+        if name in original:
+            continue
+        region = entry.get("region")
+        require(region in ("Nam", "Bắc", "Trung"), "Missing Vietnamese voice region: " + name)
+        gender = {"female":"Nữ", "male":"Nam", "Nữ":"Nữ", "Nam":"Nam"}.get(entry.get("gender"), "Giọng mới")
+        voice = dict(id=name, gender=gender, region=region, style="giọng đã huấn luyện", trained=True)
+        if "sps" in entry:
+            speed = entry["sps"]
+            require(type(speed) in (int,float) and 3.5 <= speed <= 6.5, "Invalid speaking rate: " + name)
+            voice["sps"] = speed
+        extra.append(voice)
+    profile = json.dumps(dict(revision=pin["release"]["version"], voices=extra), separators=(",", ":"))
+    output, n = re.subn(r'^    const TRAINED_VOICE = .*;$',
+                        lambda _: '    const TRAINED_VOICE = ' + profile + ';',
+                        policy, flags=re.MULTILINE)
+    require(n == 1, "Expected one browser voice profile")
+    return output.encode()
+
+
 def export_files(folder):
     files = {}
     if folder is None:
@@ -312,21 +338,32 @@ def main(argv=None):
         print("Release", pin["release"]["tag"], "for", SLUG)
         print("Changed", ", ".join(changes))
         print("Version", pin["release"]["version"], "bytes", pin["localCopy"]["bytes"])
+        policy = checked_path(ROOT / "cost-policy.js", ROOT)
+        before = policy.read_bytes()
+        after = browser_profile(ROOT, pin, before.decode("utf-8"))
         if not args.publish:
             print("Dry run. No upload or pin change.")
             return
         publish(stage, pin)
         require(path.read_bytes() == original and digest(catalog_file(ROOT).read_bytes()) == pin["voices"]["sha256"],
                 "Pin or catalog changed during publication. Local files left untouched")
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-            temp = Path(f.name)
-            f.write((stage / MANIFEST).read_bytes())
+        require(policy.read_bytes() == before, "Voice profile changed during publication")
+        def save(dest, data):
+            with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as f:
+                temp = Path(f.name)
+                f.write(data)
+            try:
+                temp.chmod(stat.S_IMODE(dest.stat().st_mode))
+                temp.replace(dest)
+            finally:
+                temp.unlink(missing_ok=True)
+        save(policy, after)
         try:
-            temp.chmod(stat.S_IMODE(path.stat().st_mode))
-            temp.replace(path)
-        finally:
-            temp.unlink(missing_ok=True)
-        print("Verified release. Commit the pin and any catalog edit through the normal Charlie workflow.")
+            save(path, (stage / MANIFEST).read_bytes())
+        except BaseException:
+            save(policy, before)
+            raise
+        print("Verified release. Commit the pin, cost-policy.js and any catalog edit together.")
 
 
 if __name__ == "__main__":

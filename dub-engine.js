@@ -534,6 +534,8 @@
                 const base = ["audio-local", LOCAL_STYLE_VERSION, L.model, L.sampleRate,
                     voice, CACHE.normalizeText(speakScript(plan)).toLowerCase(),
                     PROSODY && PROSODY.signature ? PROSODY.signature(plain) : ""];
+                // Never replay a previous trained model's audio for the same text.
+                if (L.trainedRevision) base.push("weights", L.trainedRevision);
                 // Câu dày chữ tạo với khoảng nghỉ ngắn hơn: khóa kho riêng (không dùng lẫn audio thường)
                 // (BACKLOG 48) a loose line's take with longer punctuation pauses: a key per slack step
                 return CACHE.hashKey(plan.tightPauses ? [...base, "tight"] : plan.slackPauses > 0 ? [...base, "slack" + plan.slackPauses] : base);

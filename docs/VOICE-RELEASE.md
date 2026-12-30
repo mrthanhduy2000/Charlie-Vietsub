@@ -24,7 +24,8 @@ of `tools/voice-environment.py` and both installer tests.
    publisher when the remaining assets match the previous pin. Keep training
    inputs, recordings, secrets, notebooks and intermediate checkpoints private.
 2. For changed presets, edit `VieNeu-TTS/src/vieneu/assets/voices_v3_turbo.json`
-   and add `--catalog` to the commands below. A catalog-only release can omit
+   and add `--catalog` to the commands below. Supply Nam, Bắc or Trung in the
+   region field for each new voice. Include sps only for a measured speaking rate. A catalog-only release can omit
    `--export`. Preserve every ID referenced by the extension. Review rights to
    distribute each new model or preset before publication.
 3. Check the export, then publish the selected model assets as part of the same
@@ -42,7 +43,8 @@ the exact inventory, sizes and SHA-256 digests before updating the local pin.
 A trained model uses a content revision and GitHub-only downloads. Its original
 upstream revision remains in the notice. A mismatched release is never replaced.
 
-4. Commit the updated pin and any source, catalog or dependency changes together.
+4. Commit the updated pin and generated `cost-policy.js` with source, catalog and dependency changes.
+   The public profile adds new voice labels to the pickers and isolates cached audio by model revision.
    Follow the regular release procedure in README.md and push to main. No second
    repository, model integration patch or client-side install is needed.
 

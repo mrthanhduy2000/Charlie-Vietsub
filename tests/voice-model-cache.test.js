@@ -16,7 +16,7 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("voice_pin", sys.argv[1])
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
-root = Path.cwd()
+root = Path.cwd().resolve()
 old, new, mirror = root / "previous", root / "Gi\u1ecdng m\u1edbi", root / "mirror"
 mirror.mkdir()
 os.environ["DPD_MODEL_URL"] = mirror.as_uri()
@@ -78,7 +78,7 @@ function scenario(title, code, skip = false) {
             cwd: dir, env: { ...process.env, HOME: dir, USERPROFILE: dir },
             encoding: "utf8", input: fixture + code, timeout: 20000,
         });
-        assert.equal(run.status, 0, String(run.error || run.stderr || run.stdout));
+        assert.equal(run.status, 0, String(run.error || run.stderr || "") + "\n" + run.stdout.slice(-1800));
     });
 }
 

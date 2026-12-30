@@ -42,7 +42,10 @@
             return String((nav && ((nav.userAgentData && nav.userAgentData.platform) || nav.platform)) || "");
         } catch (_) { return ""; }
     }
+    // The model publisher fills this public, weight-free metadata on release.
+    const TRAINED_VOICE = {"revision":"","voices":[]};
     const LOCAL_TTS = {
+        trainedRevision: TRAINED_VOICE.revision,
         id: "vieneu",
         label: "Giọng Việt trên máy (VieNeu)",
         model: "vieneu-v3-turbo",
@@ -128,6 +131,10 @@
             { id: "Ngọc Trân", sps: 4.6, gender: "Nữ", region: "Trung", style: "tự nhiên" }
         ]
     };
+
+    for (const voice of TRAINED_VOICE.voices) {
+        if (!LOCAL_TTS.voices.some(v => v.id === voice.id)) LOCAL_TTS.voices.push(voice);
+    }
 
     // "auto" = model Flash-Lite RẺ NHẤT mà API key hiện tại gọi được thật:
     // key có quyền 2.5 -> 2.5; key mới (2.5 trả 404 cho key mới) -> 3.1.

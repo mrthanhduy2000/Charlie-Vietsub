@@ -166,7 +166,7 @@ function scenario(name, body, skip = false) {
             cwd: temp, input: fixture + body, encoding: "utf8", timeout: 35000,
             env: { ...env, HOME: temp, USERPROFILE: temp, TEMP: temp, TMP: temp, TMPDIR: temp },
         });
-        assert.equal(run.status, 0, String(run.error || run.stderr || run.stdout));
+        assert.equal(run.status, 0, String(run.error || run.stderr || "") + "\n" + run.stdout.slice(-1800));
     });
 }
 
@@ -317,7 +317,7 @@ u.apply(ext)
 slot=active(pin,"4.0.0",True)
 class Started(BaseException): pass
 def launched(executable,cmd,env):
-    assert Path.cwd()==slot and Path(executable)==slot/python_file
+    assert Path.cwd().resolve()==slot and Path(executable)==slot/python_file
     assert cmd[-2:]==["-m","apps.openai_speech"]
     assert env["CHARLIE_VOICE_SLOT"]==slot.name and Path(env["CHARLIE_VOICE_BASE"])==base
     assert env["HF_HOME"]==str(slot/"models/hf") and env["HF_HUB_OFFLINE"]=="1"
@@ -333,7 +333,7 @@ for windows_mode in (False,True):
     fake_interpreter(slot)
     with patch.object(u,"WINDOWS",windows_mode), patch.object(os,"execve",launched), patch.object(subprocess,"call",windows):
         fails(u.launch_selected,(Started,))
-    assert Path.cwd()==root
+    assert Path.cwd().resolve()==root
 python_file = ".venv/Scripts/python.exe" if u.WINDOWS else ".venv/bin/python"
 (slot/worker).write_bytes(b"invalid")
 with patch.object(os,"execve") as execute, patch.object(subprocess,"call") as call:
@@ -454,4 +454,19 @@ assert (base/server).read_bytes()==legacy and tree(ext)==old and not selected.ex
 assert stage.exists() and not journal.exists()
 u.apply(ext)
 active(pin,"2.0.0",False)
+`);
+
+scenario("a forced check waits for the sign-in update while a periodic check defers", `
+import types
+calls = []
+def lock(*args):
+    calls.append(args)
+    if len(calls) < 3:
+        raise PermissionError("previous update in progress")
+with (base/"lock").open("a+b") as stream, patch.object(u,"WINDOWS",True), patch.dict(sys.modules,
+     {"msvcrt":types.SimpleNamespace(locking=lock,LK_NBLCK=1)}), patch.object(u.time,"sleep") as sleep:
+    assert not u.acquire_update_lock(stream,False)
+    assert u.acquire_update_lock(stream,True)
+    sleep.assert_called_once_with(1)
+    assert len(calls)==3 and all(a[-1]==1 for a in calls)
 `);

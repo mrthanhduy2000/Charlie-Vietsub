@@ -195,6 +195,11 @@ assert updated["voices"]["commit"] == pin["voices"]["commit"]
 assert updated["repos"][0]["revision"] != pin["repos"][0]["revision"]
 assert updated["repos"][0]["files"] == pin["repos"][0]["files"]
 assert not (mirror / catalog.name).exists()
+profile = next(line for line in (root/"cost-policy.js").read_text(encoding="utf-8").splitlines() if "const TRAINED_VOICE =" in line)
+profile = json.loads(profile.split(" = ",1)[1][:-1])
+assert profile["revision"]==updated["release"]["version"]
+assert any(v["id"]=="Test voice" for v in profile["voices"])
+assert "codes" not in json.dumps(profile) and "speaker_emb" not in json.dumps(profile)
 data["presets"]["Test voice"]["speaker_emb"] = [1]
 catalog.write_text(json.dumps(data))
 fail("embedding", "--catalog")

@@ -143,7 +143,13 @@ function writeBundle(out) {
         copy(path.join(SHARE, f), to);
         if (f.endsWith(".cmd")) fs.writeFileSync(to, fs.readFileSync(to, "utf8").replace(/\r?\n/g, "\r\n"));
     }
-    fs.writeFileSync(path.join(out, "NOTICE"), notice(readPin()));
+    const pin = readPin();
+    const profile = fs.readFileSync(path.join(ext, "cost-policy.js"), "utf8")
+        .match(/^    const TRAINED_VOICE = (.*);$/m);
+    if (!profile || JSON.parse(profile[1]).revision !== (pin.release.version || "")) {
+        throw new Error("Model and browser voice profile revisions differ. Release them together.");
+    }
+    fs.writeFileSync(path.join(out, "NOTICE"), notice(pin));
     fs.writeFileSync(path.join(out, ".gitattributes"), "* -text\n");
     for (const f of ["install-mac.sh", "Cai-Charlie.command", "extension/tools/vieneu-autostart.command"]) fs.chmodSync(path.join(out, f), 0o755);
     return JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8")).version;

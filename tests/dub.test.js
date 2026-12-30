@@ -2443,3 +2443,20 @@ test("worker timing separates another tab's queue from throughput and ignores co
         eng.stop();
     }
 });
+
+test("a new trained model never reuses a cached take from the previous voice generation", async () => {
+    const local = require("../cost-policy.js").LOCAL_TTS;
+    const before = local.trainedRevision;
+    const speaker = createVieneuProvider({}, {});
+    const plan = PLAN.planSegment(PLAN.buildDubScript(talk())[1]);
+    try {
+        local.trainedRevision = "a".repeat(64);
+        const first = await speaker.audioKey(plan);
+        local.trainedRevision = "b".repeat(64);
+        assert.notEqual(await speaker.audioKey(plan), first);
+        local.trainedRevision = "a".repeat(64);
+        assert.equal(await speaker.audioKey(plan), first);
+    } finally {
+        local.trainedRevision = before;
+    }
+});
