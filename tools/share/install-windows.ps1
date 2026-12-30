@@ -214,8 +214,9 @@ try {
         if ((Test-Path -LiteralPath $VnDir) -and -not $ownedVoice) {
             throw "Thu muc $VnDir da co san nhung khong do bo cai nay tao. Bo cai khong ghi de no."
         }
-        $runtime = "$src\extension\tools\vieneu-runtime.zip"
-        $sum = "$src\extension\tools\vieneu-runtime.sha256"
+        $payload = if (Test-Path -LiteralPath "$src\vieneu\vieneu-runtime.zip") { "$src\vieneu" } else { "$src\extension\tools" }
+        $runtime = "$payload\vieneu-runtime.zip"
+        $sum = "$payload\vieneu-runtime.sha256"
         if (-not (Test-Path -LiteralPath $runtime -PathType Leaf) -or -not (Test-Path -LiteralPath $sum -PathType Leaf)) {
             throw 'Bo cai thieu goi giong Charlie. Hay tai lai bo cai day du.'
         }
@@ -248,6 +249,13 @@ try {
     $stage = Join-Path ([IO.Path]::GetDirectoryName($ExtDir)) ('.charlie-stage-' + [Guid]::NewGuid().ToString('N'))
     [IO.Directory]::CreateDirectory($stage) | Out-Null
     Copy-Item -LiteralPath "$src\extension" -Destination "$stage\current" -Recurse -Force
+    if ($withVoice -and $payload -eq "$src\vieneu") {
+        foreach ($file in @('vieneu-runtime.zip', 'vieneu-runtime.sha256', 'vieneu-model.json')) {
+            $srcFile = Get-Item -LiteralPath "$payload\$file" -Force
+            if ($srcFile.PSIsContainer -or ($srcFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe voice package' }
+            Copy-Item -LiteralPath $srcFile.FullName -Destination "$stage\current\tools\$file" -Force
+        }
+    }
     if (Test-Path -LiteralPath $ExtDir) { [IO.Directory]::Move($ExtDir, "$stage\prior") }
     [IO.Directory]::Move("$stage\current", $ExtDir)
     $version = (Get-Content -LiteralPath "$ExtDir\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version

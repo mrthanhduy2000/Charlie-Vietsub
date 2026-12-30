@@ -26,7 +26,11 @@ The separate home directory holds the existing environment, logs and pinned weig
 Keep it out of the release. Never copy back an upstream server or maintain a second fork.
 A main push automatically stages changed distribution files and tests the exact build
 before publishing the release and promoting share. Check the release run after pushing.
-See docs/MAP.md for dependency, model and installer changes.
+For any requested training or optimization intended for users, include distribution
+in the same task. Follow docs/VOICE-RELEASE.md. Refresh uv.lock with dependency changes,
+and publish only approved compatible ONNX exports via tools/voice-model-release.py.
+Commit the resulting pin with the source and check the release, including live upgrades.
+Keep all private training material outside Git and public release assets.
 
 ## Session start, in this order
 

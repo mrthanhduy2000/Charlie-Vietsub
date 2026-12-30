@@ -229,6 +229,7 @@ fi
 is_extension "$SRC/extension" || die "Gói tải về không có đủ tệp Charlie Vietsub."
 [[ -z "$(find "$SRC/extension" -type l -print -quit)" ]] || die "Tiện ích chứa liên kết không hợp lệ."
 
+PAYLOAD="$SRC/extension/tools"
 # Validate the included runtime before modifying an existing installation. Its base
 # revision can stay the same across Charlie releases, so always refresh the code.
 if [[ $WITH_VOICE == 1 ]]; then
@@ -238,8 +239,9 @@ if [[ $WITH_VOICE == 1 ]]; then
     if [[ -z "${DPD_NO_AUTOSTART:-}" && -f "$PLIST" ]] && ! service_is_ours; then
         die "Máy đã có một dịch vụ VieNeu khác ($PLIST). Bộ cài không ghi đè nó."
     fi
-    RUNTIME="$SRC/extension/tools/vieneu-runtime.zip"
-    SUM="$SRC/extension/tools/vieneu-runtime.sha256"
+    if [[ -f "$SRC/vieneu/vieneu-runtime.zip" ]]; then PAYLOAD="$SRC/vieneu"; fi
+    RUNTIME="$PAYLOAD/vieneu-runtime.zip"
+    SUM="$PAYLOAD/vieneu-runtime.sha256"
     [[ -f "$RUNTIME" && -f "$SUM" ]] || die "Bộ cài thiếu gói giọng Charlie. Hãy tải lại bộ cài đầy đủ."
     EXPECTED="$(tr -d '\r\n' < "$SUM")"
     [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ && "$(shasum -a 256 < "$RUNTIME" | awk '{print $1}')" == "$EXPECTED" ]] \
@@ -275,6 +277,12 @@ say "Đang chép tiện ích vào $EXT_DIR"
 mkdir -p "$(dirname "$EXT_DIR")"
 STAGE="$(mktemp -d "$(dirname "$EXT_DIR")/.charlie-stage.XXXXXX")"
 cp -R "$SRC/extension" "$STAGE/current"
+if [[ "$WITH_VOICE" == 1 && "$PAYLOAD" == "$SRC/vieneu" ]]; then
+    for f in vieneu-runtime.zip vieneu-runtime.sha256 vieneu-model.json; do
+        [[ -f "$PAYLOAD/$f" && ! -L "$PAYLOAD/$f" ]] || die "Tệp giọng không hợp lệ."
+        cp "$PAYLOAD/$f" "$STAGE/current/tools/$f"
+    done
+fi
 chmod +x "$STAGE/current"/tools/*.command
 if [[ -d "$EXT_DIR" ]]; then mv "$EXT_DIR" "$STAGE/prior"; fi
 mv "$STAGE/current" "$EXT_DIR"

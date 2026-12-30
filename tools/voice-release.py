@@ -1,5 +1,7 @@
 """Prepare and validate the exact Git objects used by Charlie's main release workflow."""
 import argparse
+import hashlib
+import zipfile
 import json
 import os
 from pathlib import Path
@@ -37,11 +39,26 @@ def remote_heads():
     return result
 
 
+def bridge_payload(folder):
+    # The first bundled updater checks these exact dependency files before
+    # accepting any newer updater. Keep its normal path while still compatible.
+    tools = folder / "extension/tools"
+    if not (tools / "vieneu-runtime.zip").exists():
+        return
+    with zipfile.ZipFile(tools / "vieneu-runtime.zip") as runtime:
+        data = b"\0".join(runtime.read(name) for name in (".python-version", "pyproject.toml", "uv.lock"))
+    identity = hashlib.sha256(data + b"\0" + (tools / "vieneu-model.json").read_bytes()).hexdigest()
+    if identity != "4b174b90b33ba69522d00bcb53bdd649c3c604a6db89e500288b2e2c6678b754":
+        for name in ("vieneu-runtime.zip", "vieneu-runtime.sha256", "vieneu-model.json"):
+            (tools / name).rename(folder / "vieneu" / name)
+
+
 def build_tree():
     """Index only generated files, with no mutation of the source index or tree."""
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp) / "share"
         subprocess.run(["node", "tools/publish-share.js", "--out", str(folder)], cwd=ROOT, check=True)
+        bridge_payload(folder)
         env = dict(os.environ, GIT_DIR=git("rev-parse", "--absolute-git-dir"),
                    GIT_WORK_TREE=str(folder), GIT_INDEX_FILE=str(Path(tmp) / "bundle.index"))
         git("read-tree", "--empty", cwd=folder, env=env)

@@ -66,6 +66,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/uv"
           "$RUNNER_TEMP/uv/bin/pip" install --only-binary=:all: uv==0.12.17
           export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/voice-env"
+          "$RUNNER_TEMP/uv/bin/uv" lock --project VieNeu-TTS --check
           "$RUNNER_TEMP/uv/bin/uv" sync --project VieNeu-TTS --frozen
           "$UV_PROJECT_ENVIRONMENT/bin/python" tests/charlie-voice-runtime.py
           cd VieNeu-TTS
@@ -105,6 +106,9 @@ jobs:
           python3 tools/voice-release.py validate "$SOURCE" "$STAGED"
           mkdir "$RUNNER_TEMP/share" "$RUNNER_TEMP/models"
           git archive "$STAGED" | tar -x -C "$RUNNER_TEMP/share"
+          if test -f "$RUNNER_TEMP/share/vieneu/vieneu-runtime.zip"; then
+            cp "$RUNNER_TEMP/share/vieneu/"{vieneu-runtime.zip,vieneu-runtime.sha256,vieneu-model.json} "$RUNNER_TEMP/share/extension/tools/"
+          fi
           git archive --format=zip --mtime=2020-01-01T00:00:00Z -o "vietnamese-subtitle-translator-v$VERSION.zip" "$STAGED:extension"
           unzip -tq "vietnamese-subtitle-translator-v$VERSION.zip"
           model_tag="$(node -p "require('./tools/share/vieneu-model.json').release.tag")"

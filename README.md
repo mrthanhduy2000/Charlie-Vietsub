@@ -205,9 +205,14 @@ Sửa mã giọng trong [VieNeu-TTS](VieNeu-TTS/), cùng kho với tiện ích. 
 Khi đẩy thay đổi lên `main`, [quy trình phát hành](https://github.com/mrthanhduy2000/Charlie-Vietsub/actions/workflows/release.yml)
 so sánh bộ cài với bản đã phát hành. Nếu bộ cài thay đổi, quy trình tự tăng phiên bản khi cần,
 chạy kiểm thử rồi phát hành ZIP và cập nhật nhánh `share`. Chỉ sửa tài liệu nội bộ hoặc mã huấn luyện sẽ không làm thay đổi bộ cài.
-Khi thay mô hình, cần cập nhật danh sách tệp, mã kiểm tra và bộ trọng số đã phát hành theo [hướng dẫn kỹ thuật](docs/MAP.md).
-Máy dùng bộ cài tự nhận mã giọng mới. Khởi động lại dịch vụ giọng hoặc máy để nạp mã mới.
-Nếu đổi thư viện Python, chạy lại bộ cài đầy đủ vào đúng vị trí đang dùng.
+Bản cài tự động trên Mac chip Apple và Windows x64 nhận cả mô hình giọng và thư viện Python.
+Khi trình duyệt đã đóng, Charlie chuẩn bị bản mới ở thư mục riêng, kiểm tra các tệp và thử tạo
+âm thanh. Nếu đạt, dịch vụ giọng tự chuyển bản khi rảnh. Nếu không đạt, máy tiếp tục dùng bản cũ và
+thử lại sau. Người dùng không phải cài lại. Cần mạng và đủ chỗ trống để giữ cả hai bản trong lúc nâng cấp.
+
+Khi phát hành mô hình tự huấn luyện, hãy dùng [công cụ xuất bản của Charlie](tools/voice-model-release.py)
+với các tệp ONNX tương thích đã chọn. Xem [hướng dẫn phát hành giọng](docs/VOICE-RELEASE.md).
+Bản ghi âm, dữ liệu huấn luyện và các bước lưu tạm trong lúc train không tự động được đưa lên GitHub.
 
 - `manifest.json` giữ số phiên bản thật.
 - `CLAUDE.md` là quy tắc làm việc; `docs/` mô tả kiến trúc: `MAP.md` (từng tệp làm gì), `SUBTITLE.md`

@@ -43,7 +43,7 @@ test("one archive includes the optimized voice and both local launchers without 
     fs.writeFileSync(path.join(dir, asset), mock);
     execFileSync(python, args);
     execFileSync(python, ["-c", String.raw`
-import sys, zipfile, io, json
+import sys, zipfile, io, json, pathlib
 with zipfile.ZipFile(sys.argv[1]) as z:
     assert z.testzip() is None
     read = lambda name: z.read("Charlie-Vietsub/" + name)
@@ -53,9 +53,9 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     with zipfile.ZipFile(io.BytesIO(read("extension/tools/vieneu-runtime.zip"))) as voice:
         assert voice.read("apps/openai_speech.py") == read("vieneu/openai_speech.py")
         assert b"optimized-v1" in voice.read("apps/idle_worker.py")
-        assert len(json.loads(voice.read("src/vieneu/assets/voices_v3_turbo.json"))["presets"]) == 25
+        assert len(json.loads(voice.read("src/vieneu/assets/voices_v3_turbo.json"))["presets"]) == json.loads(pathlib.Path(sys.argv[2]).read_bytes())["voices"]["presets"]
         assert not any(part in f for f in voice.namelist() for part in ("__pycache__", ".git/", ".venv/", "shared_prepack", "bench", ".wav", "server.log"))
-`, zip]);
+`, zip, path.join(__dirname, "../tools/share/vieneu-model.json")]);
 });
 
 test("new engine modules ship from the single source while local data stays out", t => {

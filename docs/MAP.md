@@ -152,7 +152,7 @@ from Hugging Face; marker, every byte, the server started offline: its first log
 own environment via `ps eww` on macOS, nothing in `~/.cache`), a spoken line, restart after a kill,
 update (downloads 0 MB of model), uninstall; a sixth job downloads every release asset with no
 fallback and **fails when the release is missing**. So the order is: publish the model release first
-(`--release-model`), then push. Check it after publishing
+(`tools/voice-model-release.py` for trained assets), then push. Check it after publishing
 (`gh run list -R mrthanhduy2000/Charlie-Vietsub`). **Friends' installs update themselves**:
 `tools/dichphude-update.py` (copied to `<VieNeu>/dichphude-update.py`, the extension path in
 `<VieNeu>/.dichphude-ext`) asks GitHub every 6 h, stages a newer version in `<VieNeu>/.dpd-staged`,
@@ -187,7 +187,7 @@ rule and the pin, and runs the start lines, the downloads, the updater and the p
 Test the Mac installer locally only with `DPD_NO_AUTOSTART=1` and outside the
 sandbox (it cannot reach 127.0.0.1).
 
-**Bundled VieNeu (3.3.9).** Edit `VieNeu-TTS/` in this repository. Only the API,
+**Bundled VieNeu (3.4.0).** Edit `VieNeu-TTS/` in this repository. Only the API,
 idle worker, Python modules in `src/vieneu` and `src/vieneu_utils`, pinned catalog,
 CPU packaging metadata, lockfile and notices ship. New modules in both packages
 are discovered automatically. Explicitly select new entry points and data files in
@@ -202,11 +202,10 @@ Its Mac/Windows launchers set `DPD_SRC`, which also selects the local model file
 New installs still use the network for system-specific Python dependencies.
 `/health` reports `charlie_voice=optimized-v1` with the bundled worker and `lazy=true` on
 Apple Silicon. Other supported CPUs use the eager engine. Test real synthesis separately.
-The updater checks the managed installation, paths, runtime digest, model catalog
-and dependency compatibility before committing new or changed Python modules.
-A journal supports rollback after interruptions. Voice changes take effect at the
-next service start. If dependencies change the updater logs a request to rerun
-the installer. Never deploy a virtual environment or a developer model cache.
+The managed updater stages new dependencies, source and model bytes in a separate
+voice folder and probes real offline audio before activating. The journal includes
+the selection file as its last write. The launcher keeps the original environment
+intact. See [VOICE-RELEASE.md](VOICE-RELEASE.md) for the protocol and recovery.
 
 **Pinned model** (2026-10-10; friends' installs built 2026-10-11, live once the release is published
 and pushed: BACKLOG 42). `tools/share/vieneu-model.json` lists every
@@ -233,7 +232,7 @@ retried after `Retry-After` (30 s at most); a resumed `.part` that fails its has
 from zero, and a server that ignores `Range` writes to a fresh file swapped in only after its hash.
 `node tools/publish-share.js --release-model` (verify, then `gh release create/upload --clobber`, then
 every asset's size and GitHub `digest` against the pin, staging removed even on failure) publishes the
-release from the author's copy. Why and how: `DUBBING.md` "Pinned model".
+initial upstream mirror from a verified local copy. It rejects modified model releases. Why and how: `DUBBING.md` "Pinned model".
 
 `tools/prosody-eval.js` renders the marked sentences of `tests/prosody-corpus.js` on the VieNeu
 server once (cached outside the repo) and scores the pause shaping against the marks; `OLD=` scores

@@ -94,7 +94,7 @@ class CharlieVoiceTests(unittest.TestCase):
             self.assertEqual(client.get("/health", headers={"Origin": "https://example.org"}).status_code, 403)
             self.assertEqual(client.get("/health", headers={"Host": "example.org"}).status_code, 403)
             voices = client.get("/v1/voices", headers={"Origin": "chrome-extension://" + "a" * 32})
-            self.assertEqual(len(voices.json()["data"]), 25)
+            self.assertEqual(len(voices.json()["data"]), json.loads((ROOT / "tools/share/vieneu-model.json").read_bytes())["voices"]["presets"])
             invalid = client.post("/v1/audio/speech", json={"voice": "missing", "input": "test"})
             self.assertEqual(invalid.status_code, 400)
             self.assertIsNone(api.ENGINE.proc)

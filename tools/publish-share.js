@@ -63,6 +63,7 @@ function notice(pin) {
     const [turbo, moss] = ["pnnbao-ump/VieNeu-TTS-v3-Turbo", "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX"]
         .map(n => pin.repos.find(r => r.repo === n));
     const tag = pin.release.tag;
+    const origin = r => r.githubOnly ? "MODIFIED for Charlie from " + r.upstreamRevision : "unchanged";
     return [
         "Charlie Vietsub: third-party notices",
         "",
@@ -79,11 +80,11 @@ function notice(pin) {
         "     deferred ONNX sessions, the idle voice worker, the Turbo presets and the required",
         "     components of the same upstream version. See LICENSE and NOTICE inside the archive.",
         `   - The model files of https://huggingface.co/${turbo.repo} at revision`,
-        `     ${turbo.revision}, unchanged, are assets of the GitHub release ${tag}.`,
+        `     ${turbo.revision}, ${origin(turbo)}, are assets of the GitHub release ${tag}.`,
         "",
         "2. MOSS-Audio-Tokenizer-Nano-ONNX, by the OpenMOSS team:",
         `   https://huggingface.co/${moss.repo}`,
-        `   - The model files at revision ${moss.revision}, unchanged, are assets of the same release.`,
+        `   - The model files at revision ${moss.revision}, ${origin(moss)}, are assets of the same release.`,
         "",
         "Every redistributed model file is listed with its size and sha256 in",
         "extension/tools/vieneu-model.json, and the installer checks each one before use.",
@@ -113,9 +114,26 @@ function writeBundle(out) {
             continue;
         }
         copy(path.join(ROOT, "tools", EXT_TOOL_SRC[f] || f), to);
+        if (f === "dichphude-update.py") {
+            const code = fs.readFileSync(to, "utf8");
+            const helper = fs.readFileSync(path.join(ROOT, "tools", "voice-environment.py"), "utf8");
+            const out = code.replace(/# BEGIN ENVIRONMENT HELPER[\s\S]*?# END ENVIRONMENT HELPER/, () => helper);
+            if (out === code || !out.includes("def sync_environment(")) throw new Error("Missing environment builder");
+            fs.writeFileSync(to, out);
+        }
         // cmd.exe mis-reads some LF-only batch files; the .gitattributes below keeps these bytes as-is
         if (f.endsWith(".cmd")) fs.writeFileSync(to, fs.readFileSync(to, "utf8").replace(/\r?\n/g, "\r\n"));
     }
+    // Older clients can install the updater and voice in consecutive checks.
+    const voiceTools = path.join(ext, "tools");
+    const payload = crypto.createHash("sha256");
+    for (const f of ["vieneu-runtime.zip", "vieneu-runtime.sha256", "vieneu-model.json"])
+        payload.update(fs.readFileSync(path.join(voiceTools, f)));
+    const updater = path.join(voiceTools, "dichphude-update.py");
+    const stamped = fs.readFileSync(updater, "utf8").replace('EXPECTED_PAYLOAD = ""',
+        'EXPECTED_PAYLOAD = "' + payload.digest("hex") + '"');
+    if (!/EXPECTED_PAYLOAD = "[a-f0-9]{64}"/.test(stamped)) throw new Error("Missing updater payload identity");
+    fs.writeFileSync(updater, stamped);
     // 3.1 updaters still read this path. Source it from the exact same file as the ZIP.
     copy(path.join(ROOT, "VieNeu-TTS/apps/openai_speech.py"), path.join(out, "vieneu/openai_speech.py"));
     const checks = ".github/workflows/install-test.yml";
@@ -336,6 +354,9 @@ function releaseModel({ vieneu = path.join(os.homedir(), "VieNeu-TTS"), dryRun =
     exec = execFileSync, tmpRoot = os.tmpdir(), log = console.log } = {}) {
     const pin = JSON.parse(fs.readFileSync(pinFile, "utf8"));
     const { repo, tag } = pin.release;
+    if (pin.repos.some(r => r.githubOnly) || pin.release.version) {
+        throw new Error("Trained assets are immutable. Publish an export with tools/voice-model-release.py.");
+    }
     if (tag !== releaseTag(pin)) throw new Error(`release.tag is ${tag}, the pin makes it ${releaseTag(pin)}`);
     const hfHome = path.join(vieneu, "models", "hf");
     // 1. The author's copy must match the pin, byte for byte (exit 1 throws here)

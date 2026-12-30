@@ -286,6 +286,28 @@ def members(bundle):
             yield name, info
 
 
+# 3.3.9 refuses any runtime with a different lock before updating its updater.
+# The share builder separates those payloads. An older client first receives
+# the updater, then picks up the matching runtime at the same Charlie version.
+EXPECTED_PAYLOAD = ""
+PAYLOAD = ("vieneu-runtime.zip", "vieneu-runtime.sha256", "vieneu-model.json")
+
+
+def needs_payload(ext):
+    if not EXPECTED_PAYLOAD:
+        return False
+    tools = Path(ext).resolve() / "tools"
+    if linked(tools):
+        raise ValueError("linked tools directory")
+    digest = hashlib.sha256()
+    for file in PAYLOAD:
+        path = checked(tools, file)
+        if not path.is_file():
+            return True
+        digest.update(path.read_bytes())
+    return digest.hexdigest() != EXPECTED_PAYLOAD
+
+
 def stage(remote):
     # Extract only actual release files. Never use archive paths as targets.
     with tempfile.TemporaryDirectory(prefix="dpd-", dir=HERE) as tmp:
@@ -307,6 +329,8 @@ def stage(remote):
                     raise ValueError("multiple share roots")
                 if rel == "vieneu/openai_speech.py":
                     target = ".openai_speech.py"
+                elif rel.startswith("vieneu/") and rel[7:] in PAYLOAD:
+                    target = "tools/" + rel[7:]
                 elif rel.startswith("extension/"):
                     target = rel[len("extension/"):]
                     if not extension_file(target):
@@ -314,13 +338,15 @@ def stage(remote):
                 else:
                     continue
                 dest = checked(new, target)
+                if dest.exists():
+                    raise ValueError("conflicting payload paths")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(z.read(info))
         if manifest_version(new) != remote:
             log("share version mismatch; will retry")
             return False
         inspect_extension(new)
-        voice_changes(new, new / ".openai_speech.py")
+        voice_changes(new, new / ".openai_speech.py", preview=True)
         discard_stage()
         os.replace(new, STAGE)
         log("staged %s" % remote)
@@ -379,7 +405,236 @@ def compatible(name, old, new):
     return dependencies(old) == dependencies(new)
 
 
-def voice_changes(ext, legacy=None):
+# The interpreter running the installer/supervisor stays in place. A candidate
+# lives at its final path from its first uv invocation (venvs are not relocatable).
+ACTIVE = ".dpd-active.json"
+SLOTS = ".dpd-voices"
+SLOT_NAME = re.compile(r"v-[0-9a-f]{20}")
+OWNER = ".charlie-slot.json"
+
+
+# BEGIN ENVIRONMENT HELPER
+def sync_environment(folder):
+    # The release builder inlines this helper for old updaters' fixed allowlist.
+    loader = importlib.util.spec_from_file_location("charlie_env", Path(__file__).with_name("voice-environment.py"))
+    helper = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(helper)
+    return helper.sync_environment(folder)
+# END ENVIRONMENT HELPER
+
+
+def slot_root():
+    base = Path(HERE).resolve()
+    root = base / SLOTS
+    if linked(root) or (root.exists() and not root.is_dir()):
+        raise ValueError("invalid voice directory")
+    return root
+
+
+def selector():
+    active = checked(Path(HERE).resolve(), ACTIVE)
+    if not active.exists():
+        return {}
+    value = json.loads(active.read_bytes())
+    if (not isinstance(value, dict) or not SLOT_NAME.fullmatch(str(value.get("name"))) or
+            (value.get("previous") and not SLOT_NAME.fullmatch(str(value["previous"])))):
+        raise ValueError("invalid voice selection")
+    return value
+
+
+def owned_slot(name):
+    if not isinstance(name, str) or not SLOT_NAME.fullmatch(name):
+        raise ValueError("invalid slot name")
+    folder = slot_root() / name
+    if linked(folder) or not folder.is_dir():
+        raise ValueError("missing or linked slot")
+    meta = json.loads(checked(folder, OWNER).read_bytes())
+    if meta.get("name") != name or meta.get("owner") != "Charlie Vietsub":
+        raise ValueError("unmanaged slot")
+    return folder, meta
+
+
+def clean_slots(selection):
+    # Only garbage-collect sealed, owned directories. Give a still running
+    # generation time to drain even across two releases on the same day.
+    root = slot_root()
+    if not root.exists():
+        return
+    protect = {selection.get("name"), selection.get("previous")}
+    for entry in root.iterdir():
+        if entry.name in protect or not SLOT_NAME.fullmatch(entry.name):
+            continue
+        try:
+            folder, _ = owned_slot(entry.name)
+            if time.time() - (folder / OWNER).stat().st_mtime > 86400:
+                shutil.rmtree(folder)
+        except (ValueError, OSError, TypeError, AttributeError):
+            pass
+
+
+def slot_python(folder, private):
+    root = folder if private else Path(HERE).resolve()
+    for path in (root / ".venv", root / (".venv/Scripts" if WINDOWS else ".venv/bin")):
+        if linked(path):
+            raise ValueError("linked environment directory")
+    # macOS venv/bin/python itself is normally a symlink to the base Python.
+    py = root / (".venv/Scripts/python.exe" if WINDOWS else ".venv/bin/python")
+    if not py.is_file() or (WINDOWS and linked(py)):
+        raise ValueError("missing voice interpreter")
+    return py
+
+
+def voice_env(folder):
+    env = {k: v for k, v in os.environ.items()
+           if not k.upper().startswith(("PYTHON", "HF_", "HUGGINGFACE_", "TRANSFORMERS_"))
+           and k not in ("VIRTUAL_ENV", "VIENEU_ONNX_DIR")}
+    env.update(HF_HOME=str(folder / "models/hf"), HF_HUB_OFFLINE="1",
+               PYTHONPATH=os.pathsep.join((str(folder), str(folder / "src"))),
+               PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
+    return env
+
+
+# No listening socket, playback, paid API, telemetry, user text or model download.
+PROBE = r"""
+from apps import openai_speech as api
+import numpy as np
+from pathlib import Path
+import vieneu
+if Path(vieneu.__file__).resolve().parent != (Path.cwd() / "src/vieneu").resolve():
+    raise RuntimeError("wrong source")
+eng = api.Engine(warmup=False)
+chunks = eng.tts.infer_stream("Xin chao, Charlie.", apply_watermark=False)
+samples = np.concatenate([np.asarray(a).ravel() for a in chunks if a is not None and len(a)])
+if len(samples) < 2400 or not np.isfinite(samples).all() or np.max(np.abs(samples)) < 1e-5:
+    raise RuntimeError("invalid audio")
+print("CHARLIE_AUDIO_OK")
+"""
+
+
+def smoke_voice(folder, python):
+    env = voice_env(folder)
+    env.update(VIENEU_BACKEND="onnx", VIENEU_DEVICE="cpu", VIENEU_PRECISION="fp32",
+               VIENEU_LAZY="0", VIENEU_MAX_STREAMS="1", VIENEU_SHARED_PREPACK="0")
+    result = subprocess.run([str(python), "-sB", "-c", PROBE], env=env, cwd=folder,
+                            capture_output=True, timeout=240, creationflags=NO_WINDOW)
+    if result.returncode or b"CHARLIE_AUDIO_OK" not in result.stdout.splitlines():
+        raise RuntimeError("candidate could not synthesize offline")
+
+
+def slot_ready(folder, meta, pin, tool):
+    try:
+        required = DEPS | set(VOICE_MODULES) | {PRESETS, "src/vieneu/__init__.py", "src/vieneu/v3turbo.py"}
+        if (meta.get("ready") is not True or type(meta.get("private")) is not bool or
+                not isinstance(meta.get("files"), dict) or not required.issubset(meta["files"])):
+            return False
+        slot_python(folder, meta["private"])
+        for file in ("models", "models/hf", "models/hf/hub"):
+            if linked(folder / file):
+                return False
+        if not tool.quick_ok(pin, folder / "models/hf"):
+            return False
+        for name, digest in meta["files"].items():
+            if not (voice_file(name) or name in METADATA):
+                return False
+            if hashlib.sha256(checked(folder, name).read_bytes()).hexdigest() != digest:
+                return False
+        return True
+    except (KeyError, OSError, ValueError, TypeError):
+        return False
+
+
+def next_voice(folder, files, pin, build, private, selection, tool, preview):
+    previous = Path(HERE).resolve()
+    if selection:
+        try:
+            last = slot_root() / selection["name"]
+            if not os.path.lexists(last):
+                raise FileNotFoundError(last)
+            active, meta = owned_slot(selection["name"])
+            if meta.get("build") == build and slot_ready(active, meta, pin, tool):
+                return []
+            previous = active
+        except FileNotFoundError:
+            pass
+    if preview:
+        return []
+    # A fresh unguessable slot prevents reusing an untrusted directory or
+    # overwriting a running interpreter on Windows.
+    root = slot_root()
+    root.mkdir(mode=0o700, exist_ok=True)
+    clean_slots(selection)
+    name = "v-" + os.urandom(10).hex()
+    slot = root / name
+    slot.mkdir(mode=0o700)
+    marker = {"owner": "Charlie Vietsub", "name": name, "build": build,
+              "private": private, "ready": False}
+    try:
+        (slot / OWNER).write_bytes(json.dumps(marker).encode())
+        for rel, data in files.items():
+            dest = checked(slot, rel)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        log("preparing a separate voice environment for " + manifest_version(folder))
+        if private:
+            sync_environment(slot)
+        python = slot_python(slot, private)
+        tool.prepare_models(pin, slot, previous)
+        smoke_voice(slot, python)
+        marker.update(ready=True, files={k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
+        replace_file(slot / OWNER, json.dumps(marker).encode(), 0o600)
+        if not slot_ready(slot, marker, pin, tool):
+            raise RuntimeError("candidate changed during validation")
+        choice = dict(name=name, previous=selection.get("name"), build=build)
+        return [(checked(Path(HERE).resolve(), ACTIVE), json.dumps(choice).encode())]
+    except BaseException:
+        # Never remove a live selection on timeout, validation failure or disk full.
+        if not linked(slot):
+            shutil.rmtree(slot, ignore_errors=True)
+        raise
+
+
+def launch_selected():
+    """Called by the managed base server only, before importing any dependencies."""
+    if not managed():
+        return
+    try:
+        choice = selector()
+        if not choice:
+            return
+        ext = ext_dir()
+        inspect_extension(Path(ext))
+        tool, _ = pin_tool(ext)
+        pin = tool.validate_managed_pin(tool.load_pin(tool.find_pin()))
+        slot, meta = owned_slot(choice["name"])
+        if choice["build"] != meta["build"] or not slot_ready(slot, meta, pin, tool):
+            raise RuntimeError("voice selection is incomplete")
+        py = slot_python(slot, meta["private"])
+        env = voice_env(slot)
+        env.update(CHARLIE_VOICE_BASE=str(Path(HERE).resolve()), CHARLIE_VOICE_SLOT=slot.name)
+        cmd = [str(py), "-sB", "-m", "apps.openai_speech"]
+        if WINDOWS:
+            # Keep the original run-vieneu.pyw child attached to its supervisor.
+            env["CHARLIE_VOICE_PARENT"] = str(os.getpid())
+            code = subprocess.call(cmd, cwd=slot, env=env, creationflags=NO_WINDOW | 0x8000,
+                                   stdin=subprocess.DEVNULL, stdout=sys.stdout or subprocess.DEVNULL,
+                                   stderr=sys.stderr or subprocess.DEVNULL)
+            if code == 0:
+                raise SystemExit(0)
+            raise RuntimeError("voice process exited with code %s" % code)
+        original = os.getcwd()
+        try:
+            os.chdir(slot)
+            os.execve(py, cmd, env)
+        finally:
+            os.chdir(original)
+    except Exception as e:
+        # Suppress a restart loop until recovery chooses another generation.
+        if "choice" in locals() and choice:
+            os.environ["CHARLIE_VOICE_SLOT"] = choice["name"]
+        log("using base voice after launch check: %s" % e)
+
+
+def voice_changes(ext, legacy=None, *, preview=False):
     if not managed():
         return []
     base = Path(HERE).resolve()
@@ -397,11 +652,13 @@ def voice_changes(ext, legacy=None):
         pin = checked(folder, "tools/vieneu-model.json")
         if not all(p.is_file() for p in (archive, digest, pin)):
             raise ValueError("incomplete voice package")
-        spec = json.loads(pin.read_bytes())["voices"]
+        plan = json.loads(pin.read_bytes())
+        spec = plan["voices"]
         if (spec.get("path") != PRESETS or
                 Path(HERE, OUR_MARK).read_text(encoding="utf-8-sig").strip() != spec["commit"]):
             raise ValueError("different VieNeu base; rerun the installer")
-        sources, deps = {}, set()
+        sources, deps, files = {}, set(), {}
+        private = False
         with archive.open("rb") as stream:
             checksum = hashlib.sha256()
             for block in iter(lambda: stream.read(1024 * 1024), b""):
@@ -410,15 +667,17 @@ def voice_changes(ext, legacy=None):
                 raise ValueError("voice package checksum mismatch")
             with zipfile.ZipFile(stream) as bundle:
                 for name, info in members(bundle):
+                    if name not in METADATA and not (voice_file(name) and info.file_size <= 2**20):
+                        raise ValueError("unexpected voice package file: " + name)
+                    checked(base, name)
+                    files[name] = bundle.read(info)
                     if name in DEPS:
                         deps.add(name)
                         installed = checked(base, name)
-                        if not installed.is_file() or not compatible(name, installed.read_bytes(), bundle.read(info)):
-                            raise ValueError(name + " changed; rerun the installer to update dependencies")
-                    elif voice_file(name) and info.file_size <= 2**20:
-                        sources[name] = bundle.read(info)
-                    elif name not in METADATA:
-                        raise ValueError("unexpected voice package file: " + name)
+                        if not installed.is_file() or not compatible(name, installed.read_bytes(), files[name]):
+                            private = True
+                    elif voice_file(name):
+                        sources[name] = files[name]
         required = (*VOICE_MODULES, PRESETS, "src/vieneu/__init__.py", "src/vieneu/v3turbo.py")
         if deps != DEPS or any(not sources.get(name) for name in required):
             raise ValueError("incomplete voice package")
@@ -426,6 +685,39 @@ def voice_changes(ext, legacy=None):
         if (len(data) != spec["size"] or hashlib.sha256(data).hexdigest() != spec["sha256"] or
                 len(json.loads(data)["presets"]) != spec["presets"]):
             raise ValueError("voice catalog differs from the pin")
+        selection = selector()
+        if private or selection or plan.get("repos"):
+            if not plan.get("repos"):
+                raise ValueError("missing release pin, cannot change dependencies")
+            # Validate the installed helper, never execute a proposed helper from staging.
+            tool, _ = pin_tool(ext_dir())
+            if tool is None or not hasattr(tool, "validate_managed_pin"):
+                if private or selection:
+                    raise ValueError("missing managed voice helper")
+            else:
+                tool.validate_managed_pin(plan)
+                hf = base / "models/hf"
+                current = checked(base, PRESETS)
+                custom = plan["release"].get("version") or any(r.get("githubOnly") for r in plan["repos"])
+                trained = ((custom or (hf / ".pinned-ok").exists()) and not tool.marker_current(plan, hf))
+                new_catalog = current.is_file() and current.read_bytes() != data
+                api = checked(base, VOICE_MODULES[-1])
+                # Only a server with the new entry point can dispatch to another slot.
+                capable = api.is_file() and b"launch_selected" in api.read_bytes()
+                source_change = any(not (base / n).exists() or (base / n).read_bytes() != v
+                                    for n, v in sources.items())
+                if private or selection or trained or new_catalog or (capable and source_change):
+                    build = hashlib.sha256((checksum.hexdigest() + tool.pin_id(plan)).encode()).hexdigest()
+                    changes = next_voice(folder, files, plan, build, private, selection, tool, preview)
+                    if not capable and changes:
+                        # Clients skipping the previous release may still have the
+                        # old entrypoint. Install the dispatcher in the same journal.
+                        entry = sources[VOICE_MODULES[-1]]
+                        if b"launch_selected" not in entry:
+                            raise ValueError("missing managed voice launcher")
+                        compile(entry, VOICE_MODULES[-1], "exec")
+                        changes.insert(0, (api, entry))
+                    return changes
     changes = []
     # Render and worker dependencies first, server entry point last.
     for name in sorted(sources, key=lambda n: (n == VOICE_MODULES[-1], n.startswith("apps/"), n)):
@@ -454,7 +746,7 @@ def replace_file(path, data, mode):
 
 
 def target(ext, section, name):
-    if section == "voice" and (voice_file(name) or name in ("run-vieneu.pyw", "dichphude-update.py")):
+    if section == "voice" and (voice_file(name) or name in (ACTIVE, "run-vieneu.pyw", "dichphude-update.py")):
         return checked(Path(HERE).resolve(), name)
     if section == "ext" and extension_file(name):
         return checked(ext, name)
@@ -529,6 +821,7 @@ def apply(ext):
     inspect_extension(ext)
     inspect_extension(stage_root)
     changes = voice_changes(stage_root, stage_root / ".openai_speech.py")
+    activation = [changes.pop()] if changes and changes[-1][0].name == ACTIVE else []
     seen = set()
     for src in stage_root.rglob("*"):
         name = src.relative_to(stage_root).as_posix()
@@ -564,7 +857,16 @@ def apply(ext):
         if (WINDOWS or local.endswith(".py")) and src.is_file() and src.read_bytes() != (dest.read_bytes() if dest.exists() else None):
             compile(src.read_bytes(), filename, "exec")
             changes.append((dest, src.read_bytes()))
-    install_changes(ext, changes)
+    # A browser can reopen during a large model download. Keep the stage
+    # until the next run instead of replacing files that are now in use.
+    if activation and browser_running(str(ext)):
+        pending = json.loads(activation[0][1])["name"]
+        if pending != selector().get("name"):
+            unused, _ = owned_slot(pending)
+            shutil.rmtree(unused, ignore_errors=True)
+        log("browser reopened before commit, retrying when closed")
+        return
+    install_changes(ext, changes + activation)
     discard_stage()
     log("applied %s; the next browser and voice starts use it" % manifest_version(ext))
 
@@ -656,18 +958,20 @@ def main():
     inspect_extension(Path(ext))
     local = manifest_version(ext)
     state = load_state()
-    if now or time.time() - state.get("checked", 0) > CHECK_EVERY_S:
+    missing = needs_payload(ext)
+    if now or (missing and not os.path.isdir(STAGE)) or time.time() - state.get("checked", 0) > CHECK_EVERY_S:
         with fetch("https://raw.githubusercontent.com/%s/%s/extension/manifest.json" % (REPO, REF or "share"), 30) as r:
             remote = json.load(r)["version"]
         state["checked"] = time.time()
         save_state(state)
         best = max(vtuple(local), vtuple(manifest_version(STAGE)))
-        if vtuple(remote) > best:
+        if vtuple(remote) > best or (missing and remote == local and not os.path.isdir(STAGE)):
             stage(remote)
     if linked(Path(STAGE)):
         raise ValueError("linked stage directory")
     if os.path.isdir(STAGE):
-        if vtuple(manifest_version(STAGE)) <= vtuple(local):
+        staged = vtuple(manifest_version(STAGE))
+        if staged < vtuple(local) or (staged == vtuple(local) and not missing):
             discard_stage()
         elif browser_running(ext):
             pass                                  # wait for the browser to close
@@ -693,12 +997,19 @@ def keep_model_current():
     # Older updaters copied only openai_speech.py and this updater. Complete
     # that migration on the next run, even offline or with no newer version.
     try:
+        if needs_payload(ext):
+            return
         updates = voice_changes(ext)
         if updates:
             install_changes(Path(ext), updates)
             log("voice: updated %d files for the next server start" % len(updates))
     except Exception as e:
         log("voice: %s: %s" % (type(e).__name__, e))
+        return
+    if selector():
+        # Only the selected slot is repaired. Its verified models never replace
+        # the original working installation's refs, Python or weights.
+        clean_slots(selector())
         return
     try:
         ensure_model(ext, load_state())

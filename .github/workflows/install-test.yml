@@ -156,6 +156,24 @@ jobs:
         env:
           VOICE: ${{ matrix.voice }}
 
+      - name: Rebuild Python and switch the running voice on a changed dependency lock
+        if: matrix.name == 'x64 Vietnamese path'
+        run: |
+          $vn = $env:DPD_VIENEU_DIR
+          # Only the installed copy on the disposable CI machine is made stale.
+          Add-Content -LiteralPath "$vn\uv.lock" -Value '# prior environment' -Encoding ascii
+          & "$vn\.venv\Scripts\python.exe" "$vn\dichphude-update.py" --now
+          Get-Content "$vn\update.log" -Tail 8
+          $choice = (Get-Content -LiteralPath "$vn\.dpd-active.json" -Raw | ConvertFrom-Json).name
+          if (-not $choice -or -not (Test-Path -LiteralPath "$vn\.dpd-voices\$choice\.venv\Scripts\python.exe")) { throw 'missing candidate environment' }
+          for ($i = 0; $i -lt 120; $i++) {
+            try { if ((Invoke-RestMethod http://127.0.0.1:8000/health -TimeoutSec 2).voice_slot -eq $choice) { break } } catch {}
+            Start-Sleep -Seconds 2
+          }
+          if ($i -ge 120) { throw 'new voice was not activated' }
+          Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8000/v1/audio/speech -Method POST -ContentType 'application/json' -Body '{"model":"x","input":"Xin chao Charlie.","response_format":"wav"}' -OutFile "$env:RUNNER_TEMP\updated.wav"
+          if ((Get-Item "$env:RUNNER_TEMP\updated.wav").Length -lt 20000) { throw 'missing audio after update' }
+
       - name: Uninstall
         run: |
           $env:DPD_UNINSTALL = '1'
@@ -258,6 +276,24 @@ jobs:
           echo "$out" | grep -q "ĐÃ CẬP NHẬT"
           if [ "$VOICE" = 1 ]; then curl -fsS 127.0.0.1:8000/health; echo "$out" | grep -q "tai moi 0.0 MB, "; fi
 
+      - name: Rebuild Python and switch the running voice on a changed dependency lock
+        if: matrix.voice == '1'
+        run: |
+          cd ~/VieNeu-TTS
+          echo '# prior environment' >> uv.lock
+          .venv/bin/python dichphude-update.py --now
+          tail -8 update.log
+          choice="$(.venv/bin/python -c 'import json; print(json.load(open(".dpd-active.json"))["name"])')"
+          test -x ".dpd-voices/$choice/.venv/bin/python"
+          for i in $(seq 1 120); do
+            if curl -fsS -m 2 127.0.0.1:8000/health | grep -Fq "$choice"; then break; fi
+            sleep 2
+          done
+          curl -fsS -m 2 127.0.0.1:8000/health | grep -F "$choice"
+          curl -fsS -o "$RUNNER_TEMP/updated.wav" 127.0.0.1:8000/v1/audio/speech \
+            -H 'content-type: application/json' -d '{"model":"x","input":"Xin chao Charlie.","response_format":"wav"}'
+          test "$(stat -f%z "$RUNNER_TEMP/updated.wav")" -gt 20000
+
       - name: Uninstall
         run: |
           curl -fsSL "$URL" | /bin/bash -s -- --uninstall
@@ -290,6 +326,7 @@ jobs:
       - name: Every pinned file downloads from the release and matches
         shell: bash
         run: |
+          if test -f vieneu/vieneu-model.json; then cp vieneu/vieneu-model.json extension/tools/; fi
           read -r repo tag < <(python3 -c 'import json; r = json.load(open("extension/tools/vieneu-model.json"))["release"]; print(r["repo"], r["tag"])')
           code="$(curl -s -o /dev/null -w '%{http_code}' "https://github.com/$repo/releases/tag/$tag")"
           if [ "$code" = 404 ]; then echo "::error::release $tag is not published: publish it first (node tools/publish-share.js --release-model), then push"; exit 1; fi

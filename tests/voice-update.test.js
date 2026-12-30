@@ -229,7 +229,7 @@ for name in ("../outside", "apps/../x.py", ".venv/test", "models/test", "src/unr
         u.apply(ext)
     except ValueError as err:
         if name in deps:
-            assert "rerun the installer" in str(err), err
+            assert "missing release pin" in str(err), err
     else:
         raise AssertionError(name)
     check(initial)

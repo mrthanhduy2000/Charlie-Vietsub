@@ -1,21 +1,20 @@
-# Handoff for 3.3.9
+# Handoff for 3.4.0
 
-## Integrated voice development
-- Work in Charlie-Vietsub on main. VieNeu-TTS/ contains the engine, API, utilities,
-  training tools, tests and prior Git history through a459ec0. The old checkout
-  is retained for its environment and model data. Keep development data private.
-- The package reads apps/openai_speech.py, apps/idle_worker.py, both Python packages,
-  CPU dependencies and verified presets here. Experimental shared prepack stays opt-in
-  and out of the distributed server. See MAP.md and tools/charlie-bundle.py.
-- Run tests/charlie-voice-runtime.py with the voice environment. Use a separate
-  loopback port for live tests and preserve the existing Chrome registration.
-- Push to main. Check the release workflow. It stages a changed distribution,
-  bumps the version when needed, tests the exact commit and publishes both ZIPs
-  and share. A failed test can leave main ahead of share. Rerun from current main.
-- Before a model pin change, publish its verified files to Charlie's model release.
-  Existing managed installs update Python modules at the next service start.
-  A dependency change requires rerunning the full installer at the same location.
-- Preserve the existing user settings, Gemini auto selection and complete speech.
+## Integrated VieNeu delivery
+- Source is in Charlie-Vietsub/VieNeu-TTS. The old repository is archived.
+  Keep the developer's service, model store, Chrome profile and paths intact.
+- See VOICE-RELEASE.md for exported ONNX files, catalog and uv.lock changes.
+  Publish only reviewed release exports. Never ship training data, user audio or caches.
+- The two supported managed platforms use a private slot for changed models,
+  dependencies and code. The original interpreter remains the updater and fallback.
+  See tools/dichphude-update.py, tools/voice-environment.py and tools/vieneu-pin.py.
+- The staged Git tree separates the payload when its pin or dependencies would
+  block a 3.3.9 updater. Keep both installer paths and the payload stamp in sync.
+- Run npm test, npm run compare and tests/charlie-voice-runtime.py in the voice
+  environment. Test live voice on separate loopback ports. Keep auto and full speech.
+- Push main and verify release CI including Windows and Apple Silicon environment
+  replacement. If GitHub cannot allocate a runner, retry the affected job for
+  the same candidate. Never bypass failing checks or overwrite existing assets.
 
 ## Open validation from 3.3.7
 - Check fast toggles, navigation, ads, seek and cold/warm playback in real Chrome.
