@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VieNeu • Đối chiếu 25 giọng tiếng Việt</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5f0;color:#142a38;font:16px/1.55 system-ui,sans-serif}
+main{max-width:1220px;margin:auto;padding:3vw}h1{font-size:clamp(28px,4vw,52px);letter-spacing:-.045em;line-height:1.1;margin:.35em 0}
+h2{letter-spacing:-.03em;margin:.3em 0}small,.sub{color:#516471}p{max-width:880px;margin:.7em 0}b{font-weight:680}header{border-bottom:1px solid #b9c6cb;padding-bottom:20px}
+.tag{font-size:12px;letter-spacing:2px;font-weight:750}.a{color:#006760}.b{color:#ad4415}
+section{background:#fff;border:1px solid #dce2e2;border-radius:12px;padding:20px;margin:20px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:15px;margin-top:18px}
+.grid strong{display:block;font-size:23px;font-variant-numeric:tabular-nums}
+.wrap{overflow:auto;max-height:630px}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px;font-variant-numeric:tabular-nums}td,th{padding:9px;text-align:right;border-bottom:1px solid #e3e8e8}th{background:#eaf0f0;position:sticky;top:0;z-index:1}td:first-child,th:first-child{text-align:left;position:sticky;left:0}th:first-child{z-index:2}td:first-child{background:white}tr:hover td,tr.sel td{background:#eff8f6}
+button,select{border:1px solid #becbce;padding:8px;border-radius:6px;background:white;color:inherit;font:inherit;max-width:100%;cursor:pointer}
+td button{border:0;background:none;padding:0;color:#006760;font-weight:650}svg{width:100%;display:block;max-height:340px}svg text{fill:#567;font-size:15px}
+label{display:inline-block;margin-right:10px;margin-bottom:10px}blockquote{font-weight:600;margin:10px 0;font-size:19px}
+@media(max-width:600px){section{padding:12px}td,th{padding:6px}.grid{grid-template-columns:1fr 1fr}.grid strong{font-size:18px}}
+</style>
+<main><header><div class="tag">VIENEU V3 TURBO　/　APPLE SILICON　/　27.12.2026</div>
+<h1>25 giọng đọc tiếng Việt</h1>
+<p>So sánh <b class="a">FP32</b> và <b class="b">INT8</b> trên 200 cặp bản đọc. Mỗi giọng có 6 câu khác nhau và 2 lượt đọc lại. Các điểm số do máy đo, chưa có người nghe chấm. Báo cáo không phát âm thanh.</p>
+<div id="summary" class="grid"></div></header>
+<section><h2>So sánh theo giọng</h2>
+<p class="sub">Mỗi ô ghi <b class="a">FP32</b> trước và <b class="b">INT8</b> sau. Chọn tên giọng để xem từng câu và đường cao độ.</p>
+<label>Sắp xếp <select id="sort"><option value="">Theo danh sách giọng</option><option value="edits">INT8 có thêm sai khác nhận dạng</option><option value="utmos">INT8 giảm điểm tự nhiên dự đoán</option><option value="sim">INT8 giảm độ giống giọng</option><option value="span">Chênh lệch biên độ cao độ</option></select></label>
+<div class="wrap"><table><thead><tr><th>Giọng</th><th>UTMOS ↑</th><th>Sai khác ↓</th><th>Chỉ khác thanh ↓</th><th>Giống giọng ↑</th><th>Dải F0 (bán âm)</th><th>Nghỉ (ms)</th><th>Độ dài (s)</th></tr></thead><tbody id="rows"></tbody></table></div>
+<small id="counts"></small></section>
+<section id="detail"><h2>Ngữ điệu và bản nhận dạng</h2>
+<label>Giọng <select id="voice"></select></label><label>Câu <select id="line"></select></label>
+<div id="sample"></div>
+<small>Đường F0 theo thời gian thực, bước 10 ms. Đoạn trống là vùng không xác định được cao độ, có thể gồm phụ âm vô thanh. Các âm tiết của hai bản có thể bắt đầu ở thời điểm khác nhau.</small>
+</section>
+<section><h2>Cách đọc kết quả</h2>
+<p><b>UTMOS</b> dự đoán độ tự nhiên của tín hiệu. Chưa hiệu chuẩn với người nghe tiếng Việt. Chênh lệch nhỏ trên 8 lượt không đủ để xếp hạng giọng.</p>
+<p><b>Sai khác</b> đếm số lần thêm, xóa hoặc thay âm tiết khi đối chiếu bản chép Whisper với văn bản gốc. Mục chỉ khác thanh đếm các thay thế giữ nguyên chữ sau khi bỏ dấu thanh. Sai khác có thể đến từ bộ nhận dạng hoặc giọng vùng miền.</p>
+<p><b>Giống giọng</b> là độ tương đồng cosine giữa đặc trưng người nói trong bản tổng hợp và giọng mẫu. <b>Dải F0</b> đo khoảng từ phân vị 10 đến 90 trên các khung hữu thanh. <b>Nghỉ</b> cộng những khoảng tín hiệu yếu bên trong câu từ 120 ms. Dải F0 rộng hay thời gian nghỉ dài không tự động có nghĩa là tốt hơn.</p></section></main>
+<script>
+const data=/*DATA*/[], $=id=>document.getElementById(id), names=[...new Set(data.map(r=>r.voice))];
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const total=(rs,k)=>rs.reduce((v,r)=>v+Number(r[k]),0), avg=(rs,k)=>total(rs,k)/rs.length;
+const by=(i,p)=>data.filter(r=>(i<0||r.voice===names[i])&&r.id.startsWith(p));
+const models=['fp32','int8'], both=(i,fn)=>models.map((p,j)=>'<b class="'+(j?'b':'a')+'">'+fn(by(i,p))+'</b>').join('　');
+const metrics={utmos:3,edits:0,tone:0,sim:3,span:2,pause_ms:0,seconds:2};
+const val=(rs,k)=>['edits','tone'].includes(k)?total(rs,k):avg(rs,k);
+$('summary').innerHTML=[['UTMOS dự đoán',r=>avg(r,'utmos').toFixed(3)],['Sai khác âm tiết',r=>(100*total(r,'edits')/total(r,'n')).toFixed(2)+'%'],['Giống giọng',r=>avg(r,'sim').toFixed(3)],['Dải F0 (bán âm)',r=>avg(r,'span').toFixed(2)]].map(([h,f])=>'<div>'+h+'<strong>'+both(-1,f)+'</strong></div>').join('');
+$('voice').innerHTML=names.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('');
+$('line').innerHTML=['Trò chuyện','Câu hỏi','Cảm thán','Dấu thanh','Phụ âm','Bài giảng','Câu hỏi • lần 2','Dấu thanh • lần 2'].map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('');
+$('counts').textContent='Mỗi giọng có '+total(by(0,'fp32'),'n')+' âm tiết tham chiếu cho mỗi model. Các cột thời gian và điểm hiển thị trung bình trên 8 lượt.';
+function table(){
+ const k=$('sort').value;
+ function rank(i){let d=val(by(i,'int8'),k)-val(by(i,'fp32'),k);return k==='edits'?d:k==='span'?Math.abs(d):-d}
+ const ids=names.map((_,i)=>i);if(k)ids.sort((a,b)=>rank(b)-rank(a));
+ $('rows').innerHTML=ids.map(i=>'<tr class="'+(i===+$('voice').value?'sel':'')+'"><td><button data-i="'+i+'">'+esc(names[i])+'</button></td>'+Object.entries(metrics).map(([k,n])=>'<td>'+both(i,r=>val(r,k).toFixed(n))+'</td>').join('')+'</tr>').join('');
+}
+function detail(){
+ const pair=models.map(p=>by(+$('voice').value,p)[+$('line').value]);
+ const end=Math.ceil(Math.max(...pair.map(r=>+r.seconds))),top=Math.ceil(Math.max(...pair.flatMap(r=>r.f0))/50)*50;
+ let svg='<svg viewBox="0 0 900 295" aria-label="Cao độ theo thời gian">';
+ const y=h=>255-225*h/top,x=t=>55+815*t/end;
+ for(let h=0;h<=top;h+=100)svg+='<path d="M55 '+y(h)+'h815" stroke="#dee6e8"/><text x="5" y="'+y(h)+'">'+h+'</text>';
+ svg+='<text x="5" y="18">Hz</text>';
+ for(let t=0;t<=end;t++)svg+='<text x="'+(x(t)-8)+'" y="280">'+t+'s</text>';
+ pair.forEach((r,j)=>{let d='';r.f0.forEach((h,i)=>{if(h)d+=(r.f0[i-1]?'L':'M')+x(+r.x0+i/100).toFixed(2)+' '+y(h).toFixed(2)});svg+='<path d="'+d+'" fill="none" stroke="'+(j?'#c65319':'#00796e')+'" stroke-width="2.4"/>'});
+ $('sample').innerHTML='<blockquote>'+esc(pair[0].text)+'</blockquote>'+pair.map((r,j)=>'<p><b class="'+(j?'b':'a')+'">'+models[j].toUpperCase()+'</b>　'+esc(r.hyp)+'<br><small>UTMOS '+(+r.utmos).toFixed(2)+' · '+(+r.seconds).toFixed(2)+' s · F0 trung vị '+Math.round(r.pitch)+' Hz · '+r.edits+' sai khác</small></p>').join('')+svg+'</svg>';
+}
+$('rows').onclick=e=>{if(e.target.dataset.i!==undefined){$('voice').value=e.target.dataset.i;table();detail();$('detail').scrollIntoView()}};
+$('sort').onchange=table;$('voice').onchange=()=>{table();detail()};$('line').onchange=detail;table();detail()
+</script></html>

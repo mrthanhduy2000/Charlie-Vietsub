@@ -1,0 +1,4 @@
+{"mode": "reference", "trial": 0, "reference_samples": 1632000, "speech_samples": 1632000, "reference_pads": [8640, 14880, 15360], "pads": [4800, 14880, 15360], "packets": 34, "max_delta": 1, "corr": 0.9999999999546219}
+{"mode": "reference", "trial": 1, "reference_samples": 1632000, "speech_samples": 1632000, "reference_pads": [8640, 14880, 15360], "pads": [4800, 14880, 15360], "packets": 34, "max_delta": 1, "corr": 0.9999999999546219}
+{"mode": "shared", "trial": 0, "reference_samples": 1632000, "speech_samples": 1632000, "reference_pads": [8640, 14880, 15360], "pads": [3840, 14880, 15360], "packets": 34, "max_delta": 1, "corr": 0.9999999999522825}
+{"mode": "shared", "trial": 1, "reference_samples": 1632000, "speech_samples": 1632000, "reference_pads": [8640, 14880, 15360], "pads": [4800, 14880, 15360], "packets": 34, "max_delta": 1, "corr": 0.9999999999546219}

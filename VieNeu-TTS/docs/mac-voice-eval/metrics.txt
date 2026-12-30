@@ -1,0 +1,72 @@
+edits 6.32967 7.16484 delta 0.83516 CI [-0.30769  2.32967]
+char_edits 3.41053 3.84561 delta 0.43509 CI [-0.33684  1.29123]
+tone 1.75824 2.46154 delta 0.7033 CI [-0.04396  1.75824]
+seconds 2.9964 2.9968 delta 0.0004 CI [-0.0244  0.0272]
+sim 0.73928 0.74067 delta 0.00139 CI [-0.00648  0.00949]
+utmos 3.01445 3.05262 delta 0.03817 CI [0.00562 0.06715]
+span 8.6724 8.7211 delta 0.04871 CI [-0.1923   0.29587]
+pitch 169.61393 170.08168 delta 0.46775 CI [-1.04928  2.16253]
+pause_ms 313.65 335.1 delta 21.45 CI [-0.4 43.2]
+end_st -1.37531 -1.39575 delta -0.02043 CI [-0.31981  0.33319]
+clip 0.08 0.04 delta -0.04 CI [-0.24  0.12]
+fp32 TOTAL {'edits': 144, 'n': 2275, 'tone': 40, 'char_edits': 243, 'chars': 7125, 'clip': 2, 'seconds': 599.28}
+consonants 38 300 10.41 -1.19 391
+lecture 9 400 10.18 -5.74 608
+question 9 225 8.06 -3.2 74
+question2 11 225 8.26 -3.01 52
+statement 6 250 7.84 4.91 212
+surprise 6 225 8.2 1.87 447
+tones 38 325 8.01 -2.41 370
+tones2 27 325 8.4 -2.24 355
+int8 TOTAL {'edits': 163, 'n': 2275, 'tone': 56, 'char_edits': 274, 'chars': 7125, 'clip': 1, 'seconds': 599.36}
+consonants 37 300 10.6 -1.75 380
+lecture 10 400 9.56 -5.28 643
+question 11 225 8.35 -3.0 61
+question2 8 225 8.45 -3.05 92
+statement 14 250 8.0 4.22 214
+surprise 9 225 8.26 1.14 543
+tones 38 325 8.1 -1.27 380
+tones2 36 325 8.45 -2.18 369
+seconds between fp32 0.14 0.08
+seconds repeat fp32 0.1424 0.08
+seconds repeat int8 0.1408 0.08
+span between fp32 1.3527 1.0924
+span repeat fp32 1.3146 1.157
+span repeat int8 1.3593 1.2647
+pitch between fp32 7.5693 5.213
+pitch repeat fp32 7.6435 4.7812
+pitch repeat int8 6.8761 6.1423
+end_st between fp32 1.7364 1.0455
+end_st repeat fp32 1.5821 1.004
+end_st repeat int8 1.8956 1.0617
+sim between fp32 0.045 0.0387
+sim repeat fp32 0.0399 0.0363
+sim repeat int8 0.0413 0.0332
+pause_ms between fp32 75.8 40.0
+pause_ms repeat fp32 80.8 50.0
+pause_ms repeat int8 76.8 30.0
+Adam bựa 2 1 0.716 0.735 6.965 7.364
+Trúc Ly 3 1 0.769 0.74 8.109 8.392
+Anh Khôi 2 4 0.774 0.755 9.99 9.93
+Mai Anh 7 5 0.769 0.743 9.126 9.503
+Minh Quân Pro 2 3 0.745 0.766 7.757 8.268
+Thùy Dung 10 10 0.776 0.748 7.179 7.516
+Thiền Tâm Đức 0 1 0.833 0.841 10.443 11.439
+Ngọc Huyền 4 5 0.782 0.77 8.094 7.159
+Quang Sơn 30 27 0.656 0.631 10.091 10.511
+Ngọc Trân 20 33 0.723 0.732 8.171 9.875
+Minh Đức 0 2 0.765 0.754 11.777 11.469
+Phạm Tuyên 1 3 0.728 0.758 8.783 8.8
+Thái Sơn 7 11 0.749 0.725 9.854 10.246
+Xuân Vĩnh 4 8 0.677 0.658 5.734 5.886
+Thanh Bình 5 7 0.719 0.723 11.037 9.68
+Ngọc Linh 10 8 0.666 0.683 6.477 6.614
+Đoan Trang 5 3 0.685 0.703 8.8 7.933
+Thục Đoan 3 5 0.756 0.775 9.215 8.799
+Minh Triết 14 15 0.723 0.738 6.581 6.404
+Mỹ Duyên 1 1 0.753 0.766 9.009 9.649
+Quỳnh Anh 6 5 0.656 0.687 8.864 8.78
+Đức Trí 1 1 0.784 0.779 9.707 9.675
+Kim Thanh 1 0 0.762 0.759 8.6 8.013
+Adam 3 2 0.748 0.785 6.996 6.805
+Mạnh Dũng 3 2 0.766 0.762 9.45 9.317

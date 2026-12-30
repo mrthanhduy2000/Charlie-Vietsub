@@ -1,0 +1,8 @@
+{"enabled": 1, "trial": 0, "ttfa_ms": 260, "seconds": 35.18, "rtf": 0.21632, "max_read_gap_ms": 421, "reads": 97}
+{"enabled": 1, "trial": 1, "ttfa_ms": 269, "seconds": 35.26, "rtf": 0.22532, "max_read_gap_ms": 485, "reads": 97}
+{"enabled": 0, "trial": 0, "ttfa_ms": 277, "seconds": 34.9, "rtf": 0.25893, "max_read_gap_ms": 585, "reads": 95}
+{"enabled": 0, "trial": 1, "ttfa_ms": 353, "seconds": 34.86, "rtf": 0.26097, "max_read_gap_ms": 477, "reads": 96}
+{"enabled": 0, "trial": 0, "ttfa_ms": 297, "seconds": 35.18, "rtf": 0.22166, "max_read_gap_ms": 416, "reads": 97}
+{"enabled": 0, "trial": 1, "ttfa_ms": 295, "seconds": 35.18, "rtf": 0.23326, "max_read_gap_ms": 452, "reads": 96}
+{"enabled": 1, "trial": 0, "ttfa_ms": 282, "seconds": 35.1, "rtf": 0.24455, "max_read_gap_ms": 483, "reads": 96}
+{"enabled": 1, "trial": 1, "ttfa_ms": 368, "seconds": 34.94, "rtf": 0.26342, "max_read_gap_ms": 491, "reads": 96}

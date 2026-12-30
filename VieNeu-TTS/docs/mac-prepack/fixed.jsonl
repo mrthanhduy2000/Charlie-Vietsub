@@ -1,0 +1,6 @@
+{"mode": "reference", "voice": "Trúc Ly", "samples": 1669440, "chunks": 111, "zero_samples": [7680, 12480, 14880, 10080]}
+{"mode": "reference", "voice": "Minh Quân Pro", "samples": 1072320, "chunks": 71, "zero_samples": [7680, 12480, 7680]}
+{"mode": "reference", "voice": "Ngọc Trân", "samples": 1080480, "chunks": 72, "zero_samples": [12960]}
+{"mode": "shared", "voice": "Trúc Ly", "samples": 1669440, "chunks": 111, "zero_samples": [7680, 12480, 14880, 10080], "same_length": true, "same_packets": true, "max_delta": 0, "correlation": 0.9999999999999999}
+{"mode": "shared", "voice": "Minh Quân Pro", "samples": 1072320, "chunks": 71, "zero_samples": [7680, 12480, 7680], "same_length": true, "same_packets": true, "max_delta": 0, "correlation": 1.0}
+{"mode": "shared", "voice": "Ngọc Trân", "samples": 1080480, "chunks": 72, "zero_samples": [12960], "same_length": true, "same_packets": true, "max_delta": 0, "correlation": 1.0}
