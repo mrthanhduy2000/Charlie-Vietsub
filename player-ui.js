@@ -6,41 +6,49 @@
 
     // The product mark, drawn inline where we own the container (menu header, popup, Settings).
     const MARK_SVG = `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" aria-hidden="true" focusable="false">
-        <path d="M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2c-.62.46-1.5.02-1.5-.75V18.1H4.2c-1.55 0-2.8-1.25-2.8-2.8V7.4c0-1.55 1.25-2.8 2.8-2.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-        <g transform="translate(12 11.35) scale(0.42) translate(-12 -12)">
-            <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" fill="currentColor"></path>
-        </g>
+        <g transform="scale(.125)"><rect width="192" height="192" rx="32" fill="#0044EC"/>
+<path fill="#FFDF00" d="M127 72C140 92 131 108 124 111C77 129 92 180 140 179.5C187 179 195 126 156 111Q155 111 154 108C150 91 135 74 127 72Z"/>
+<path stroke="#280483" stroke-width="11" stroke-linecap="round" d="M122.5 136H160 M122.5 154H160"/>
+<path fill="#FFF" fill-rule="evenodd" d="M21.4 80C1 36 42 10 66.6 33.6C62 3 100 28 111 38C132 56 136 71 122 70C105 68 100 80 99 90C95 146 55 158 25 135C8 122 3 97 21.4 80Z
+M30 73.6C41 65 67 54 62.5 45.5C51 24 16 43 30 73.6Z
+M75 28C72 35 102 60 118 62C132 64 100 34 81 28Q76 26 75 28Z
+M15.3 96C24 88 29 90 35 97C42 105 46 92 55 97C62 100 61 110 71 107C79 103 85 111 88 118.5L84.5 126C81 125 79 116 71 119C65 121 61 120 57 111C50 99 46 111 37 109.5C31 109 31 99 24 100.5C20 101 18 105 13.8 105Q14 99 15.3 96Z
+M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 120 76 125 79.5 131.5L73 137C70 128 64 134 59 134C51 134 51 120 43 123C35 127 32 128 28 123C24 117 21 119 18 121Q16 118 14.8 113.5Z"/></g>
     </svg>`;
 
-    // The same mark inside a speech bubble, for the button that sits in a player's control bar.
+    // The same mark on a cobalt tile, for the button that sits in a player's control bar.
     // It is painted as a background image: measured on a real YouTube page, their stylesheet
     // computes an inline <svg> inside .ytp-button to width 0 and the button goes blank.
     const BTN_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none">
-        <path d="M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2c-.62.46-1.5.02-1.5-.75V18.1H4.2c-1.55 0-2.8-1.25-2.8-2.8V7.4c0-1.55 1.25-2.8 2.8-2.8Z" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="round"/>
-        <g transform="translate(12 11.35) scale(0.42) translate(-12 -12)">
-            <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" fill="#FFFFFF"/>
-        </g>
+        <g transform="scale(.125)"><rect width="192" height="192" rx="32" fill="#0044EC"/>
+<path fill="#FFDF00" d="M127 72C140 92 131 108 124 111C77 129 92 180 140 179.5C187 179 195 126 156 111Q155 111 154 108C150 91 135 74 127 72Z"/>
+<path stroke="#280483" stroke-width="11" stroke-linecap="round" d="M122.5 136H160 M122.5 154H160"/>
+<path fill="#FFF" fill-rule="evenodd" d="M21.4 80C1 36 42 10 66.6 33.6C62 3 100 28 111 38C132 56 136 71 122 70C105 68 100 80 99 90C95 146 55 158 25 135C8 122 3 97 21.4 80Z
+M30 73.6C41 65 67 54 62.5 45.5C51 24 16 43 30 73.6Z
+M75 28C72 35 102 60 118 62C132 64 100 34 81 28Q76 26 75 28Z
+M15.3 96C24 88 29 90 35 97C42 105 46 92 55 97C62 100 61 110 71 107C79 103 85 111 88 118.5L84.5 126C81 125 79 116 71 119C65 121 61 120 57 111C50 99 46 111 37 109.5C31 109 31 99 24 100.5C20 101 18 105 13.8 105Q14 99 15.3 96Z
+M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 120 76 125 79.5 131.5L73 137C70 128 64 134 59 134C51 134 51 120 43 123C35 127 32 128 28 123C24 117 21 119 18 121Q16 118 14.8 113.5Z"/></g>
     </svg>`;
     const BTN_ICON_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(BTN_ICON_SVG)}`;
 
     const MENU_CSS = `
-/* Injected into the host page, scoped to Charlie controls. Opaque surfaces keep
+/* Injected into the host page, scoped to Rót Lời controls. Opaque surfaces keep
    contrast stable over moving video without a live blur filter. */
 .cst-yt-menu, .cst-tr-panel {
     color-scheme:light dark;
-    --cst-bg:light-dark(#FAF9F5,#1F1E1B);
-    --cst-card:light-dark(#FFFFFF,#282622);
-    --cst-card-hover:light-dark(#F1EEE7,#34312C);
-    --cst-soft:light-dark(#F2EFE9,#292723);
-    --cst-text:light-dark(#262420,#ECE8E1);
-    --cst-text-2:light-dark(#59544E,#C4BEB6);
-    --cst-muted:light-dark(#666057,#B8B1A7);
-    --cst-border:light-dark(#E8E4DC,#3A3732);
-    --cst-control:light-dark(#8C857B,#91897F);
-    --cst-accent:light-dark(#A64428,#F6A78A);
-    --cst-accent-soft:light-dark(#FAEBE4,#3D2A23);
+    --cst-bg:light-dark(#F5F8FF,#0C1429);
+    --cst-card:light-dark(#FFFFFF,#131F39);
+    --cst-card-hover:light-dark(#ECF1FB,#1B2A49);
+    --cst-soft:light-dark(#ECF1FB,#182949);
+    --cst-text:light-dark(#121F40,#F4F7FF);
+    --cst-text-2:light-dark(#50617D,#B8C8E7);
+    --cst-muted:light-dark(#52627F,#B8C8E7);
+    --cst-border:light-dark(#D4DEEF,#314568);
+    --cst-control:light-dark(#71809D,#879ABA);
+    --cst-accent:light-dark(#0044EC,#96BBFF);
+    --cst-accent-soft:light-dark(#E4EDFF,#193465);
     --cst-warn:light-dark(#80510B,#F2C46D);
-    --cst-mark:#D97757;
+    --cst-mark:#0044EC;
     --cst-sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     box-sizing:border-box; background:var(--cst-bg); color:var(--cst-text); font:13px/1.45 var(--cst-sans);
     font-variant-numeric:tabular-nums; text-shadow:none; letter-spacing:normal; text-align:left; direction:ltr;
@@ -64,9 +72,9 @@
     max-height:min(600px,calc(100% - var(--cst-menu-reserve,88px))); overflow-y:auto; padding:12px 16px 16px;
     z-index:1000; user-select:none; }
 .cst-menu-head, .cst-tr-head { display:flex; align-items:center; gap:8px; }
-.cst-menu-mark { flex:none; width:24px; height:24px; border-radius:7px; background:var(--cst-mark);
+.cst-menu-mark { flex:none; width:24px; height:24px; border-radius:7px; background:transparent;
     display:flex; align-items:center; justify-content:center; }
-.cst-menu-mark svg { width:17px; height:17px; display:block; }
+.cst-menu-mark svg { width:24px; height:24px; display:block; }
 .cst-menu-title, .cst-tr-title { flex:1; font-size:15px; font-weight:650; letter-spacing:-.2px; color:var(--cst-text); }
 :is(.cst-yt-menu,.cst-tr-panel) .cst-menu-x { background:none; border:0; color:var(--cst-muted);
     font-size:15px; line-height:1; min-width:32px; min-height:32px; padding:4px; border-radius:8px; }
@@ -216,16 +224,16 @@
 
     // The badge inside the button: accent square, the mark painted on it, a status dot on top.
     function badgeCss(size) {
-        return `width:${size}px;height:${size}px;border-radius:8px;background-color:#D97757;` +
+        return `width:${size}px;height:${size}px;border-radius:8px;background-color:#0044EC;` +
             `background-image:url("${BTN_ICON_URL}");background-repeat:no-repeat;background-position:center;` +
-            `background-size:${Math.round(size * 0.63)}px ${Math.round(size * 0.63)}px;` +
+            `background-size:${Math.round(size * 0.88)}px ${Math.round(size * 0.88)}px;` +
             `box-shadow:0 1px 3px rgba(0,0,0,.18);` +
             `transition:transform .14s ease, background-color .14s ease;`;
     }
 
     function dotCss(size) {
         return `display:none;position:absolute;top:${Math.round(size * 0.17)}px;right:${Math.round(size * 0.17)}px;` +
-            `width:8px;height:8px;border-radius:50%;background:#22C55E;border:1.5px solid #1F1E1B;` +
+            `width:8px;height:8px;border-radius:50%;background:#22C55E;border:1.5px solid #0C1429;` +
             `box-sizing:border-box;`;
     }
 
@@ -282,7 +290,7 @@
             dot.style.display = mau ? "block" : "none";
             if (mau) dot.style.backgroundColor = mau;
         }
-        if (badge) badge.style.backgroundColor = on ? "#A64428" : "#D97757";
+        if (badge) badge.style.backgroundColor = on ? "#FFDF00" : "#0044EC";
     }
 
     // A section heading inside the quick menu ("Phụ đề", "Giọng đọc")

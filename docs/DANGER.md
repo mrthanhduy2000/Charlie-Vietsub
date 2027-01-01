@@ -77,7 +77,7 @@ A new engine claims them at `start()`; an old one that sees another owner stops 
 never touches the volume again. Removing them brings back volume left at 0.01 after a Reload.
 
 **Unpacked path migration (2026-11-15).** A symlink does not reliably preserve the unpacked
-extension ID when Chrome reloads it. Charlie Vietsub now loads the real canonical folder under
+extension ID when Chrome reloads it. Rót Lời now loads the real canonical folder under
 `alijbbmpkioojdegjipbbhmlgchpfgof`; the old `lpknjhmnlocilmkmooomffknibghibao` registration
 must not be used. Back up before a path migration, copy local data only while Chrome is closed,
 restore settings through the extension's supported import flow, then restart and verify the key,

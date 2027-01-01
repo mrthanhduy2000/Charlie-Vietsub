@@ -44,7 +44,7 @@ test("Windows PowerShell accepts the installer, rejects unrelated folders and re
         foreach ($file in @('background.js','popup.html','tools\dichphude-update.py','tools\vieneu-pin.py','tools\huong-dan-cai-dat.html','tools\vieneu-autostart.ps1','apps\openai_speech.py','pyproject.toml')) {
             [IO.File]::WriteAllText("$ExtDir\$file",'test')
         }
-        foreach ($name in @('Other','Charlie Vietsub','Vietnamese Subtitle Translator (Coursera + YouTube)')) {
+        foreach ($name in @('Other','Rót Lời','Charlie Vietsub','Vietnamese Subtitle Translator (Coursera + YouTube)')) {
             [IO.File]::WriteAllText("$ExtDir\manifest.json",(@{ name=$name; background=@{service_worker='background.js'} } | ConvertTo-Json))
             if ((Test-CharlieExtension $ExtDir) -ne ($name -ne 'Other')) { throw 'wrong extension recognition' }
         }
@@ -101,18 +101,18 @@ test("isolated installer preserves foreign data, restores a failed upgrade and m
     fs.rmSync(voice, { recursive: true });
     const src = path.join(source, "extension");
     for (const f of ["background.js","popup.html","tools/dichphude-update.py","tools/vieneu-pin.py","tools/huong-dan-cai-dat.html","tools/vieneu-autostart.command"]) write(path.join(src, f), "x");
-    write(path.join(src, "manifest.json"), manifest("Charlie Vietsub"));
+    write(path.join(src, "manifest.json"), manifest("Rót Lời"));
     execFileSync("python3", [path.resolve(scripts, "../charlie-bundle.py"), "runtime", path.join(src, "tools/vieneu-runtime.zip")]);
     assert.notEqual(run().status, 0);
     assert.equal(fs.readFileSync(file, "utf8"), manifest("Foreign"));
     fs.rmSync(ext, { recursive: true });
     ok(run());
-    const old = manifest("Vietnamese Subtitle Translator (Coursera + YouTube)");
+    const old = manifest("Charlie Vietsub");
     write(file, old);
     assert.notEqual(run([], { FAIL_SYNC: "1" }).status, 0);
     assert.equal(fs.readFileSync(file, "utf8"), old);
     ok(run());
-    assert.equal(fs.readFileSync(file, "utf8"), manifest("Charlie Vietsub"));
+    assert.equal(fs.readFileSync(file, "utf8"), manifest("Rót Lời"));
     ok(run());
     ok(run(["--uninstall"]));
     assert.ok(!fs.existsSync(ext) && !fs.existsSync(voice));

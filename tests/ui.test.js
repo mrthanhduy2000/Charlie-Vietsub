@@ -493,23 +493,12 @@ test("on-player button, menu and toast use the same palette as the popup", () =>
 // Settings header and the menu drawn on the YouTube player. They used to be four different shapes
 // (a sunburst, a play triangle, a speaker), which is why the extension looked like three products.
 test("the product mark and the toolbar icons are the same everywhere", () => {
-    const BUBBLE = "M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2";
-    for (const file of ["popup.html", "options.html", "player-ui.js"]) {
-        assert.ok(R(file).includes(BUBBLE), `${file} chưa dùng biểu tượng chung`);
+    const source = R("icons/rot-loi.svg").split("\n").slice(1, -2).join("\n");
+    assert.ok(source.includes("#FFDF00") && source.includes("#0044EC"));
+    for (const [file, copies] of Object.entries({"popup.html":2, "options.html":1, "onboarding.html":1, "player-ui.js":2})) {
+        assert.equal(R(file).split(source).length - 1, copies, file);
     }
-    // the Settings header carried a play triangle; the play triangle on "Nghe thử" is a different
-    // thing and stays, so this only looks inside the header block
-    const brand = R("options.html").split('<div class="brand">')[1].split("</div>")[0];
-    assert.ok(brand.includes(BUBBLE), "tiêu đề trang Cài đặt chưa dùng biểu tượng chung");
-    assert.ok(!/polygon/.test(brand), "tiêu đề trang Cài đặt còn biểu tượng nút phát cũ");
-    // the spark belongs inside the bubble now: a lone spark means an old mark was left behind
-    const SPARK = "M12 2C12.4 7.2 16.8 11.6 22 12";
-    for (const file of ["popup.html", "options.html", "player-ui.js"]) {
-        const src = R(file);
-        assert.equal(src.split(SPARK).length, src.split(BUBBLE).length, `${file} còn biểu tượng tia đứng một mình`);
-    }
-    // the popup draws it twice: header and primary button
-    assert.equal(R("popup.html").split(BUBBLE).length - 1, 2, "bảng điều khiển phải dùng biểu tượng chung ở cả hai chỗ");
+    assert.equal(JSON.parse(R("manifest.json")).name, "Rót Lời");
     // every icon the manifest declares must exist and really be that many pixels across
     const m = JSON.parse(R("manifest.json"));
     const pngSize = rel => {
@@ -838,7 +827,7 @@ test("Coursera applies a subtitle style change at once, and a bilingual toggle r
 test("dubbing badge and the 'preparing' card use the product's dark card, not a bare black box", () => {
     const d = R("dubbing.js");
     assert.ok(!/background: rgba\(0,0,0,0\.65\)/.test(d) && !/background:rgba\(0,0,0,\.7\)/.test(d), "old black boxes still there");
-    assert.ok((d.match(/rgba\(40,38,34,\.94\)/g) || []).length >= 2, "badge and note should share the card colour");
+    assert.ok((d.match(/rgba\(19,31,57,\.94\)/g) || []).length >= 2, "badge and note should share the card colour");
 });
 
 // 2026-09-23: 21 of the 25 VieNeu voices had no measured pace and shared a guess of 4.8 syllables per

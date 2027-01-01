@@ -1,4 +1,8 @@
-# Charlie Vietsub
+# Rót Lời
+
+**Đang dùng Charlie Vietsub?** Nếu bộ cập nhật cũ không nhận tên Rót Lời, chạy lại bộ cài mới tại vị trí cũ, rồi bấm **Tải lại** trên thẻ tiện ích hiện có. Giữ nguyên thư mục và không gỡ tiện ích.
+
+![Rót Lời](icons/icon.png)
 
 <div align="center">
   <img src="icons/icon.png" alt="Biểu tượng tiện ích" width="100"/>
@@ -11,19 +15,19 @@ các trang video khác có phụ đề dạng text track cũng dịch được k
 Chạy trên Chrome, Cốc Cốc, Edge, Brave, Opera, Vivaldi, Arc và Chromium. Không chạy trên Firefox và
 Safari. Không có bước build, không có thư viện ngoài: mã nguồn trong thư mục này chính là tiện ích.
 
-## Tải Charlie Vietsub kèm giọng đọc
+## Tải Rót Lời kèm giọng đọc
 
 **[Tải Charlie-Vietsub.zip](https://github.com/mrthanhduy2000/Charlie-Vietsub/releases/latest/download/Charlie-Vietsub.zip)** gồm tiện ích, bộ chạy VieNeu đã tối ưu, 25 giọng và các tệp mô hình đã kiểm tra. Gói này dành cho Mac chip Apple và Windows 10/11 x64. Lần đầu cần mạng để cài thư viện.
 
 1. Giải nén toàn bộ tệp ZIP. Trên Mac, mở `Cai-Charlie.command`. Trên Windows, mở `Cai-Charlie.cmd`.
 2. Làm theo trang hướng dẫn tự mở. Trong Chrome, vào `chrome://extensions`, bật **Chế độ dành cho nhà phát triển**, chọn **Tải tiện ích đã giải nén** rồi chọn thư mục **DichPhuDe** mà bộ cài vừa tạo.
-3. Muốn kiểm tra giọng, mở [trạng thái giọng](http://127.0.0.1:8000/health) bằng cách dán địa chỉ vào thanh trình duyệt. Khi thấy `"charlie_voice":"optimized-v1"`, bạn đang dùng bộ chạy của Charlie. Thử nghe một câu ở **Cài đặt → Lồng tiếng**.
+3. Muốn kiểm tra giọng, mở [trạng thái giọng](http://127.0.0.1:8000/health) bằng cách dán địa chỉ vào thanh trình duyệt. Khi thấy `"charlie_voice":"optimized-v1"`, bạn đang dùng bộ chạy của Rót Lời. Thử nghe một câu ở **Cài đặt → Lồng tiếng**.
 
-Nếu đã cài Charlie bằng bộ cài, hãy giữ nguyên thư mục và bấm **Tải lại** trên thẻ tiện ích sau khi cập nhật. Nếu đã tự cài một bộ VieNeu khác, giữ nguyên thư mục đó và kiểm tra nguồn trước khi chuyển bản. Bộ cài không ghi đè dự án riêng.
+Nếu đã cài Rót Lời bằng bộ cài, hãy giữ nguyên thư mục và bấm **Tải lại** trên thẻ tiện ích sau khi cập nhật. Nếu đã tự cài một bộ VieNeu khác, giữ nguyên thư mục đó và kiểm tra nguồn trước khi chuyển bản. Bộ cài không ghi đè dự án riêng.
 
 **Nhờ AI cài giúp** có thể gửi đoạn sau.
 
-> Cài Charlie Vietsub từ https://github.com/mrthanhduy2000/Charlie-Vietsub bằng gói Charlie-Vietsub.zip đầy đủ hoặc lệnh chính thức ở nhánh share. Dùng bản VieNeu tối ưu đi kèm. Không clone VieNeu riêng và không cài gói vieneu từ PyPI. Giữ cài đặt hiện có. Kiểm tra phiên bản tiện ích, trường charlie_voice ở /health trên máy hỗ trợ và thử tạo một câu tiếng Việt trước khi báo kết quả.
+> Cài Rót Lời từ https://github.com/mrthanhduy2000/Charlie-Vietsub bằng gói Charlie-Vietsub.zip đầy đủ hoặc lệnh chính thức ở nhánh share. Dùng bản VieNeu tối ưu đi kèm. Không clone VieNeu riêng và không cài gói vieneu từ PyPI. Giữ cài đặt hiện có. Kiểm tra phiên bản tiện ích, trường charlie_voice ở /health trên máy hỗ trợ và thử tạo một câu tiếng Việt trước khi báo kết quả.
 
 ## Tính năng
 
@@ -120,9 +124,9 @@ bộ cài đặt lồng tiếng.
 
 ### Bật giọng VieNeu bằng tay (cách 2)
 
-Khi chỉ nạp thư mục mã nguồn, trình duyệt chạy phần phụ đề. Để có cả lồng tiếng trên máy mới, dùng gói đầy đủ hoặc lệnh cài ở cách 1. Nếu đã nạp tiện ích thủ công, giữ nguyên thư mục để tránh tạo thêm bản trong trình duyệt. Người phát triển có thể chạy riêng thành phần giọng từ chính mã nguồn Charlie.
+Khi chỉ nạp thư mục mã nguồn, trình duyệt chạy phần phụ đề. Để có cả lồng tiếng trên máy mới, dùng gói đầy đủ hoặc lệnh cài ở cách 1. Nếu đã nạp tiện ích thủ công, giữ nguyên thư mục để tránh tạo thêm bản trong trình duyệt. Người phát triển có thể chạy riêng thành phần giọng từ chính mã nguồn Rót Lời.
 
-Ví dụ trên Mac chip Apple đã có Python 3.9 trở lên và `uv`, chạy ở thư mục Charlie khi chưa có dịch vụ khác tại cổng 8000. Các lệnh tạo thư mục mới và dừng nếu đường dẫn đã có dữ liệu.
+Ví dụ trên Mac chip Apple đã có Python 3.9 trở lên và `uv`, chạy ở thư mục mã nguồn khi chưa có dịch vụ khác tại cổng 8000. Các lệnh tạo thư mục mới và dừng nếu đường dẫn đã có dữ liệu.
 
 ```bash
 (
@@ -196,14 +200,14 @@ node tools/regress.js
 After committing the release, run `node tools/local-build.js verify` and push to
 `origin/main`. Reload the existing unpacked extension in place.
 
-### Phát triển giọng đọc cùng Charlie
+### Phát triển giọng đọc cùng Rót Lời
 
 Sửa mã giọng trong [VieNeu-TTS](VieNeu-TTS/), cùng kho với tiện ích. Mã máy chủ nằm ở
 `apps/openai_speech.py` và `apps/idle_worker.py`. Bộ đọc và xử lý văn bản nằm ở
 `src/vieneu` và `src/vieneu_utils`. Các mô-đun Python mới trong hai thư mục này được đưa vào gói tự động.
 
 Mô hình đang phân phối dùng trọng số gốc của VieNeu Turbo và MOSS, với 25 giọng có sẵn.
-Charlie tích hợp mã tối ưu bộ nhớ, phát âm, tốc độ đọc và ngắt nghỉ. Bộ cài đầy đủ có
+Rót Lời tích hợp mã tối ưu bộ nhớ, phát âm, tốc độ đọc và ngắt nghỉ. Bộ cài đầy đủ có
 16 tệp mô hình, gồm `speaker_encoder.onnx` để xử lý giọng mẫu ngoại tuyến.
 Trên Mac Apple Silicon từ macOS 14, chạy `vieneu/Tiet-kiem-RAM.command` trong ZIP để bật
 hoặc tắt thử nghiệm chia sẻ bộ nhớ FP32. Thay đổi có hiệu lực khi dịch vụ khởi động lại.
@@ -213,11 +217,11 @@ Khi đẩy thay đổi lên `main`, [quy trình phát hành](https://github.com/
 so sánh bộ cài với bản đã phát hành. Nếu bộ cài thay đổi, quy trình tự tăng phiên bản khi cần,
 chạy kiểm thử rồi phát hành ZIP và cập nhật nhánh `share`. Chỉ sửa tài liệu nội bộ hoặc mã huấn luyện sẽ không làm thay đổi bộ cài.
 Bản cài tự động trên Mac chip Apple và Windows x64 nhận cả mô hình giọng và thư viện Python.
-Khi trình duyệt đã đóng, Charlie chuẩn bị bản mới ở thư mục riêng, kiểm tra các tệp và thử tạo
+Khi trình duyệt đã đóng, Rót Lời chuẩn bị bản mới ở thư mục riêng, kiểm tra các tệp và thử tạo
 âm thanh. Nếu đạt, dịch vụ giọng tự chuyển bản khi rảnh. Nếu không đạt, máy tiếp tục dùng bản cũ và
 thử lại sau. Người dùng không phải cài lại. Cần mạng và đủ chỗ trống để giữ cả hai bản trong lúc nâng cấp.
 
-Khi phát hành mô hình tự huấn luyện, hãy dùng [công cụ xuất bản của Charlie](tools/voice-model-release.py)
+Khi phát hành mô hình tự huấn luyện, hãy dùng [công cụ xuất bản của Rót Lời](tools/voice-model-release.py)
 với các tệp ONNX tương thích đã chọn. Xem [hướng dẫn phát hành giọng](docs/VOICE-RELEASE.md).
 Bản ghi âm, dữ liệu huấn luyện và các bước lưu tạm trong lúc train không tự động được đưa lên GitHub.
 

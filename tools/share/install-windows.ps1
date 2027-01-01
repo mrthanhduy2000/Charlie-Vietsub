@@ -1,4 +1,4 @@
-# Cai (hoac cap nhat) tien ich "Dich Phu De & Long Tieng AI" va may chu giong VieNeu tren Windows.
+# Cai (hoac cap nhat) tien ich "Rot Loi" va may chu giong VieNeu tren Windows.
 #   irm https://raw.githubusercontent.com/mrthanhduy2000/Charlie-Vietsub/share/install-windows.ps1 | iex
 # Chay lai bat cu luc nao de cap nhat: cai dat va khoa API trong trinh duyet duoc giu nguyen.
 # Go bo:
@@ -18,7 +18,7 @@ $ProgressPreference = 'SilentlyContinue'   # the 5.1 progress bar makes download
 $global:DPD_RESULT = 'running'
 
 $Repo = 'mrthanhduy2000/Charlie-Vietsub'
-# The bundled Charlie runtime and its voice list are based on this upstream revision.
+# The bundled Rot Loi runtime and its voice list are based on this upstream revision.
 $VieNeuCommit = 'd350c63fceb0792d7b2db9a51d61cc040b1f8efa'
 $ExtDir = if ($env:DPD_EXT_DIR) { $env:DPD_EXT_DIR } else { Join-Path $env:USERPROFILE 'DichPhuDe' }
 $VnDir = if ($env:DPD_VIENEU_DIR) { $env:DPD_VIENEU_DIR } else { Join-Path $env:USERPROFILE 'VieNeu-TTS' }
@@ -64,7 +64,7 @@ function Test-CharlieExtension($dir) {
         if ((Get-Item -Force -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
         if (Get-ChildItem -LiteralPath $dir -Recurse -Force -Attributes ReparsePoint | Select-Object -First 1) { return $false }
         $manifest = Get-Content -LiteralPath "$dir\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
-        return ($manifest.name -in @('Charlie Vietsub','Vietnamese Subtitle Translator (Coursera + YouTube)') -and
+        return ($manifest.name -in @(('R'+[char]0xF3+'t L'+[char]0x1EDD+'i'),'Charlie Vietsub','Vietnamese Subtitle Translator (Coursera + YouTube)') -and
                 $manifest.background.service_worker -eq 'background.js')
     } catch { return $false }
 }
@@ -103,7 +103,7 @@ function Assert-Archive($path, $voice) {
             if ($voice -and $name -cnotin @('src/vieneu/_v3_turbo_engine/fp32_matrices.json',
                     'src/vieneu/_v3_turbo_engine/apple_arm64/_vieneu_shared.so') -and
                 $name -cnotmatch '^(\.python-version|uv\.lock|pyproject\.toml|LICENSE|README_PYPI\.md|NOTICE|apps/[A-Za-z0-9_]+\.py|src/([A-Za-z0-9_]+/)+[A-Za-z0-9_]+\.py|src/vieneu/assets/voices_v3_turbo\.json)\z') {
-                throw 'Goi giong Charlie chua tep khong hop le.'
+                throw 'Goi giong Rot Loi chua tep khong hop le.'
             }
         }
     } finally { $archive.Dispose() }
@@ -185,7 +185,7 @@ try {
         if (Test-Shortcut) { Remove-Item -LiteralPath $UpdCmd -Force }
         Write-Host ''
         Write-Host ' DA GO XONG. Con mot buoc: o trang Tien ich cua trinh duyet (chrome://extensions,'
-        Write-Host ' Edge: edge://extensions), bam "Xoa" tren the "Charlie Vietsub".'
+        Write-Host ' Edge: edge://extensions), bam "Xoa" tren the "Rot Loi".'
         $global:DPD_RESULT = 'ok'
         return
     }
@@ -209,7 +209,7 @@ try {
         Expand-Archive -LiteralPath "$tmp\share.zip" -DestinationPath "$tmp\share"
         $src = (Get-ChildItem "$tmp\share" -Directory | Select-Object -First 1).FullName
     }
-    if (-not (Test-CharlieExtension "$src\extension")) { throw 'Goi cai khong co du tep Charlie Vietsub.' }
+    if (-not (Test-CharlieExtension "$src\extension")) { throw 'Goi cai khong co du tep Rot Loi.' }
 
     $payload = "$src\extension\tools"
     foreach ($dir in @("$src\vieneu", "$src\vieneu\runtime-v2")) {
@@ -232,11 +232,11 @@ try {
         if (-not (Test-Path -LiteralPath $runtime -PathType Leaf) -or -not (Test-Path -LiteralPath $sum -PathType Leaf) -or
             ((Get-Item -LiteralPath $runtime -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
             ((Get-Item -LiteralPath $sum -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            throw 'Bo cai thieu goi giong Charlie. Hay tai lai bo cai day du.'
+            throw 'Bo cai thieu goi giong Rot Loi. Hay tai lai bo cai day du.'
         }
         $expected = (Get-Content -LiteralPath $sum -Raw).Trim()
         if ($expected -notmatch '^[0-9a-f]{64}$' -or (Get-FileHash -LiteralPath $runtime -Algorithm SHA256).Hash -ne $expected) {
-            throw 'Goi giong Charlie bi loi. Hay tai lai bo cai day du.'
+            throw 'Goi giong Rot Loi bi loi. Hay tai lai bo cai day du.'
         }
         Assert-Archive $runtime $true
         Expand-Archive -LiteralPath $runtime -DestinationPath "$tmp\runtime"
@@ -257,7 +257,7 @@ try {
     # available until all setup has succeeded and retain Chrome's original path.
     $update = $ownedExt
     if ((Test-Path -LiteralPath $ExtDir) -and -not $ownedExt -and (Get-ChildItem -LiteralPath $ExtDir -Force | Select-Object -First 1)) {
-        throw "Thu muc $ExtDir khong phai ban cai Charlie. Bo cai khong ghi de no."
+        throw "Thu muc $ExtDir khong phai ban cai Rot Loi. Bo cai khong ghi de no."
     }
     Say "Dang chep tien ich vao $ExtDir"
     $stage = Join-Path ([IO.Path]::GetDirectoryName($ExtDir)) ('.charlie-stage-' + [Guid]::NewGuid().ToString('N'))
@@ -304,7 +304,7 @@ try {
 
         # The base revision can stay the same across releases. Always refresh the bundled
         # code, keeping the virtual environment and any existing checked model files.
-        Say 'Dang cai VieNeu toi uu tu goi Charlie Vietsub...'
+        Say 'Dang cai VieNeu toi uu tu goi Rot Loi...'
         New-Item -ItemType Directory -Path $VnDir -Force | Out-Null
         Get-ChildItem -LiteralPath "$tmp\runtime" -Force | Copy-Item -Destination $VnDir -Recurse -Force
         Set-Content -LiteralPath "$VnDir\$Mark" -Value $VieNeuCommit -NoNewline
@@ -364,7 +364,7 @@ try {
         }
         $pinned = Test-Path (Join-Path $VnDir $PinMark)
         if ($requirePin -and ($pinCode -ne 0 -or -not $pinned)) {
-            throw 'Khong cai duoc dung mo hinh giong Charlie. Hay kiem tra bo cai va dung luong o dia roi thu lai.'
+            throw 'Khong cai duoc dung mo hinh giong Rot Loi. Hay kiem tra bo cai va dung luong o dia roi thu lai.'
         }
         if ($pinCode -ne 0) {
             if ($pinned) { Say 'CANH BAO: chua tai duoc ban mo hinh giong moi. Giong van dung ban da khoa truoc do; bo tu cap nhat se thu lai sau.' }
@@ -423,7 +423,7 @@ try {
     Write-Host '=================================================================='
     if ($update) {
         Write-Host " DA CAP NHAT len ban $version. Thoat han trinh duyet roi mo lai la dung ban moi"
-        Write-Host ' (hoac bam Tai lai tren the "Charlie Vietsub" o trang'
+        Write-Host ' (hoac bam Tai lai tren the "Rot Loi" o trang'
         Write-Host ' chrome://extensions). Dung go tien ich roi cai lai: se mat cai dat va khoa API.'
     } else {
         Write-Host " DA CAI ban $version. Con mot buoc lam bang tay trong trinh duyet: lam theo"

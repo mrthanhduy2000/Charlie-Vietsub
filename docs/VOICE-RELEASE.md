@@ -63,7 +63,7 @@ A different backbone uses the normal ONNX path.
 The main workflow builds a candidate, tests installs and voice upgrades and
 promotes only the tested revision. A previous model release remains available
 to old clients. To revert bad weights, commit the previous known-good pin,
-matching catalog, cost-policy.js, code and lock as a new Charlie version.
+matching catalog, cost-policy.js, code and lock as a new Rót Lời version.
 
 The updater checks for newer versions every six hours and attempts pending work
 every 30 minutes. It waits until browsers using the unpacked extension close.

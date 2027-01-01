@@ -129,7 +129,7 @@ jobs:
           fi
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" "Charlie-Vietsub.zip" "vietnamese-subtitle-translator-$tag.zip" \
-              --target "$SOURCE" --title "Charlie Vietsub $tag" \
+              --target "$SOURCE" --title "Rót Lời $tag" \
               --notes "Tải **[Charlie-Vietsub.zip](https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Charlie-Vietsub.zip)** để cài tiện ích kèm VieNeu và mô hình. Giải nén, chạy **Cai-Charlie.command** trên Mac chip Apple hoặc **Cai-Charlie.cmd** trên Windows x64. Lần đầu cần mạng để cài thư viện. ZIP nhỏ dành cho cập nhật phần trình duyệt."
           fi
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')" = "$SOURCE"

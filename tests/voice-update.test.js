@@ -30,7 +30,7 @@ mark.write_text(commit, encoding="utf-8-sig")
 (vn / ".dichphude-ext").write_text(str(ext), encoding="utf-8")
 def extension(folder, version):
     (folder / "tools").mkdir(parents=True, exist_ok=True)
-    (folder / "manifest.json").write_text(json.dumps({"manifest_version":3, "version":version, "name":"Charlie Vietsub"}))
+    (folder / "manifest.json").write_text(json.dumps({"manifest_version":3, "version":version, "name":"Rót Lời"}))
     (folder / "background.js").write_bytes(b"// worker")
     (folder / "popup.html").write_bytes(b"<body>")
     shutil.copyfile(source, folder / "tools/dichphude-update.py")

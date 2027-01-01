@@ -28,7 +28,7 @@
     // Shows the reload warning above the content. loadedText and diskText complete the sentence.
     function showStale(doc, chromeApi, mountSelector, loadedText, diskText) {
         const message = `Chrome đang chạy ${loadedText}. Trên máy đã có ${diskText}. ` +
-            "Nạp lại Charlie để dùng bản mới.";
+            "Nạp lại Rót Lời để dùng bản mới.";
         const existing = doc.querySelector(".cst-stale-warning");
         if (existing) {
             if (existing.firstElementChild && existing.firstElementChild.textContent !== message) existing.firstElementChild.textContent = message;
@@ -44,7 +44,7 @@
         const btn = doc.createElement("button");
         btn.type = "button";
         btn.textContent = "Nạp lại tiện ích ngay";
-        btn.style.cssText = "margin-top:8px;padding:8px 12px;border-radius:6px;border:0;background:var(--ui-accent,#A64428);color:var(--ui-on-accent,#fff);font-weight:600;cursor:pointer";
+        btn.style.cssText = "margin-top:8px;padding:8px 12px;border-radius:6px;border:0;background:var(--ui-accent,#0044EC);color:var(--ui-on-accent,#fff);font-weight:600;cursor:pointer";
         const hint = doc.createElement("div");
         hint.style.cssText = "margin-top:6px";
         // No F5: background.js reinjectOpenTabs pushes the new code into open YouTube / Coursera tabs
@@ -52,7 +52,7 @@
         // Safe on an unpacked install, which always has developer mode on (probe: docs/DANGER.md §3)
         btn.addEventListener("click", async () => {
             try { await chromeApi.runtime.reload(); } catch {
-                hint.textContent = "Không thể tự nạp lại. Mở chrome://extensions, bấm mũi tên tròn trên thẻ Charlie Vietsub. Không gỡ tiện ích để giữ cài đặt.";
+                hint.textContent = "Không thể tự nạp lại. Mở chrome://extensions, bấm mũi tên tròn trên thẻ Rót Lời. Không gỡ tiện ích để giữ cài đặt.";
             }
         });
         box.append(msg, btn, hint);

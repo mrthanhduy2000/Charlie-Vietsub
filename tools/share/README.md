@@ -1,4 +1,6 @@
-# Charlie Vietsub
+# Rót Lời
+
+**Đang dùng Charlie Vietsub?** Nếu bộ cập nhật cũ không nhận tên Rót Lời, chạy lại bộ cài mới tại vị trí cũ, rồi bấm **Tải lại** trên thẻ tiện ích hiện có. Giữ nguyên thư mục và không gỡ tiện ích.
 
 [![Cài thử tự động](https://github.com/mrthanhduy2000/Charlie-Vietsub/actions/workflows/install-test.yml/badge.svg)](https://github.com/mrthanhduy2000/Charlie-Vietsub/actions/workflows/install-test.yml)
 
@@ -7,19 +9,19 @@ Tiện ích cho trình duyệt nhân Chromium (Chrome, Cốc Cốc, Edge, Brave,
 [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS) chạy ngay trên máy: giọng đọc miễn phí, lời
 thoại không gửi ra ngoài để đọc.
 
-## Tải Charlie Vietsub kèm giọng đọc
+## Tải Rót Lời kèm giọng đọc
 
 **[Tải Charlie-Vietsub.zip](https://github.com/mrthanhduy2000/Charlie-Vietsub/releases/latest/download/Charlie-Vietsub.zip)** gồm tiện ích, bộ chạy VieNeu đã tối ưu, 25 giọng và các tệp mô hình đã kiểm tra. Gói này dành cho Mac chip Apple và Windows 10/11 x64. Lần đầu cần mạng để cài thư viện.
 
 1. Giải nén toàn bộ tệp ZIP. Trên Mac, mở `Cai-Charlie.command`. Trên Windows, mở `Cai-Charlie.cmd`.
 2. Làm theo trang hướng dẫn tự mở. Trong Chrome, vào `chrome://extensions`, bật **Chế độ dành cho nhà phát triển**, chọn **Tải tiện ích đã giải nén** rồi chọn thư mục **DichPhuDe** mà bộ cài vừa tạo.
-3. Muốn kiểm tra giọng, mở [trạng thái giọng](http://127.0.0.1:8000/health) bằng cách dán địa chỉ vào thanh trình duyệt. Khi thấy `"charlie_voice":"optimized-v1"`, bạn đang dùng bộ chạy của Charlie. Thử nghe một câu ở **Cài đặt → Lồng tiếng**.
+3. Muốn kiểm tra giọng, mở [trạng thái giọng](http://127.0.0.1:8000/health) bằng cách dán địa chỉ vào thanh trình duyệt. Khi thấy `"charlie_voice":"optimized-v1"`, bạn đang dùng bộ chạy của Rót Lời. Thử nghe một câu ở **Cài đặt → Lồng tiếng**.
 
-Nếu đã cài Charlie bằng bộ cài, hãy giữ nguyên thư mục và bấm **Tải lại** trên thẻ tiện ích sau khi cập nhật. Nếu đã tự cài một bộ VieNeu khác, giữ nguyên thư mục đó và kiểm tra nguồn trước khi chuyển bản. Bộ cài không ghi đè dự án riêng.
+Nếu đã cài Rót Lời bằng bộ cài, hãy giữ nguyên thư mục và bấm **Tải lại** trên thẻ tiện ích sau khi cập nhật. Nếu đã tự cài một bộ VieNeu khác, giữ nguyên thư mục đó và kiểm tra nguồn trước khi chuyển bản. Bộ cài không ghi đè dự án riêng.
 
 **Nhờ AI cài giúp** có thể gửi đoạn sau.
 
-> Cài Charlie Vietsub từ https://github.com/mrthanhduy2000/Charlie-Vietsub bằng gói Charlie-Vietsub.zip đầy đủ hoặc lệnh chính thức ở nhánh share. Dùng bản VieNeu tối ưu đi kèm. Không clone VieNeu riêng và không cài gói vieneu từ PyPI. Giữ cài đặt hiện có. Kiểm tra phiên bản tiện ích, trường charlie_voice ở /health trên máy hỗ trợ và thử tạo một câu tiếng Việt trước khi báo kết quả.
+> Cài Rót Lời từ https://github.com/mrthanhduy2000/Charlie-Vietsub bằng gói Charlie-Vietsub.zip đầy đủ hoặc lệnh chính thức ở nhánh share. Dùng bản VieNeu tối ưu đi kèm. Không clone VieNeu riêng và không cài gói vieneu từ PyPI. Giữ cài đặt hiện có. Kiểm tra phiên bản tiện ích, trường charlie_voice ở /health trên máy hỗ trợ và thử tạo một câu tiếng Việt trước khi báo kết quả.
 
 ## Tiện ích làm được gì
 
@@ -125,15 +127,15 @@ phiên bản đã khóa, và bộ cài kiểm từng tệp bằng mã băm sha25
 đọc mô hình ngay trong thư mục `VieNeu-TTS`, không hỏi Hugging Face hay trang nào khác, nên giọng
 không tự đổi khi bên ngoài cập nhật và vẫn đọc được khi mất mạng. Mỗi lần khởi động, máy chủ giọng
 kiểm lại số tệp và kích thước. Nếu thiếu tệp, bộ cập nhật sẽ thử khôi phục ở lần kiểm tra tiếp theo.
-Khi cài bằng ZIP đầy đủ, Charlie dừng nếu không xác minh được bộ mô hình đi kèm.
+Khi cài bằng ZIP đầy đủ, Rót Lời dừng nếu không xác minh được bộ mô hình đi kèm.
 
-Bộ 16 tệp chứa trọng số gốc của VieNeu Turbo và MOSS cùng bộ mã hóa giọng mẫu. Charlie
+Bộ 16 tệp chứa trọng số gốc của VieNeu Turbo và MOSS cùng bộ mã hóa giọng mẫu. Rót Lời
 dùng 25 giọng có sẵn với các cải tiến riêng về bộ nhớ, phát âm, tốc độ đọc và ngắt nghỉ.
 
 ### Tùy chọn tiết kiệm RAM trên Mac
 
 Trên Mac Apple Silicon chạy macOS 14 trở lên, mở `vieneu/Tiet-kiem-RAM.command` trong ZIP.
-Nhập `1` để bật hoặc `0` để tắt. Khi dịch vụ giọng khởi động lại, Charlie áp dụng tùy chọn
+Nhập `1` để bật hoặc `0` để tắt. Khi dịch vụ giọng khởi động lại, Rót Lời áp dụng tùy chọn
 nếu bộ mô hình, Python và thư viện tương thích. Mặc định tắt vì thời gian xử lý câu dài
 và khoảng nghỉ có thể thay đổi. Không cần cài công cụ biên dịch.
 
@@ -168,7 +170,7 @@ trang tiện ích (bản tự cập nhật thì không cần: nó chỉ chép kh
 
 Lệnh gỡ tắt VieNeu và tự cập nhật, xóa thư mục `DichPhuDe`, `VieNeu-TTS` (mô hình giọng nằm trong đó)
 do bộ cài quản lý. Thư mục dùng chung `.cache/huggingface` được giữ nguyên. Cuối cùng bấm **Xóa** trên thẻ
-"Charlie Vietsub" ở trang tiện ích của trình duyệt (`chrome://extensions`,
+"Rót Lời" ở trang tiện ích của trình duyệt (`chrome://extensions`,
 `edge://extensions`...).
 
 ## Quyền riêng tư
@@ -184,9 +186,9 @@ do bộ cài quản lý. Thư mục dùng chung `.cache/huggingface` được gi
 
 ## Ghi chú
 
-- Trong trình duyệt, tiện ích mang tên **Charlie Vietsub**.
+- Trong trình duyệt, tiện ích mang tên **Rót Lời**.
 - `extension/tools/vieneu-runtime.zip` chứa mã VieNeu đã tối ưu. Trên Mac chip Apple, mô hình chỉ được nạp khi cần và tự giải phóng RAM khi nghỉ. Windows x64 dùng cùng mã xử lý luồng đọc, với chế độ nạp mô hình phù hợp Windows.
-- `vieneu/openai_speech.py` giúp các bản cũ chuyển sang bộ chạy mới. Mã nguồn và lịch sử thay đổi nằm ở [VieNeu-TTS trong Charlie](https://github.com/mrthanhduy2000/Charlie-Vietsub/tree/main/VieNeu-TTS). Bộ cài kiểm tra mã SHA-256 của gói và từng tệp mô hình.
+- `vieneu/openai_speech.py` giúp các bản cũ chuyển sang bộ chạy mới. Mã nguồn và lịch sử thay đổi nằm ở [VieNeu-TTS trong Rót Lời](https://github.com/mrthanhduy2000/Charlie-Vietsub/tree/main/VieNeu-TTS). Bộ cài kiểm tra mã SHA-256 của gói và từng tệp mô hình.
 - Mô hình giọng trong mục Releases là bản sao nguyên vẹn của
   [VieNeu-TTS-v3-Turbo](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo) và
   [MOSS-Audio-Tokenizer-Nano-ONNX](https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX),
@@ -198,7 +200,7 @@ do bộ cài quản lý. Thư mục dùng chung `.cache/huggingface` được gi
   duyệt đang dùng tiện ích đã đóng hẳn, nên không bao giờ chen ngang lúc bạn đang xem. Edge trên
   Windows thường vẫn chạy ngầm sau khi đóng cửa sổ, nên bản mới có thể chờ tới lần khởi động lại máy.
   Bản cài có giọng trên Mac chip Apple và Windows x64 tự nhận mô hình, mã giọng và thư viện Python.
-  Charlie giữ bản cũ, kiểm tra tệp mới, thử tạo giọng rồi tự khởi động lại dịch vụ khi rảnh.
+  Rót Lời giữ bản cũ, kiểm tra tệp mới, thử tạo giọng rồi tự khởi động lại dịch vụ khi rảnh.
   Nếu thiếu chỗ trống, mất mạng hoặc thử giọng thất bại, máy vẫn dùng bản cũ và sẽ thử lại sau.
   Lần đầu nâng từ bản cũ, dịch vụ có thể cần đến lần đăng nhập sau để nhận cơ chế tự chuyển bản.
   Bộ cập nhật và lệnh gỡ đều giữ nguyên bộ nhớ đệm dùng chung của Hugging Face.

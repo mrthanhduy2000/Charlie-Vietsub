@@ -71,7 +71,7 @@ def make_runtime(out):
                 # lock are read directly from this checkout, never from a second copy.
                 text = data.decode("utf-8")
                 start, end = text.index("[project.scripts]"), text.index("[tool.uv.sources]")
-                build = """# Charlie Vietsub bundles the speech server, without the web or examples packages.
+                build = """# Rót Lời bundles the speech server, without the web or examples packages.
 [tool.setuptools]
 package-dir = {"" = "src", "apps" = "apps"}
 

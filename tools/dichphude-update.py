@@ -371,9 +371,9 @@ def inspect_extension(folder):
         raise ValueError("invalid extension folder")
     mf = json.loads(checked(folder, "manifest.json").read_bytes())
     if (mf.get("manifest_version") != 3 or mf.get("name") not in
-            ("Charlie Vietsub", "Vietnamese Subtitle Translator (Coursera + YouTube)") or
+            ("R\xf3t L\u1eddi", "Charlie Vietsub", "Vietnamese Subtitle Translator (Coursera + YouTube)") or
             not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", mf.get("version", ""))):
-        raise ValueError("not a Charlie extension")
+        raise ValueError("not a R\xf3t L\u1eddi extension")
     required = ["background.js", "popup.html", "tools/dichphude-update.py"]
     for script in mf.get("content_scripts", []):
         required.extend(script.get("js", []))

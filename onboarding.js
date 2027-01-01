@@ -22,7 +22,7 @@
     }
 
     function keyProblem(r) {
-        if (!r) return "Không liên lạc được với Charlie. Hãy tải lại tiện ích ở chrome://extensions rồi thử lại.";
+        if (!r) return "Không liên lạc được với Rót Lời. Hãy tải lại tiện ích ở chrome://extensions rồi thử lại.";
         switch (r.errorType) {
             case "auth": return "Google không nhận khóa này. Kiểm tra lại khóa và quyền truy cập trong Google AI Studio.";
             case "payment": return "Google từ chối thanh toán. Kiểm tra số dư của dự án trong Google AI Studio.";
@@ -165,7 +165,7 @@
         }
         const local = window.CST_COST?.LOCAL_TTS;
         if (local?.startHint) $("voiceCmd").textContent = local.startHint();
-        if (!r) setStatus(st, "err", "Charlie không phản hồi. Hãy tải lại tiện ích ở chrome://extensions rồi kiểm tra lại.");
+        if (!r) setStatus(st, "err", "Rót Lời không phản hồi. Hãy tải lại tiện ích ở chrome://extensions rồi kiểm tra lại.");
         else if (r.errorType === "local_error") setStatus(st, "err", "Phiên bản giọng chưa tương thích. Hãy khởi động lại VieNeu rồi kiểm tra lại.");
         else setStatus(st, "", "Chưa kết nối được với VieNeu. Bạn vẫn có thể xem phụ đề.");
     }

@@ -1,4 +1,4 @@
-> This is the integrated Charlie Vietsub development tree. Edit the voice code here and push to Charlie’s main branch. For the extension use the [Charlie installer](../README.md). The original project documentation follows.
+> This is the integrated Rót Lời development tree. Edit the voice code here and push to Rót Lời’s main branch. For the extension use the [Rót Lời installer](../README.md). The original project documentation follows.
 
 # 🦜 VieNeu-TTS
 

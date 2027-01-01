@@ -71,9 +71,9 @@ function notice(pin) {
     const [turbo, moss] = ["pnnbao-ump/VieNeu-TTS-v3-Turbo", "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX"]
         .map(n => pin.repos.find(r => r.repo === n));
     const tag = pin.release.tag;
-    const origin = r => r.githubOnly ? "MODIFIED for Charlie from " + r.upstreamRevision : "unchanged";
+    const origin = r => r.githubOnly ? "MODIFIED for Rót Lời from " + r.upstreamRevision : "unchanged";
     return [
-        "Charlie Vietsub: third-party notices",
+        "Rót Lời: third-party notices",
         "",
         "This repository and its model release redistribute parts of two works licensed under the",
         `Apache License, Version 2.0 (full text: ${LICENSE}, or https://www.apache.org/licenses/LICENSE-2.0).`,
@@ -84,7 +84,7 @@ function notice(pin) {
         "     MODIFIED by this project (it frees a stream slot when the caller hangs up, and listens",
         "     on 127.0.0.1 unless HOST says otherwise);",
         "     the full source with history lives in Charlie-Vietsub/VieNeu-TTS.",
-        "   - extension/tools/vieneu-runtime.zip includes the optimized Charlie voice server,",
+        "   - extension/tools/vieneu-runtime.zip includes the optimized Rót Lời voice server,",
         "     deferred ONNX sessions, the idle voice worker, the Turbo presets and the required",
         "     components of the same upstream version. See LICENSE and NOTICE inside the archive.",
         `   - The model files of https://huggingface.co/${turbo.repo} at revision`,
@@ -350,7 +350,7 @@ function releaseNotes(pin) {
     const lines = pin.repos.flatMap(r => r.files.map(f =>
         `| \`${f.asset || assetName(r.repo, f.path)}\` | ${size(f.size)} | \`${f.sha256.slice(0, 16)}...\` |`));
     return [
-        "Mô hình giọng VieNeu đã khóa phiên bản cho bộ cài **Charlie Vietsub**. Bộ cài tự tải",
+        "Mô hình giọng VieNeu đã khóa phiên bản cho bộ cài **Rót Lời**. Bộ cài tự tải",
         "các tệp này và kiểm từng tệp bằng sha256; không cần tải tay.",
         "",
         "| Asset | Size | sha256 |",

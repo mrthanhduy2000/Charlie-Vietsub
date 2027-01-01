@@ -1,4 +1,4 @@
-"""Prepare and validate the exact Git objects used by Charlie's main release workflow."""
+"""Prepare and validate the exact Git objects used by Rót Lời's main release workflow."""
 import argparse
 import hashlib
 import zipfile
@@ -20,7 +20,7 @@ def git(*args, cwd=ROOT, env=None):
 
 def version(value):
     if not re.fullmatch(r"\d+\.\d+\.\d+", value):
-        raise ValueError("Expected a three-component Charlie version")
+        raise ValueError("Expected a three-component Rót Lời version")
     return tuple(map(int, value.split(".")))
 
 
@@ -84,11 +84,11 @@ def next_source():
     notes.mkdir(parents=True, exist_ok=True)
     if not any(p.name.lower() != "readme.md" for p in notes.glob("*.md")):
         (notes / "integrated-voice.md").write_text(
-            "# Cập nhật bộ giọng tích hợp của Charlie Vietsub\n"
+            "# Cập nhật bộ giọng tích hợp của Rót Lời\n"
             "- Đồng bộ bộ cài và mã xử lý giọng đọc với phiên bản đã kiểm thử.\n", encoding="utf-8")
     subprocess.run(["node", "tools/release-changes.js", "--apply"], cwd=ROOT, check=True)
     git("add", "-A", "--", *RELEASE_FILES)
-    git("commit", "-m", "Release the integrated Charlie voice changes")
+    git("commit", "-m", "Release the integrated Rót Lời voice changes")
     return head("HEAD")
 
 
@@ -126,7 +126,7 @@ def prepare(revision, dry_run=False):
     candidate = last
     if tree != git("rev-parse", last + "^{tree}"):
         candidate = git("commit-tree", tree, "-p", last, "-m",
-                        f"Charlie Vietsub {current} from {source}")
+                        f"Rót Lời {current} from {source}")
     if not dry_run:
         # GITHUB_TOKEN does not trigger another push workflow. Test these SHAs directly.
         updates = [candidate + ":refs/heads/share-staging"]

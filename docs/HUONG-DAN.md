@@ -1,5 +1,7 @@
 # Hướng dẫn sử dụng
 
+**Đang dùng Charlie Vietsub?** Nếu bộ cập nhật cũ không nhận tên Rót Lời, chạy lại bộ cài mới tại vị trí cũ, rồi bấm **Tải lại** trên thẻ tiện ích hiện có. Giữ nguyên thư mục và không gỡ tiện ích.
+
 Dành cho người dùng, không cần biết lập trình. Muốn xem tiện ích đổi gì qua từng bản, đọc
 [CHANGELOG.md](CHANGELOG.md). Muốn biết tiện ích làm việc bên trong ra sao, đọc [MAP.md](MAP.md).
 
@@ -18,7 +20,7 @@ Dành cho người dùng, không cần biết lập trình. Muốn xem tiện í
 
 ## 1. Cài đặt trong 5 phút
 
-**[Tải gói Charlie Vietsub đầy đủ](https://github.com/mrthanhduy2000/Charlie-Vietsub/releases/latest/download/Charlie-Vietsub.zip)** để có sẵn giọng tối ưu và mô hình. Giải nén rồi chạy `Cai-Charlie.command` trên Mac chip Apple hoặc `Cai-Charlie.cmd` trên Windows x64. Cần mạng lần đầu để cài thư viện. Làm theo hướng dẫn trong trình duyệt như cách 1 bên dưới.
+**[Tải gói Rót Lời đầy đủ](https://github.com/mrthanhduy2000/Charlie-Vietsub/releases/latest/download/Charlie-Vietsub.zip)** để có sẵn giọng tối ưu và mô hình. Giải nén rồi chạy `Cai-Charlie.command` trên Mac chip Apple hoặc `Cai-Charlie.cmd` trên Windows x64. Cần mạng lần đầu để cài thư viện. Làm theo hướng dẫn trong trình duyệt như cách 1 bên dưới.
 
 Bạn cũng có thể cài bằng lệnh hoặc nạp mã nguồn.
 
@@ -253,8 +255,8 @@ lời người nói. Nó tăng tốc đọc và rút ngắn khoảng nghỉ tron
 **Tôi muốn dịch cả video tiếng Việt sang ngôn ngữ khác?** Tiện ích chỉ dịch sang tiếng Việt.
 
 **Cập nhật bản mới thế nào?** Bản cài tự động trên Mac chip Apple và Windows x64 kiểm tra GitHub
-mỗi 6 giờ và chờ trình duyệt đóng hẳn để áp dụng bản mới. Charlie tự tải mô hình và thư viện cần
+mỗi 6 giờ và chờ trình duyệt đóng hẳn để áp dụng bản mới. Rót Lời tự tải mô hình và thư viện cần
 thiết, thử tạo giọng rồi chuyển sang bản mới khi rảnh. Nếu chưa thành công, bản cũ tiếp tục chạy.
 Giữ máy kết nối mạng và chừa đủ chỗ trống cho hai bản. Xem nhật ký tại `VieNeu-TTS/update.log`.
 Lần nhận trình cập nhật mới đầu tiên có thể cần chờ đến khi đăng nhập lại.
-Nếu dùng mã nguồn, chạy `git pull` tại Charlie và bấm **Tải lại** trên thẻ tiện ích hiện tại.
+Nếu dùng mã nguồn, chạy `git pull --ff-only` trong thư mục mã nguồn hiện có và bấm **Tải lại** trên thẻ tiện ích hiện tại.

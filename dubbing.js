@@ -668,8 +668,8 @@
             badge.style.cssText = `
                 position: absolute; top: 16px; left: 16px;
                 padding: 6px 11px; border-radius: 999px;
-                background: rgba(40,38,34,.94); color: #ECE8E1;
-                border: 1px solid #3A3732; box-shadow: 0 8px 24px rgba(0,0,0,.4);
+                background: rgba(19,31,57,.94); color: #F4F7FF;
+                border: 1px solid #314568; box-shadow: 0 8px 24px rgba(0,0,0,.4);
                 font: 500 12px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
                 z-index: 2147483000; pointer-events: none; max-width: 60%;
             `;
@@ -694,7 +694,7 @@
         if (badge.textContent === text && badge.dataset.warn === String(warn)) return;
         badge.textContent = text;
         badge.dataset.warn = String(warn);
-        badge.style.borderColor = warn ? "rgba(232,184,75,.55)" : "#3A3732";   // same warning edge as the toast
+        badge.style.borderColor = warn ? "rgba(232,184,75,.55)" : "#314568";   // same warning edge as the toast
         badge.style.transition = "opacity .6s";
         badge.style.opacity = "1";
         clearTimeout(badgeTimer);
@@ -736,7 +736,7 @@
         // Fixed on the page, not inside the player: YouTube's own controls sit above the player's
         // stacking context, so a card inside it is painted under them. place() moves it over the video.
         el.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);min-width:260px;padding:12px 16px 13px;" +
-            "border-radius:14px;background:rgba(40,38,34,.94);color:#ECE8E1;border:1px solid #3A3732;" +
+            "border-radius:14px;background:rgba(19,31,57,.94);color:#F4F7FF;border:1px solid #314568;" +
             "box-shadow:0 18px 46px rgba(0,0,0,.5);font:500 13px/1.4 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif;" +
             (still ? "" : "animation:cst-prep-in .22s cubic-bezier(.16,1,.3,1) both;") +
             "z-index:2147483000;pointer-events:none";
@@ -747,14 +747,14 @@
         const bars = {};
         for (const [key, label] of [["subs", "Phụ đề"], ["voice", "Giọng đọc"]]) {
             const row = document.createElement("div");
-            row.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:7px;font-size:12px;color:#A8A39A";
+            row.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:7px;font-size:12px;color:#B4C6E9";
             const name = document.createElement("span");
             name.textContent = label;
             name.style.cssText = "width:74px;flex-shrink:0;white-space:nowrap";
             const track = document.createElement("div");
-            track.style.cssText = "flex:1;height:4px;border-radius:999px;background:#48453F;overflow:hidden";
+            track.style.cssText = "flex:1;height:4px;border-radius:999px;background:#314568;overflow:hidden";
             const fill = document.createElement("div");
-            fill.style.cssText = "height:100%;width:0%;border-radius:999px;background:#D97757;" +
+            fill.style.cssText = "height:100%;width:0%;border-radius:999px;background:#FFDF00;" +
                 (still ? "" : "transition:width .35s cubic-bezier(.16,1,.3,1);");
             const count = document.createElement("span");
             count.textContent = "–";

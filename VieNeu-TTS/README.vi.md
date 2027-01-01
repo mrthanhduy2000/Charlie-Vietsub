@@ -1,4 +1,4 @@
-> Đây là mã giọng tích hợp của Charlie Vietsub. Hãy sửa trực tiếp tại đây và đẩy lên nhánh main của Charlie. Muốn cài tiện ích, hãy dùng [bộ cài Charlie](../README.md). Phần dưới là tài liệu của dự án gốc.
+> Đây là mã giọng tích hợp của Rót Lời. Hãy sửa trực tiếp tại đây và đẩy lên nhánh main của Rót Lời. Muốn cài tiện ích, hãy dùng [bộ cài Rót Lời](../README.md). Phần dưới là tài liệu của dự án gốc.
 
 # 🦜 VieNeu-TTS
 

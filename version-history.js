@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.5.7", luc: "02/01/2027", ten: "Rót Lời, diện mạo mới cho phụ đề và giọng đọc",
+            y: [
+                "Biểu tượng bình trắng và giọt vàng đồng hành cùng bạn trên thanh công cụ, video và trang cài đặt.",
+                "Giao diện sáng và tối dùng bảng màu xanh mới. Các thiết lập đã lưu được giữ nguyên."
+            ]
+        },
+        {
             v: "3.5.6", luc: "02/01/2027", ten: "Chỉnh phụ đề vừa khung hơn",
             y: [
                 "Khi thay đổi chiều rộng cửa sổ, khung xem trước giữ tỷ lệ 16:9 và chuyển bố cục mượt hơn. Các nút chỉnh khi phóng to vừa tầm hơn trên laptop.",

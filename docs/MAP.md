@@ -1,3 +1,5 @@
+See [BRAND.md](BRAND.md) for the Rót Lời identity, asset sources and upgrade compatibility.
+
 # File map
 
 Line numbers anywhere in `docs/` are anchors, not addresses. They drift. **Grep the symbol name

@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bật tiện ích Dịch Phụ Đề</title>
+<title>Bật tiện ích Rót Lời</title>
 <!-- Opened by the installers right after a first install (file://, from extension/tools/), in the
      default browser when it is Chromium-based, else the first one installed. The folder path is
      worked out from this page's own location, and the steps from the browser it is open in
      (Chrome, Coc Coc, Edge, Brave, Opera, Vivaldi, Arc), so nothing is generated per machine. -->
 <style>
-  :root { --bg: #f6f4f0; --card: #fff; --ink: #24211d; --muted: #6b655c; --line: #e4dfd6; --accent: #1a73e8; --ok: #1e8e3e; --warn-bg: #fdf1e7; --warn-line: #e8b48a; }
+  :root { --bg: #F5F8FF; --card: #fff; --ink: #121F40; --muted: #50617D; --line: #D4DEEF; --accent: #0044EC; --ok: #1e8e3e; --warn-bg: #fdf1e7; --warn-line: #e8b48a; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #1d1b18; --card: #282521; --ink: #ece8e1; --muted: #a59e93; --line: #3a3732; --accent: #8ab4f8; --ok: #81c995; --warn-bg: #3a2c22; --warn-line: #8a5a3a; }
+    :root { --bg: #0C1429; --card: #131F39; --ink: #F4F7FF; --muted: #B8C8E7; --line: #314568; --accent: #96BBFF; --ok: #81c995; --warn-bg: #3a2c22; --warn-line: #8a5a3a; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
@@ -35,7 +35,17 @@
 </head>
 <body>
 <main>
-  <h1>Còn một bước: bật tiện ích trong <span id="bname">trình duyệt</span></h1>
+  <div style="display:flex;gap:12px;align-items:center;font-size:22px;font-weight:750"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="38" height="38" aria-hidden="true">
+<rect width="192" height="192" rx="32" fill="#0044EC"/>
+<path fill="#FFDF00" d="M127 72C140 92 131 108 124 111C77 129 92 180 140 179.5C187 179 195 126 156 111Q155 111 154 108C150 91 135 74 127 72Z"/>
+<path stroke="#280483" stroke-width="11" stroke-linecap="round" d="M122.5 136H160 M122.5 154H160"/>
+<path fill="#FFF" fill-rule="evenodd" d="M21.4 80C1 36 42 10 66.6 33.6C62 3 100 28 111 38C132 56 136 71 122 70C105 68 100 80 99 90C95 146 55 158 25 135C8 122 3 97 21.4 80Z
+M30 73.6C41 65 67 54 62.5 45.5C51 24 16 43 30 73.6Z
+M75 28C72 35 102 60 118 62C132 64 100 34 81 28Q76 26 75 28Z
+M15.3 96C24 88 29 90 35 97C42 105 46 92 55 97C62 100 61 110 71 107C79 103 85 111 88 118.5L84.5 126C81 125 79 116 71 119C65 121 61 120 57 111C50 99 46 111 37 109.5C31 109 31 99 24 100.5C20 101 18 105 13.8 105Q14 99 15.3 96Z
+M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 120 76 125 79.5 131.5L73 137C70 128 64 134 59 134C51 134 51 120 43 123C35 127 32 128 28 123C24 117 21 119 18 121Q16 118 14.8 113.5Z"/>
+</svg> Rót Lời</div>
+  <h1>Bật Rót Lời trong <span id="bname">trình duyệt</span></h1>
   <p class="lead">Bộ cài đã xong. Trình duyệt không cho chương trình nào tự bật một tiện ích ngoài cửa hàng (để chặn phần mềm độc hại), nên bạn làm 4 bước dưới đây một lần duy nhất, mất khoảng một phút.</p>
 
   <div class="warn" id="not-chromium" hidden>
@@ -56,7 +66,7 @@
       <div class="row"><code id="folder"></code><button data-copy="folder">Chép</button></div>
       <p class="note" id="pick-hint"></p>
     </li>
-    <li>Trang <b>Cài đặt</b> của tiện ích tự mở ra: dán khóa Gemini vào ô "Gemini API Key" (lấy miễn phí tại <a href="https://aistudio.google.com/apikey">Google AI Studio</a>; chưa có khóa vẫn dịch được bằng Google Dịch). Rồi ghim tiện ích lên thanh công cụ: <span id="pin-hint">bấm biểu tượng mảnh ghép, chọn ghim cạnh <b>Charlie Vietsub</b></span>.</li>
+    <li>Trang <b>Cài đặt</b> của tiện ích tự mở ra: dán khóa Gemini vào ô "Gemini API Key" (lấy miễn phí tại <a href="https://aistudio.google.com/apikey">Google AI Studio</a>; chưa có khóa vẫn dịch được bằng Google Dịch). Rồi ghim tiện ích lên thanh công cụ: <span id="pin-hint">bấm biểu tượng mảnh ghép, chọn ghim cạnh <b>Rót Lời</b></span>.</li>
   </ol>
   <p class="foot">Từ giờ không cần làm gì thêm: giọng đọc tự chạy mỗi khi bật máy, và bản mới tự được cài vào lần mở trình duyệt kế tiếp. Dùng nhiều trình duyệt thì làm lại 4 bước này trong từng trình duyệt, cùng một thư mục.</p>
 </main>
@@ -68,10 +78,10 @@
   const B = (() => {
     if (/Edg\//.test(ua)) return { name: "Edge", url: "edge://extensions",
       dev: "Ở cột bên trái trang vừa mở, bật <b>Chế độ nhà phát triển</b> (Developer mode). Cửa sổ hẹp thì bấm biểu tượng ☰ ở góc trên bên trái để hiện cột đó.",
-      pin: "bấm biểu tượng mảnh ghép trên thanh công cụ, rồi bấm hình con mắt cạnh <b>Charlie Vietsub</b>" };
+      pin: "bấm biểu tượng mảnh ghép trên thanh công cụ, rồi bấm hình con mắt cạnh <b>Rót Lời</b>" };
     if (/OPR\//.test(ua)) return { name: "Opera", url: "opera://extensions",
       dev: "Ở góc trên bên phải trang vừa mở, bật <b>Chế độ nhà phát triển</b> (Developer mode).",
-      pin: "bấm biểu tượng khối lập phương trên thanh công cụ, rồi bấm ghim cạnh <b>Charlie Vietsub</b>" };
+      pin: "bấm biểu tượng khối lập phương trên thanh công cụ, rồi bấm ghim cạnh <b>Rót Lời</b>" };
     if (/coc_coc_browser/i.test(ua)) return { name: "Cốc Cốc", url: "chrome://extensions" };
     if (navigator.brave && typeof navigator.brave.isBrave === "function") return { name: "Brave", url: "brave://extensions" };
     if (/Vivaldi/.test(ua + brands)) return { name: "Vivaldi", url: "vivaldi://extensions" };

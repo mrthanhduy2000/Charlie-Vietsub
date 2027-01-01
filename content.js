@@ -78,10 +78,10 @@ function cstToast(message, opts = {}) {
         const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
         box.style.cssText = `position:${inPlayer ? "absolute" : "fixed"};top:${inPlayer ? "58px" : "16px"};left:50%;transform:${still ? "translateX(-50%)" : "translate(-50%,-8px)"};
             max-width:min(620px,84%);display:flex;align-items:center;gap:12px;z-index:2147483001;
-            padding:11px 14px;border-radius:12px;background:rgba(40,38,34,.965);color:#ECE8E1;
+            padding:11px 14px;border-radius:12px;background:rgba(19,31,57,.965);color:#F4F7FF;
             font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
             box-shadow:0 18px 46px rgba(0,0,0,.5);
-            border:1px solid ${opts.warn ? "rgba(232,184,75,.55)" : "#3A3732"};opacity:0;
+            border:1px solid ${opts.warn ? "rgba(232,184,75,.55)" : "#314568"};opacity:0;
             transition:${still ? "opacity .25s" : "opacity .25s ease,transform .3s ease-out"}`;
         if (opts.warn) {
             // A warning is told apart by a mark as well as the amber border (colour alone is lost on some eyes)
@@ -99,7 +99,7 @@ function cstToast(message, opts = {}) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.textContent = opts.actionLabel;
-            btn.style.cssText = "flex-shrink:0;padding:6px 12px;border-radius:8px;border:none;background:#D97757;color:#FFFFFF;font:inherit;font-weight:500;cursor:pointer";
+            btn.style.cssText = "flex-shrink:0;padding:6px 12px;border-radius:8px;border:none;background:#0044EC;color:#FFFFFF;font:inherit;font-weight:500;cursor:pointer";
             btn.addEventListener("click", () => { box.remove(); try { opts.onAction(); } catch (e) { /* bỏ qua */ } });
             box.appendChild(btn);
         }
@@ -107,7 +107,7 @@ function cstToast(message, opts = {}) {
         close.type = "button";
         close.setAttribute("aria-label", "Đóng thông báo");
         close.textContent = "✕";
-        close.style.cssText = "flex-shrink:0;background:none;border:none;color:#A8A39A;font-size:13px;cursor:pointer;padding:2px 4px;border-radius:6px";
+        close.style.cssText = "flex-shrink:0;background:none;border:none;color:#B4C6E9;font-size:13px;cursor:pointer;padding:2px 4px;border-radius:6px";
         close.addEventListener("click", () => box.remove());
         box.appendChild(close);
         host.appendChild(box);
@@ -789,7 +789,7 @@ function logEngine(response, n, ctx) {
     if (response.engine === "gemini") {
         const fb = response.fallbackFrom ? `, ${response.fallbackFrom} không dùng được nên lùi sang model này` : "";
         console.log(`%c[AI Subtitle]%c 🤖 GEMINI (${response.model}) ${n} đoạn, ${response.latency}ms${response.fromCache ? " (bộ nhớ đệm)" : ""}${fb}${contextSummary(ctx)}`,
-            "background:#D97757;color:#fff;padding:2px 6px;border-radius:4px;font-weight:bold;", "color:#D97757;font-weight:bold;");
+            "background:#0044EC;color:#fff;padding:2px 6px;border-radius:4px;font-weight:bold;", "color:#0044EC;font-weight:bold;");
     } else if (/_fallback$/.test(response.engine)) {
         console.warn(`[AI Subtitle] ⚠️ Gemini lỗi ("${response.fallbackReason || "Không xác định"}"), dùng ${translationProviderLabel(response)} (không có ngữ cảnh)`);
         noteFallback(response.fallbackReason, n, response.fallbackDetail);
@@ -2376,7 +2376,7 @@ function csCreateButton() {
     const size = Math.max(26, Math.min(32, ctl.height - 16));
     const btn = kit.taoNut(document, {
         size,
-        title: "Dịch phụ đề & lồng tiếng tiếng Việt",
+        title: "Rót Lời · Dịch phụ đề và lồng tiếng",
         className: "cst-cs-btn",
         onClick: () => csOpenMenu(btn),
         onDblClick: () => { if (state.active) disableTranslation(); else enableTranslation(); }
@@ -2404,7 +2404,7 @@ function csCreateFloatingButton(kit) {
     if (existing && existing.isConnected) { csUpdateButton(); return existing; }
     const btn = kit.taoNut(document, {
         size: 28,
-        title: "Dịch phụ đề & lồng tiếng tiếng Việt",
+        title: "Rót Lời · Dịch phụ đề và lồng tiếng",
         className: "cst-cs-btn",
         onClick: () => csOpenMenu(btn),
         onDblClick: () => { if (state.active) disableTranslation(); else enableTranslation(); }
@@ -2437,7 +2437,7 @@ function csUpdateButton(status) {
                     : state.active && isDub ? "Đang bật phụ đề Việt và lồng tiếng"
                         : state.active ? "Đang bật phụ đề tiếng Việt"
                             : isDub ? "Đang lồng tiếng Việt"
-                                : "Dịch phụ đề & lồng tiếng tiếng Việt"
+                                : "Rót Lời · Dịch phụ đề và lồng tiếng"
     });
 }
 
@@ -2730,7 +2730,7 @@ function csOpenMenu(btn) {
 
     const menu = el("div", "cst-yt-menu");
     menu.setAttribute("role", "dialog");
-    menu.setAttribute("aria-label", "Dịch phụ đề và lồng tiếng");
+    menu.setAttribute("aria-label", "Rót Lời · Dịch phụ đề và lồng tiếng");
     menu.dataset.cstGen = CS_GEN;
     menu.dataset.cstTheme = state.uiTheme || "auto";
     menu.style.bottom = `${(csControlGroup() || { height: 48 }).height + 22}px`;
@@ -2740,7 +2740,7 @@ function csOpenMenu(btn) {
     mark.innerHTML = kit.MARK_SVG;
     mark.style.color = "#FFFFFF";
     head.appendChild(mark);
-    head.appendChild(el("span", "cst-menu-title", "Dịch & lồng tiếng Việt"));
+    head.appendChild(el("span", "cst-menu-title", "Rót Lời"));
     const x = el("button", "cst-menu-x", "✕");
     x.type = "button";
     x.setAttribute("aria-label", "Đóng");
@@ -3202,7 +3202,7 @@ function startCourseReader() {
 async function init() {
     await loadSettings();
     try { startCourseReader(); }
-    catch (e) { console.warn("Charlie: chưa mở được bài đọc", e.message); }
+    catch (e) { console.warn("Rót Lời: chưa mở được bài đọc", e.message); }
     finally { signalCourseReady(); }
 
     // Lắng nghe thay đổi cài đặt từ options để cập nhật ngay

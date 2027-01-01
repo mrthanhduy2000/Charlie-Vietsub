@@ -1,4 +1,6 @@
-# Handoff for 3.5.6
+# Rót Lời · 3.5.7
+- Brand source: icons/rot-loi.svg (083). See BRAND.md before changing marks.
+- Keep the Chrome path, repository, updater identifiers and old manifest aliases.
 
 ## UI and interaction
 - Keep the stage continuous at 646 and 756 CSS pixels of workspace width.
@@ -17,7 +19,7 @@
   native fullscreen, 200% zoom and VoiceOver on macOS. Do not treat harness
   screenshots or simulated narration as tests of real services.
 
-## Previous checks to carry forward
+## Pending checks
 - Standard Flash 3.8 prices changed Jan 1. Preserve historical USD. Check a
   mixed-model day in Settings against invoices. Timeouts may stay estimates.
 - reading.js owns article playback. See SUBTITLE.md for the position model.

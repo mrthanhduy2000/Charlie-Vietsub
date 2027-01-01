@@ -1,5 +1,5 @@
 #!/bin/bash
-# Cài (hoặc cập nhật) tiện ích "Dịch Phụ Đề & Lồng Tiếng AI" và máy chủ giọng VieNeu trên macOS.
+# Cài (hoặc cập nhật) tiện ích "Rót Lời" và máy chủ giọng VieNeu trên macOS.
 #   curl -fsSL https://raw.githubusercontent.com/mrthanhduy2000/Charlie-Vietsub/share/install-mac.sh | bash
 # Chạy lại bất cứ lúc nào để cập nhật: cài đặt và khóa API trong trình duyệt được giữ nguyên.
 # Gỡ bỏ:
@@ -15,7 +15,7 @@ set -euo pipefail
 # from stdin, and a child that reads stdin would otherwise swallow the rest of it.
 main() {
 REPO="mrthanhduy2000/Charlie-Vietsub"
-# The bundled Charlie runtime and its voice list are based on this upstream revision.
+# The bundled Rót Lời runtime and its voice list are based on this upstream revision.
 VIENEU_COMMIT="d350c63fceb0792d7b2db9a51d61cc040b1f8efa"
 EXT_DIR="${DPD_EXT_DIR:-$HOME/DichPhuDe}"
 VN_DIR="${DPD_VIENEU_DIR:-$HOME/VieNeu-TTS}"
@@ -58,7 +58,7 @@ is_extension() {
         [[ -f "$dir/$f" && ! -L "$dir/$f" ]] || return 1
     done
     name="$(plutil -extract name raw -o - "$dir/manifest.json" 2>/dev/null)" || return 1
-    [[ "$name" == 'Charlie Vietsub' || "$name" == 'Vietnamese Subtitle Translator (Coursera + YouTube)' ]] &&
+    [[ "$name" == 'Rót Lời' || "$name" == 'Charlie Vietsub' || "$name" == 'Vietnamese Subtitle Translator (Coursera + YouTube)' ]] &&
         [[ "$(plutil -extract background.service_worker raw -o - "$dir/manifest.json" 2>/dev/null)" == background.js ]]
 }
 is_managed_voice() {
@@ -186,7 +186,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     if own_shortcut; then rm -f "$UPD"; fi
     echo
     echo " ĐÃ GỠ XONG. Còn một bước: ở trang Tiện ích của trình duyệt (chrome://extensions,"
-    echo " Edge: edge://extensions), bấm \"Xóa\" trên thẻ \"Charlie Vietsub\"."
+    echo " Edge: edge://extensions), bấm \"Xóa\" trên thẻ \"Rót Lời\"."
     return 0
 fi
 
@@ -226,7 +226,7 @@ else
     ditto -x -k "$TMP/share.zip" "$TMP/share"
     SRC="$(find "$TMP/share" -mindepth 1 -maxdepth 1 -type d | head -1)"
 fi
-is_extension "$SRC/extension" || die "Gói tải về không có đủ tệp Charlie Vietsub."
+is_extension "$SRC/extension" || die "Gói tải về không có đủ tệp Rót Lời."
 [[ -z "$(find "$SRC/extension" -type l -print -quit)" ]] || die "Tiện ích chứa liên kết không hợp lệ."
 
 PAYLOAD="$SRC/extension/tools"
@@ -237,7 +237,7 @@ elif [[ -f "$SRC/vieneu/vieneu-runtime.zip" ]]; then
 fi
 [[ ! -L "$SRC/vieneu" && ! -L "$PAYLOAD" ]] || die "Thư mục gói giọng không hợp lệ."
 # Validate the included runtime before modifying an existing installation. Its base
-# revision can stay the same across Charlie releases, so always refresh the code.
+# revision can stay the same across Rót Lời releases, so always refresh the code.
 if [[ $WITH_VOICE == 1 ]]; then
     if [[ -e "$VN_DIR" ]] && ! is_managed_voice; then
         die "Thư mục $VN_DIR đã có sẵn nhưng không do bộ cài này tạo. Bộ cài không ghi đè nó."
@@ -247,10 +247,10 @@ if [[ $WITH_VOICE == 1 ]]; then
     fi
     RUNTIME="$PAYLOAD/vieneu-runtime.zip"
     SUM="$PAYLOAD/vieneu-runtime.sha256"
-    [[ -f "$RUNTIME" && ! -L "$RUNTIME" && -f "$SUM" && ! -L "$SUM" ]] || die "Bộ cài thiếu gói giọng Charlie. Hãy tải lại bộ cài đầy đủ."
+    [[ -f "$RUNTIME" && ! -L "$RUNTIME" && -f "$SUM" && ! -L "$SUM" ]] || die "Bộ cài thiếu gói giọng Rót Lời. Hãy tải lại bộ cài đầy đủ."
     EXPECTED="$(tr -d '\r\n' < "$SUM")"
     [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ && "$(shasum -a 256 < "$RUNTIME" | awk '{print $1}')" == "$EXPECTED" ]] \
-        || die "Gói giọng Charlie bị lỗi. Hãy tải lại bộ cài đầy đủ."
+        || die "Gói giọng Rót Lời bị lỗi. Hãy tải lại bộ cài đầy đủ."
     # Never extract links, absolute paths, parent segments or files outside the runtime.
     check_zip "$RUNTIME"
     zipinfo -1 "$RUNTIME" | awk '
@@ -261,7 +261,7 @@ if [[ $WITH_VOICE == 1 ]]; then
         $0 == "src/vieneu/_v3_turbo_engine/fp32_matrices.json" {next}
         $0 == "src/vieneu/_v3_turbo_engine/apple_arm64/_vieneu_shared.so" {next}
         {exit 1}
-    ' || die "Gói giọng Charlie chứa đường dẫn không hợp lệ."
+    ' || die "Gói giọng Rót Lời chứa đường dẫn không hợp lệ."
     ditto -x -k "$RUNTIME" "$TMP/runtime"
     while IFS= read -r f; do
         [[ ! -L "$VN_DIR/$f" ]] || die "Tệp giọng có liên kết ngoài thư mục cài."
@@ -323,7 +323,7 @@ if [[ $WITH_VOICE == 1 ]]; then
         UV="$TMP/uv-$ARCH-apple-darwin/uv"
     fi
 
-    say "Đang cài VieNeu tối ưu từ gói Charlie Vietsub..."
+    say "Đang cài VieNeu tối ưu từ gói Rót Lời..."
     mkdir -p "$VN_DIR"
     cp -R "$TMP/runtime/." "$VN_DIR/"
     printf '%s' "$VIENEU_COMMIT" > "$VN_DIR/$MARK"
@@ -360,7 +360,7 @@ print(int(bool(pin["release"].get("version")) or any(r.get("githubOnly") for r i
     fi
     if ! "$VN_DIR/.venv/bin/python" "$EXT_DIR/tools/vieneu-pin.py" --install --vieneu "$VN_DIR" </dev/null; then
         if [[ $REQUIRE_PIN == 1 ]]; then
-            die "Không cài được đúng mô hình giọng Charlie. Hãy kiểm tra bộ cài và dung lượng ổ đĩa rồi thử lại."
+            die "Không cài được đúng mô hình giọng Rót Lời. Hãy kiểm tra bộ cài và dung lượng ổ đĩa rồi thử lại."
         elif [[ -f "$VN_DIR/$PIN_MARK" ]]; then
             say "CẢNH BÁO: chưa tải được bản mô hình giọng mới. Giọng vẫn dùng bản đã khóa trước đó; bộ tự cập nhật sẽ thử lại sau."
         else
@@ -368,7 +368,7 @@ print(int(bool(pin["release"].get("version")) or any(r.get("githubOnly") for r i
         fi
     fi
     if [[ -f "$VN_DIR/$PIN_MARK" ]]; then PINNED=1; fi
-    if [[ $REQUIRE_PIN == 1 && $PINNED != 1 ]]; then die "Thiếu xác nhận mô hình giọng Charlie."; fi
+    if [[ $REQUIRE_PIN == 1 && $PINNED != 1 ]]; then die "Thiếu xác nhận mô hình giọng Rót Lời."; fi
 
     cat > "$VN_DIR/cst-start.command" <<EOF
 #!/bin/zsh
@@ -463,7 +463,7 @@ echo
 echo "=================================================================="
 if [[ $UPDATE == 1 ]]; then
     echo " ĐÃ CẬP NHẬT lên bản $VERSION. Thoát hẳn trình duyệt rồi mở lại là dùng bản mới"
-    echo " (hoặc bấm Tải lại trên thẻ \"Charlie Vietsub\" ở trang"
+    echo " (hoặc bấm Tải lại trên thẻ \"Rót Lời\" ở trang"
     echo " chrome://extensions). Đừng gỡ tiện ích rồi cài lại: sẽ mất cài đặt và khóa API."
 else
     echo " ĐÃ CÀI bản $VERSION. Còn một bước làm bằng tay trong trình duyệt: làm theo"

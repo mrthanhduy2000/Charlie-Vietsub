@@ -1,4 +1,4 @@
-"""Publish a prepared Charlie ONNX export. No training inputs or Git operations.
+"""Publish a prepared Rót Lời ONNX export. No training inputs or Git operations.
 
 Dry run by default. Put replacements under their pinned relative paths in an
 otherwise empty directory. --base-assets accepts a flat, previously downloaded
@@ -264,7 +264,7 @@ def prepare(root, args, stage, original):
         return None, []
     new_tag = tag(pin)
     require(new_tag != pin["release"]["tag"], "Release tag collision")
-    pin["note"] = "Charlie model. Modified ONNX snapshots use content revisions, not Hugging Face commits."
+    pin["note"] = "Rót Lời model. Modified ONNX snapshots use content revisions, not Hugging Face commits."
     # The running server can reproduce this from its own model receipt and
     # catalog, independently of a newer extension waiting to take effect.
     revision = "\n".join([r["revision"] for r in pin["repos"]] + [catalog["sha256"]])
@@ -274,7 +274,7 @@ def prepare(root, args, stage, original):
     (stage / MANIFEST).write_bytes((json.dumps(pin, ensure_ascii=False, indent=2) + "\n").encode())
     license_file = checked_path(root / "tools/share" / LICENSE, root)
     snapshot(license_file, stage / LICENSE)
-    notice = ["Charlie Vietsub • " + new_tag, "Apache License, Version 2.0. See " + LICENSE + ".",
+    notice = ["Rót Lời • " + new_tag, "Apache License, Version 2.0. See " + LICENSE + ".",
               "Copyright remains with the original authors. See vieneu-model.json for exact hashes.",
               "VieNeu-TTS by pnnbao97 (https://github.com/pnnbao97/VieNeu-TTS).",
               "MOSS-Audio-Tokenizer by the OpenMOSS team."]
@@ -282,7 +282,7 @@ def prepare(root, args, stage, original):
         original_rev = repo.get("upstreamRevision", repo["revision"])
         notice.append("https://huggingface.co/" + repo["repo"] + "/tree/" + original_rev)
         if repo.get("githubOnly"):
-            notice.append("MODIFIED by Charlie Vietsub. Local snapshot " + repo["revision"] + ".")
+            notice.append("MODIFIED by Rót Lời. Local snapshot " + repo["revision"] + ".")
     (stage / "NOTICE").write_bytes(("\n".join(notice) + "\n").encode())
     return pin, changed
 
@@ -322,7 +322,7 @@ def publish(stage, pin):
     else:
         refs = json.loads(gh("api", f"repos/{SLUG}/git/matching-refs/tags/{name}"))
         require(not any(r["ref"] == "refs/tags/" + name for r in refs), "Tag already exists")
-        gh("release", "create", name, "-R", SLUG, "--draft", "--title", "Charlie VieNeu " + name,
+        gh("release", "create", name, "-R", SLUG, "--draft", "--title", "Rót Lời • VieNeu " + name,
            "--notes-file", str(stage / "NOTICE"), *(str(path) for path in files))
         draft = matching_release(name)
         require(draft is not None, "Uploaded draft not found")
