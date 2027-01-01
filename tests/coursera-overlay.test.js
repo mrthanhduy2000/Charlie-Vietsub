@@ -576,3 +576,140 @@ test("VieNeu narration preloads just the next chunk, pauses and resumes without 
     voice.stop();
     assert.equal(audio[1].paused, true);
 });
+test("Reading cursor maps both ways within long paragraphs and stays stable as translations arrive", () => {
+    const { R } = readerEnv();
+    const rows = [{ text: "Short" }, { text: "This is longer" }];
+    const line = R.timeline(rows);
+    assert.deepEqual(plain(line.locate(.25)), [1, 0, 0]);
+    rows[1].value = "Mục tiêu và thời hạn. ".repeat(40);
+    for (let k = 0; k <= 1000; k++) {
+        const f = k / 1000;
+        assert.ok(Math.abs(line.position(...line.locate(f)) - f) < 1e-8);
+    }
+    assert.ok(line.locate(.9)[1] > 0);
+    assert.equal(line.start(1), .25);
+    assert.equal(line.times(1).elapsed, line.times(1).total);
+});
+
+test("A native mirror tolerates unavailable metadata, suppresses its own seeks and yields to manual scrubbing", () => {
+    const { R } = readerEnv();
+    const native = { duration: NaN, currentTime: 0, paused: true };
+    const sync = R.companion(() => native);
+    sync.write(.2);
+    assert.equal(native.currentTime, 0);
+    native.duration = 204.696;
+    sync.write(.5);
+    assert.equal(native.currentTime, 102.348);
+    assert.equal(sync.echo(native), true);
+    native.currentTime = 10;
+    native.seeking = true;
+    assert.equal(sync.echo(native), false);
+    sync.write(.7);
+    assert.equal(native.currentTime, 10);
+    native.paused = native.seeking = false;
+    sync.write(.9, true);
+    assert.equal(native.currentTime, 10);
+});
+
+function readingHarness(withAudio = true) {
+    const { S, R } = readerEnv(), { doc, element: el } = readerDoc();
+    const clips = [], saved = [], events = {};
+    const native = { tagName: "AUDIO", duration: 204.696, currentTime: 0, paused: true, pause() { this.paused = true; } };
+    S.removeEventListener = () => {};
+    S.innerHeight = 800;
+    S.chrome.storage.sync.set = async data => saved.push(data);
+    S.CST_DUB_PLAN = { adaptForSpeech: s => s };
+    S.CST_DUB_SPEECH = { vieneuText: s => s };
+    S.CST_DUB_AUDIO = { base64ToBytes: () => new Uint8Array(4) };
+    S.Blob = Blob;
+    S.Audio = class {
+        constructor() { this.currentTime = 0; this.duration = 10; clips.push(this); }
+        pause() { this.paused = true; }
+        async play() { this.paused = false; }
+        removeAttribute() {}
+        load() {}
+    };
+    doc.querySelectorAll = () => withAudio ? [native] : [];
+    doc.addEventListener = (name, fn) => { events[name] = fn; };
+    doc.removeEventListener = name => { delete events[name]; };
+    const svg = el("svg");
+    svg.width = svg.height = "16";
+    const a = el("a", "Một đoạn", svg);
+    a.href = "https://example.com";
+    svg.closest = sel => sel === "a[href]" ? a : null;
+    const source = el("div", el("p", a), el("p", "Hai đoạn"));
+    const reader = R.mount(source, { dead: () => false, auto: () => true, dual: () => false, title: () => "Article",
+        send: async () => ({ audio: "AA==" }), session: async () => ({}),
+        translate: async (_, ids) => ({ translations: ids.map(() => "Một đoạn") }), explain: String });
+    const ui = source.host.shadow;
+    for (const x of ui.querySelectorAll("span,div")) {
+        x.getBoundingClientRect = () => ({ top: 200, bottom: 225 });
+        x.scrollIntoView = () => {};
+    }
+    const button = name => ui.querySelectorAll("button").find(x => x.className === name);
+    const control = name => ui.querySelectorAll("span").find(x => x.className === name);
+    const emit = type => events[type]({ type, target: native });
+    return { native, events, emit, saved, clips, reader, ui, button, control, source };
+}
+
+test("A reading player mirrors progress, applies speed immediately and follows native playback silently", async () => {
+    const { native, events, emit, saved, clips, reader, ui, button, control, source } = readingHarness();
+    await new Promise(setImmediate);
+    assert.equal(source.hidden, true, "small external link icons must not duplicate the entire original");
+    button("play").click();
+    await new Promise(setImmediate);
+    assert.equal(clips[0].playbackRate, 1.25);
+    const speed = ui.querySelector("select");
+    speed.value = "1.75";
+    speed.change();
+    assert.equal(clips[0].playbackRate, 1.75);
+    assert.equal(saved[0].readingRate, 1.75);
+    clips[0].currentTime = 5;
+    clips[0].ontimeupdate();
+    assert.equal(native.currentTime, native.duration / 4);
+    assert.match(control("time").textContent, /0:51 \/ 3:24/);
+    emit("seeking");
+    assert.equal(clips[0].paused, false);
+    native.currentTime = .75 * native.duration;
+    emit("seeking");
+    await new Promise(setImmediate);
+    assert.equal(clips[0].paused, true);
+    assert.equal(clips[1].currentTime, 5);
+    assert.equal(clips[1].playbackRate, 1.75);
+    assert.equal(control("position").textContent, "Đoạn 2/2");
+    native.paused = false;
+    emit("play");
+    assert.equal(clips[1].paused, true);
+    native.currentTime = native.duration / 8;
+    emit("timeupdate");
+    assert.equal(control("position").textContent, "Đoạn 1/2");
+    button("play").click();
+    await new Promise(setImmediate);
+    assert.equal(native.paused, true);
+    assert.equal(clips[2].currentTime, 2.5);
+    reader.dispose();
+    assert.deepEqual(Object.keys(events), []);
+    assert.equal(clips[2].paused, true);
+});
+
+test("Reader seeks while paused without autoplay, supports articles without audio and replays after the end", async () => {
+    const { ui, button, control, clips, reader } = readingHarness(false);
+    await new Promise(setImmediate);
+    const seek = ui.querySelector("input");
+    seek.value = 7500;
+    seek.input();
+    seek.change();
+    assert.equal(clips.length, 0);
+    assert.equal(control("position").textContent, "Đoạn 2/2");
+    assert.doesNotMatch(control("time").textContent, /Gốc|NaN/);
+    button("play").click();
+    await new Promise(setImmediate);
+    assert.equal(clips[0].currentTime, 5);
+    clips[0].onended();
+    assert.equal(button("play").textContent, "Nghe lại");
+    button("play").click();
+    await new Promise(setImmediate);
+    assert.equal(clips[1].currentTime, 0);
+    assert.equal(control("position").textContent, "Đoạn 1/2");
+    reader.dispose();
+});

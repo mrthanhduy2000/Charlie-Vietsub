@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.4.6", luc: "02/01/2027", ten: "Theo dõi bài đọc và chỉnh tốc độ nghe",
+            y: [
+                "Thanh nghe tiếng Việt hiển thị đoạn hiện tại, thời gian, thanh tua và thời gian còn lại ước tính. Tốc độ mặc định là 1,25× và Charlie ghi nhớ lựa chọn từ 0,75× đến 2×.",
+                "Với bài có âm thanh gốc, Charlie cập nhật vị trí tương ứng trên thanh Coursera. Kéo thanh gốc để chuyển đoạn hoặc phát bản gốc để nghe tiếng Anh. Vị trí giữa hai bản là ước tính khi thiếu mốc lời đọc.",
+                "Thanh điều khiển nằm dưới trình phát của bài. Biểu tượng nhỏ trong liên kết không còn làm hiện cả bài gốc bên dưới bản dịch."
+            ]
+        },
+        {
             v: "3.4.5", luc: "01/01/2027", ten: "Dịch và nghe bài đọc Coursera bằng Charlie",
             y: [
                 "Charlie nhận diện bài đọc có hoặc không có âm thanh, dịch theo đoạn bằng Gemini và giữ cấu trúc đề mục, danh sách, bảng cùng liên kết.",

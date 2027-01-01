@@ -12,9 +12,12 @@ runs in the same world, reading `content.js`'s `state` and `CST_UI` directly (no
 
 The article reader discovers stable CML or article content on supported reading routes.
 It uses the common context session, budget and unit cache. Reading requests stop at
-Gemini errors instead of falling back to a third-party translator. Never derive cue
-timing from a page audio duration. VieNeu reads complete text in document order,
-keeping at most one next clip. Native play, navigation and disposal stop the reader.
+Gemini errors instead of falling back to a third-party translator. VieNeu plays complete clips and
+buffers at most one next clip. The reading transport maps a weighted source-text
+cursor to the paused article audio and accepts native seeks. This is an approximate
+position, never a subtitle cue or a deadline. Native play takes over without mixing.
+Measure clip durations when available and estimate missing durations for the remaining
+time. Reading speed is independent of video dubbing. Navigation stops the reader.
 Original mode restores the host DOM. Do not target tests, forums or submissions.
 
 ## Coursera flow (`content.js`)
