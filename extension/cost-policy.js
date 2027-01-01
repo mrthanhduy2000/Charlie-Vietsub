@@ -91,6 +91,7 @@
                 : `mở ${LOCAL_TTS.startScript}`;
         },
         defaultVoice: "Mỹ Duyên",
+        readingVoice: "Kim Thanh",
         defaultVoice2: "Thái Sơn",
         // Voices for the third to fifth speaker of a conversation (2.5.2, dub-engine castVoices):
         // the first free one of the speaker's gender, the main voice's region first. "Adam bựa" is

@@ -134,6 +134,49 @@
         return batches;
     }
 
+    // Rank whole utterances together so the last take is not a stranded
+    // word. Only split on whitespace, never rewrite the displayed paragraph.
+    function speechChunks(value) {
+        const s = clean(value);
+        if (!s) return [];
+        const words = s.split(" ");
+        if (s.length <= 210 && words.length <= 42) return [s];
+        const prosody = root.CST_DUB_PROSODY;
+        if (!prosody || words.some(w => w.length > 240)) return split(s, 210);
+        const a = prosody.analyze(s);
+        if (a.words.length !== words.length) return split(s, 210);
+        const n = words.length;
+        const costs = Array(n + 1).fill(Infinity), next = [];
+        costs[n] = 0;
+        for (let i = n - 1; i >= 0; i--) {
+            let chars = 0, count = 0;
+            for (let j = i; j < n; j++) {
+                chars += words[j].length + (j > i ? 1 : 0);
+                count += Math.max(1, a.words[j].syl || 1);
+                if (j > i && (chars > 240 || count > 52)) break;
+                const g = a.gaps[j];
+                const cut = !g ? 0 : g.unit || g.inWord ? 500 : g.punct === "sentence" ? 0 :
+                    g.punct ? 6 : g.value < 0 ? 100 : 20 - 6 * Math.min(1, g.value);
+                const cost = 8 + cut + Math.pow((count - 30) / 9, 2) + (count < 6 ? 15 : 0) + costs[j + 1];
+                if (cost < costs[i]) { costs[i] = cost; next[i] = j + 1; }
+            }
+        }
+        const out = [];
+        for (let i = 0; i < n; i = next[i]) out.push(words.slice(i, next[i]).join(" "));
+        return out;
+    }
+
+    function readingScript(row, k) {
+        const speech = root.CST_DUB_SPEECH, prosody = root.CST_DUB_PROSODY;
+        const text = root.CST_DUB_PLAN.adaptForSpeech(row.speech[k]);
+        if (!prosody || !speech.render) return { text, speak: speech.vieneuText(text, { source: row.text }) };
+        const final = k + 1 === row.speech.length;
+        const marked = /[.,;:!?…]["”’')\]]*$/u.test(text) ? text : text + (final ? "." : ",");
+        const script = prosody.breathText(marked);
+        const speak = speech.render(script, { source: row.text || "" }).text.replace(/[\u0000-\u001F\u007F]/gu, " ");
+        return { text: script, speak, breath: prosody.breathAdded(marked) };
+    }
+
     const clamp = x => Math.min(1, Math.max(0, Number(x) || 0));
     const speeds = [0.75, 1, 1.1, 1.25, 1.4, 1.5, 1.75, 2];
     const clock = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
@@ -161,7 +204,7 @@
             const r = rows[i];
             if (r.value && r.spoken !== r.value) {
                 r.spoken = r.value;
-                r.speech = split(r.value, 210);
+                r.speech = speechChunks(r.value);
                 r.parts = scale(r.speech);
                 r.lengths = r.speech.map(s => Math.max(1, weight(s) / 3.6));
             }
@@ -261,10 +304,9 @@
             if (!row?.value) return null;
             line.prepare(i);
             const token = job = "read-" + crypto.randomUUID();
-            const text = root.CST_DUB_PLAN.adaptForSpeech(row.speech[k]);
-            const speak = root.CST_DUB_SPEECH.vieneuText(text);
+            const script = readingScript(row, k);
             const promise = send({ action: "synthesizeSpeech", engine: root.CST_COST.LOCAL_TTS.id,
-                voice: config.dubLocalVoice || root.CST_COST.LOCAL_TTS.defaultVoice, text, speak, jobId: token })
+                voice: config.dubLocalVoice || root.CST_COST.LOCAL_TTS.readingVoice, ...script, jobId: token })
                 .catch(() => null).finally(() => { if (job === token) job = null; });
             return { i, k, promise };
         }
@@ -346,6 +388,13 @@
                 notify();
             }
         }
+        function changeVoice() {
+            config = null;
+            if (["original", "idle", "ended"].includes(state)) return;
+            // Never reuse a prefetched clip from a different speaker. Re-read
+            // the current phrase since a different voice has different timing.
+            seek(line.position(index, part, 0));
+        }
         function jump(i) {
             seek(line.start(Math.min(Math.max(0, i), rows.length - 1)), true);
         }
@@ -379,7 +428,7 @@
                 play();
             }
         }
-        return { toggle, jump, seek, stop, follow, setRate, times: f => line.times(f),
+        return { toggle, jump, seek, stop, follow, setRate, changeVoice, times: f => line.times(f),
             get cursor() { return cursor; }, get rate() { return speed; },
             get index() { return index; }, get state() { return state; },
             progress() { if (state === "waiting" && rows[index]?.value) play(); } };
@@ -403,7 +452,8 @@
         button.play{background:var(--accent);color:white;min-width:118px;border-radius:24px;padding:9px 12px}
         button.play:hover{filter:brightness(1.12)}button:disabled{cursor:default;opacity:.4}
         .step{width:32px;padding:0;font-size:18px}.speed{background:var(--bg);padding:5px 6px;color:var(--ink)}
-        .speed option{background:var(--paper)}.time{font-size:13px;white-space:nowrap}
+        .speaker{max-width:125px;background:var(--bg);color:var(--ink);font-size:13px;padding:4px 6px}
+        .speaker option,.speed option{background:var(--paper)}.time{font-size:13px;white-space:nowrap}
         .seek{flex:1;min-width:64px;cursor:pointer;height:28px;margin:0;accent-color:var(--fill)}
         .info,.left{font-size:12px;color:var(--quiet);overflow-wrap:anywhere}.info{display:block;margin-top:5px}
         :focus-visible{outline:3px solid var(--fill);outline-offset:2px}
@@ -420,6 +470,7 @@
         th{background:var(--bg);color:var(--ink)}pre{overflow:auto}
         @media(prefers-color-scheme:dark){:host{--bg:#1e304b;--ink:#f1f6ff;--line:#354c68;--accent:#205abf;
             --quiet:#b1c4df;--paper:#101b2c;--fill:#83b6ff;color-scheme:dark}}
+        @container(max-width:750px){.left{display:none}}
         @container(max-width:680px){.tools{padding:8px 10px}.controls,.top{gap:4px}.left{display:none}
             .controls{flex-wrap:wrap}.seek{order:2;flex-basis:50%}.time{order:3}.speed{margin-left:auto}
             .modes button{padding:4px 6px}.top strong{font-size:13px}}
@@ -445,7 +496,7 @@
         info.setAttribute("role", "status");
         const top = node("div", "top"), modes = node("div", "modes"), controls = node("div", "controls");
         const position = node("span", "position"), left = node("span", "left"), time = node("span", "time");
-        top.append(node("strong", "", "Charlie"), position, left, modes);
+        top.append(node("strong", "", "Charlie"), position, left);
         tools.append(top, controls, info);
         tree.append(node("style", "", styles), tools, article);
         const { rows, units } = build(doc, source, article);
@@ -477,10 +528,32 @@
             return candidates.length === 1 ? candidates[0] : null;
         });
         const live = () => !disposed && !api.dead() && source.isConnected && host.isConnected && location.pathname === path;
+        const local = root.CST_COST.LOCAL_TTS;
+        const speaker = node("select", "speaker");
+        speaker.setAttribute("aria-label", "Giọng đọc bài");
+        speaker.title = "Chọn giọng đọc bài, lưu riêng với video";
+        for (const v of local.voices) {
+            const option = node("option", "", v.id);
+            option.value = v.id;
+            option.title = [v.gender, v.region, v.style].join(" · ");
+            speaker.append(option);
+        }
+        speaker.value = local.readingVoice;
+        top.append(speaker, modes);
+        let choseVoice = false;
+        const preferred = chrome.storage.sync.get({ readingVoice: local.readingVoice, dubVolume: 1 }).then(saved => {
+            if (!choseVoice && local.voices.some(v => v.id === saved.readingVoice)) speaker.value = saved.readingVoice;
+            return saved.dubVolume;
+        }).catch(() => 1);
         const voice = narrator({
             rows, live, sync, tick, notify: update, send: api.send, pending: () => busy,
-            settings: () => chrome.storage.sync.get({ dubLocalVoice: "", dubVolume: 1 }),
+            settings: async () => ({ dubVolume: await preferred, dubLocalVoice: speaker.value }),
             media: () => sync.audio() ? [sync.audio()] : []
+        });
+        speaker.addEventListener("change", () => {
+            choseVoice = true;
+            chrome.storage.sync.set({ readingVoice: speaker.value }).catch(() => {});
+            voice.changeVoice();
         });
         const button = (label, fn, cls, parent = controls) => {
             const b = node("button", cls, label);
@@ -567,7 +640,7 @@
             article.hidden = !active;
             article.className = mode;
             showSource(!active || hasAssets);
-            controls.hidden = position.hidden = left.hidden = !active;
+            controls.hidden = position.hidden = left.hidden = speaker.hidden = !active;
             position.textContent = "Đoạn " + (voice.index + 1) + "/" + rows.length;
             stop.hidden = !listening || voice.state === "original";
             tick();
@@ -764,5 +837,5 @@
             dispose() { clearInterval(timer); clear(); }
         };
     }
-    root.CST_READING = { watch, mount, find, lessonPath, build, split, windows, narrator, passthrough, timeline, companion };
+    root.CST_READING = { watch, mount, find, lessonPath, build, split, windows, narrator, passthrough, timeline, companion, speechChunks, readingScript };
 })(globalThis);

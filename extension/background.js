@@ -1805,16 +1805,15 @@ async function synthesizeLocalOnce(req, text, parts, signal, queuedAt = Date.now
         localMarkWarm();
         track(metaOf(req), { localSec: audioSec });
         const mime = `audio/L16;rate=${sr}`;
+        const breath = Array.isArray(req.breath) ? req.breath.filter(i => Number.isInteger(i) && i >= 0).slice(0, 64) : undefined;
         if (!parts) {
             // Nghe thử trong Cài đặt: cùng cách xử lý như khi lồng tiếng (rút khoảng lặng dài)
-            const one = splitTtsAudio(bytes, mime, sr, [{ key: "_", weight: 1 }], { maxPause: LOCAL.maxPause, text, clean: true, hpHz: localHighPass(req.voice) });
+            const one = splitTtsAudio(bytes, mime, sr, [{ key: "_", weight: 1 }], { maxPause: LOCAL.maxPause, text, breath, clean: true, hpHz: localHighPass(req.voice) });
             timing.processingMs = Date.now() - generatedAt;
             return { ok: true, audio: bytesToBase64(one[0].wav), mimeType: "audio/wav", sampleRate: sr, model: LOCAL.model, timing };
         }
         // Câu dày chữ: engine xin khoảng nghỉ ngắn hơn (không bỏ chữ); giới hạn trong [0,1 ; mặc định]
         const maxPause = req.maxPause ? Math.max(0.1, Math.min(LOCAL.maxPause, Number(req.maxPause) || LOCAL.maxPause)) : LOCAL.maxPause;
-        // (2.1.8) word indices of the breathing commas in text: kept at a breath's length
-        const breath = Array.isArray(req.breath) ? req.breath.filter(i => Number.isInteger(i) && i >= 0).slice(0, 64) : undefined;
         // (BACKLOG 48) a line much shorter than its slot: seconds its punctuation pauses may grow by
         // (never for a dense line, which asks for short pauses)
         const slack = !req.maxPause && Number(req.slack) > 0 ? Math.min(2, Number(req.slack)) : 0;
