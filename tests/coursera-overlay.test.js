@@ -613,7 +613,7 @@ test("A native mirror tolerates unavailable metadata, suppresses its own seeks a
 
 function readingHarness(withAudio = true) {
     const { S, R } = readerEnv(), { doc, element: el } = readerDoc();
-    const clips = [], saved = [], events = {};
+    const clips = [], saved = [], events = {}, requests = [];
     const native = { tagName: "AUDIO", duration: 204.696, currentTime: 0, paused: true, pause() { this.paused = true; } };
     S.removeEventListener = () => {};
     S.innerHeight = 800;
@@ -639,7 +639,7 @@ function readingHarness(withAudio = true) {
     svg.closest = sel => sel === "a[href]" ? a : null;
     const source = el("div", el("p", a), el("p", "Hai đoạn"));
     const reader = R.mount(source, { dead: () => false, auto: () => true, dual: () => false, title: () => "Article",
-        send: async () => ({ audio: "AA==" }), session: async () => ({}),
+        send: async request => { requests.push(request); return { audio: "AA==" }; }, session: async () => ({}),
         translate: async (_, ids) => ({ translations: ids.map(() => "Một đoạn") }), explain: String });
     const ui = source.host.shadow;
     for (const x of ui.querySelectorAll("span,div")) {
@@ -649,7 +649,7 @@ function readingHarness(withAudio = true) {
     const button = name => ui.querySelectorAll("button").find(x => x.className === name);
     const control = name => ui.querySelectorAll("span").find(x => x.className === name);
     const emit = type => events[type]({ type, target: native });
-    return { native, events, emit, saved, clips, reader, ui, button, control, source };
+    return { native, events, emit, saved, clips, reader, ui, button, control, source, requests };
 }
 
 test("A reading player mirrors progress, applies speed immediately and follows native playback silently", async () => {
@@ -659,7 +659,7 @@ test("A reading player mirrors progress, applies speed immediately and follows n
     button("play").click();
     await new Promise(setImmediate);
     assert.equal(clips[0].playbackRate, 1.25);
-    const speed = ui.querySelector("select");
+    const speed = ui.querySelectorAll("select").find(x => x.className === "speed");
     speed.value = "1.75";
     speed.change();
     assert.equal(clips[0].playbackRate, 1.75);
@@ -712,4 +712,50 @@ test("Reader seeks while paused without autoplay, supports articles without audi
     assert.equal(clips[1].currentTime, 0);
     assert.equal(control("position").textContent, "Đoạn 1/2");
     reader.dispose();
+});
+
+test("The article preset is Kim Thanh and changing it retires the old lookahead without touching video voices", async () => {
+    const { ui, button, clips, requests, saved, reader } = readingHarness();
+    await new Promise(setImmediate);
+    const select = ui.querySelectorAll("select").find(s => s.className === "speaker");
+    assert.equal(select.value, "Kim Thanh");
+    button("play").click();
+    await new Promise(setImmediate);
+    assert.deepEqual(requests.map(r => r.voice), ["Kim Thanh", "Kim Thanh"]);
+    select.value = "Mỹ Duyên";
+    select.change();
+    await new Promise(setImmediate);
+    assert.deepEqual(plain(saved), [{ readingVoice: "Mỹ Duyên" }]);
+    assert.equal(clips[0].paused, true);
+    assert.deepEqual(requests.slice(-2).map(r => r.voice), ["Mỹ Duyên", "Mỹ Duyên"]);
+    clips.at(-1).onended();
+    await new Promise(setImmediate);
+    assert.equal(requests.length, 4);
+    reader.dispose();
+});
+
+test("Reading scripts preserve full paragraphs, punctuation and names, with no forced mid-unit stops on the prosody fixtures", () => {
+    const { S } = env(["dub-planner.js", "dub-prosody.js", "dub-speech.js", "reading.js"]);
+    const R = S.CST_READING;
+    const corpus = Object.values(require("./prosody-corpus.js")).flat().map(x => x[2].replace(/ [|/] /gu, " "));
+    const heading = R.readingScript({ text: "A choice", speech: ["Một lựa chọn"] }, 0);
+    assert.equal(heading.text, "Một lựa chọn.");
+    assert.ok(Array.isArray(heading.breath));
+    for (let i = 0; i < corpus.length; i++) {
+        const s = corpus.slice(i, i + 5).join(" ");
+        const chunks = R.speechChunks(s);
+        assert.equal(chunks.join(" "), s);
+        assert.ok(chunks.every(c => c.length <= 240));
+        const gaps = S.CST_DUB_PROSODY.analyze(s).gaps;
+        let offset = 0;
+        for (const c of chunks.slice(0, -1)) {
+            offset += c.split(" ").length;
+            const g = gaps[offset - 1];
+            assert.ok(!g.unit && !g.inWord && g.value >= 0, c);
+        }
+    }
+    const sentence = "Mục tiêu của Nguyễn Văn An là dành được 25 triệu đồng, để dành cho chi phí học tập và đầu tư trong tương lai, ";
+    const parts = R.speechChunks(sentence.repeat(6).trim());
+    assert.equal(parts.join(" "), sentence.repeat(6).trim());
+    assert.ok(parts.every(c => !/(Nguyễn|Nguyễn Văn|25|25 triệu)$/u.test(c)));
 });

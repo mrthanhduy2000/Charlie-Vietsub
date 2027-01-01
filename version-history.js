@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.4.7", luc: "02/01/2027", ten: "Nghe bài đọc bằng giọng Kim Thanh",
+            y: [
+                "Charlie mặc định dùng Kim Thanh cho bài đọc. Đổi giọng ngay trên thanh nghe và lưu riêng với giọng lồng tiếng video.",
+                "Đoạn dài ưu tiên ngắt ở cuối câu và giữa các cụm nghĩa. Giữ nguyên nội dung, thêm nhịp nghỉ cho giọng đọc và dùng văn bản gốc khi phát âm tên riêng."
+            ]
+        },
+        {
             v: "3.4.6", luc: "02/01/2027", ten: "Theo dõi bài đọc và chỉnh tốc độ nghe",
             y: [
                 "Thanh nghe tiếng Việt hiển thị đoạn hiện tại, thời gian, thanh tua và thời gian còn lại ước tính. Tốc độ mặc định là 1,25× và Charlie ghi nhớ lựa chọn từ 0,75× đến 2×.",

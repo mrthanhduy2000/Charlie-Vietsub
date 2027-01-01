@@ -17,7 +17,9 @@ buffers at most one next clip. The reading transport maps a weighted source-text
 cursor to the paused article audio and accepts native seeks. This is an approximate
 position, never a subtitle cue or a deadline. Native play takes over without mixing.
 Measure clip durations when available and estimate missing durations for the remaining
-time. Reading speed is independent of video dubbing. Navigation stops the reader.
+time. Reading speed and voice (readingRate, readingVoice) are independent
+of video dubbing. The reader uses the catalogue reading preset by default and
+ranks phrase boundaries with the existing prosody model before synthesis. Navigation stops the reader.
 Original mode restores the host DOM. Do not target tests, forums or submissions.
 
 ## Coursera flow (`content.js`)

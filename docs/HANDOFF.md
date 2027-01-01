@@ -1,11 +1,11 @@
-# Handoff for 3.4.6
+# Handoff for 3.4.7
 
 ## Coursera readings
 - reading.js owns article playback. See SUBTITLE.md for the position model.
-- Check a long reading and a short reading after Reload. Scroll past the header
-  and ensure the original player leaves all Charlie controls accessible.
-- Seek on each bar, pause during speech, switch to the original, then return.
+- Confirmed sticky controls and two-way seeks on short and long readings.
   The original position is approximate. Never clip the voice to that duration.
+- Check the separate reading voice, pronunciation of names and clause rhythm.
+  Test changes during playback and confirm the next clip uses the same preset.
 - Verify rate changes, saved rate, native takeover and navigation in Chrome.
 - Keep automatic Vietnamese out of English lectures. Check worker recovery.
 
