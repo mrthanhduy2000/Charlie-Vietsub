@@ -1029,6 +1029,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             aiKeyStatus.textContent = "Đang kiểm tra kết nối với Gemini…";
             setGemTrack("testing");
             setReadyChip("readyGemini", "pending", "Đang kiểm tra khóa");
+            if (saveTimer || key !== savedKey) void saveNow();
             const r = await bgSend({ action: "testKey", key, model });
             testAiKeyBtn.disabled = false;
             if (keepFocus && document.activeElement === document.body) testAiKeyBtn.focus({ preventScroll: true });
@@ -1038,7 +1039,9 @@ document.addEventListener("DOMContentLoaded", async () => {
                 renderReadiness();
                 return;
             }
+            ++checkRevision;
             geminiTest = { key, model, ok: !!(r && r.ok) };
+            if (r) void window.CST_GEMINI_CHECK?.remember(key, model, r.ok);
             renderReadiness();
             const skipped = r && r.skipped && r.skipped.length
                 ? `<br>• Mô hình không dùng được với khóa này: <b>${r.skipped.map(x => esc(COST.modelLabel(x))).join(", ")}</b>` : "";
@@ -1508,8 +1511,20 @@ document.addEventListener("DOMContentLoaded", async () => {
         dubLocalVoice: "", dubLocalVoice2: ""
     });
 
-    // ---- Service status in the sidebar. Gemini is "ready" only for the key that passed the last
-    // check in this page visit (nothing is stored); VieNeu follows the server check below ----
+    // Saved and verified are different states. Restore only a matching explicit check.
+    let savedKey = String(savedAi.geminiApiKey || "").trim();
+    let checkRevision = 0;
+    async function restoreCheck() {
+        const key = geminiKeyInput?.value.trim() || "";
+        const model = getEffectiveModel();
+        const revision = ++checkRevision;
+        if (!key || !window.CST_GEMINI_CHECK) return;
+        const ok = await window.CST_GEMINI_CHECK.read(key, model);
+        if (revision !== checkRevision || key !== geminiKeyInput.value.trim() || model !== getEffectiveModel()) return;
+        if (geminiTest?.key === key && geminiTest.model === model && geminiTest.ok === ok) return;
+        geminiTest = ok == null ? null : { key, model, ok, restored: true };
+        renderReadiness();
+    }
     let geminiTest = null; // { key, model, ok } of the last "Kiểm tra" click
     let vieneuRunning = null; // null until the first server check answers
     const readyChips = document.querySelectorAll(".ready-chip[data-goto]");
@@ -1548,9 +1563,13 @@ document.addEventListener("DOMContentLoaded", async () => {
             setReadyChip("readyGemini", "pending", "Đang kiểm tra khóa");
             setGemTrack("testing");
         } else if (geminiTest && geminiTest.key === key && geminiTest.model === getEffectiveModel()) {
-            setReadyChip("readyGemini", geminiTest.ok ? "ok" : "err", geminiTest.ok ? "Gọi được Gemini" : "Chưa gọi được Gemini");
+            setReadyChip("readyGemini", geminiTest.ok ? "ok" : "err", geminiTest.ok ? (geminiTest.restored ? "Đã kiểm tra thành công" : "Gọi được Gemini") : "Lần kiểm tra chưa thành công");
             setGemTrack(geminiTest.ok ? "ok" : "err", !geminiTest.ok);
-        } else { setReadyChip("readyGemini", "warn", "Có khóa, chưa kiểm tra"); setGemTrack("warn"); }
+        } else {
+            const saved = key === savedKey;
+            setReadyChip("readyGemini", saved ? "saved" : "warn", saved ? "Đã lưu khóa" : "Khóa chưa lưu");
+            setGemTrack("warn");
+        }
         if (vieneuRunning === null) setReadyChip("readyVieneu", "pending", "Đang kiểm tra máy chủ");
         else if (!vieneuRunning && autoDubBox && !autoDubBox.checked) setReadyChip("readyVieneu", "off", "Đang tắt lồng tiếng");
         else setReadyChip("readyVieneu", vieneuRunning ? "ok" : "err", vieneuRunning ? "Đang chạy trên máy này" : "Chưa sẵn sàng");
@@ -1565,6 +1584,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     optUseAiBox?.addEventListener("change", renderReadiness);
     autoDubBox?.addEventListener("change", renderReadiness);
     renderReadiness();
+    void restoreCheck();
 
     // ---- Giọng Việt trên máy (VieNeu): danh sách giọng theo vùng + trạng thái máy chủ ----
     const LOCAL = COST.LOCAL_TTS;
@@ -1832,6 +1852,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                 const result = await bgSend({ action: "settingsPatch", values });
                 if (!result || !result.ok) throw new Error(result?.error || "Chưa kết nối được với Rót Lời. Hãy nạp lại tiện ích rồi thử lại.");
                 lastSaved = JSON.stringify(data);
+                if ("geminiApiKey" in values) {
+                    savedKey = values.geminiApiKey;
+                    renderReadiness();
+                }
                 flashStatus("Đã lưu thay đổi");
                 return true;
             } catch (e) {
@@ -1857,7 +1881,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     $("retrySave").addEventListener("click", () => saveNow());
     const area = document.querySelector(".content-area") || document.body;
     // backup controls are not settings: ticking "include the key" must not rewrite every key
-    const saveUnlessBackup = e => { if (!(e.target && e.target.dataset && e.target.dataset.noSave)) scheduleSave(); };
+    const saveUnlessBackup = e => {
+        if (e.target && e.target.dataset && e.target.dataset.noSave) return;
+        // Dispatch a complete pasted credential immediately, without writing each keystroke.
+        if (e.target === geminiKeyInput && (e.inputType === "insertFromPaste" || e.type === "change")) {
+            void saveNow();
+        } else scheduleSave();
+    };
     area.addEventListener("input", saveUnlessBackup, true);
     area.addEventListener("change", saveUnlessBackup, true);
     document.addEventListener("click", e => {
@@ -2201,6 +2231,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // Giá trị ban đầu coi như đã lưu (tránh ghi thừa khi vừa mở trang)
     lastSaved = JSON.stringify(collectSettings());
+    // Prevent an edit during async initialization from becoming the saved baseline.
+    if (geminiKeyInput) geminiKeyInput.disabled = false;
+    if (testAiKeyBtn) testAiKeyBtn.disabled = false;
 
     // Refresh clean controls without disturbing local edits awaiting autosave. The baseline
     // follows only fields reflected into the form, so unrelated future saves remain patches.
@@ -2292,7 +2325,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (volValue && volSlider) volValue.textContent = `${volSlider.value}%`;
     }
     chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes.geminiLastCheck) void restoreCheck();
         if (area !== "sync") return;
+        if (changes.geminiApiKey) savedKey = String(changes.geminiApiKey.newValue || "").trim();
         if (changes.uiTheme) {
             veTheme();
             if (retryTheme.getAttribute("aria-busy") !== "true" && changes.uiTheme.newValue === window.CST_THEME?.get()) themeNotice.hidden = true;
@@ -2301,6 +2336,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if ((changes.geminiApiKey && changes.geminiApiKey.newValue !== geminiKeyInput?.value) ||
             (changes.geminiModel && changes.geminiModel.newValue !== getEffectiveModel())) clearKeyResult();
         syncExternalSettings(changes);
+        if (changes.geminiApiKey || changes.geminiModel) void restoreCheck();
     });
 
     let highlighted, clearHighlight;

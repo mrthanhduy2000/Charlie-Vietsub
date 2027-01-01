@@ -260,6 +260,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     try {
         chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === "local" && changes.geminiLastCheck) veSanSang();
             if (area !== "sync") return;
             for (const key of Object.keys(changes)) {
                 if (failed.delete(key)) showRecovery();
@@ -275,7 +276,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (changes.originalFirst) origFirstBox.checked = !!changes.originalFirst.newValue;
             if (changes.dualMode || changes.originalFirst) updateSubOptions();
             if (changes.dubEnabled) dubbingBox.checked = changes.dubEnabled.newValue !== false;
-            if (changes.dubEnabled || changes.geminiApiKey || changes.useAi || changes.dubSystemFallback || changes.costMode || changes.dubMaxRate) veSanSang();
+            if (changes.dubEnabled || changes.geminiApiKey || changes.geminiModel || changes.useAi || changes.dubSystemFallback || changes.costMode || changes.dubMaxRate) veSanSang();
         });
     } catch (e) { /* ngoài tiện ích */ }
 
@@ -623,7 +624,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             box.hidden = false;
         };
         try {
-            const ai = await chrome.storage.sync.get({ geminiApiKey: "", useAi: true, dubSystemFallback: true, costMode: "balanced", dubMaxRate: 0 });
+            const ai = await chrome.storage.sync.get({ geminiApiKey: "", geminiModel: "auto", useAi: true, dubSystemFallback: true, costMode: "balanced", dubMaxRate: 0 });
             if (seq !== readySeq) return;
             const modeHint = document.getElementById("dubModeHint");
             mode = ai.costMode;
@@ -638,7 +639,13 @@ document.addEventListener("DOMContentLoaded", async () => {
             paidTranslation = ai.useAi !== false && hasKey;
             updateCostWarning();
             if (ai.useAi === false) chips.push({ state: "off", label: "Google Dịch" });
-            else if (hasKey) chips.push({ state: "off", label: "Gemini có khóa, chưa kiểm tra" });
+            else if (hasKey) {
+                const ok = await window.CST_GEMINI_CHECK?.read(ai.geminiApiKey, ai.geminiModel);
+                if (seq !== readySeq) return;
+                chips.push(ok === true ? { state: "ok", label: "Gemini đã kiểm tra" }
+                    : ok === false ? { state: "todo", label: "Kiểm tra lại Gemini" }
+                    : { state: "off", label: "Đã lưu khóa Gemini" });
+            }
             else chips.push({ state: "todo", label: "Thiếu khóa Gemini" });
             paint();
             const needKey = ai.useAi !== false && !hasKey;

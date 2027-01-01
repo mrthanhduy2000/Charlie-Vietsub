@@ -132,6 +132,7 @@
             }
             if (started !== revision) return;
             hasKey = true;
+            void window.CST_GEMINI_CHECK?.remember(key, "auto", true);
             input.value = "";
             setEditor(false);
             setStatus(keyStatus, "ok", "Đã lưu khóa. Gemini hoạt động" + (result.model ? " với " + result.model : "") + ".");
