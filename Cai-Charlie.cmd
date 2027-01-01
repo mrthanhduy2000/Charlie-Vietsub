@@ -3,7 +3,7 @@ setlocal DisableDelayedExpansion
 set "DPD_SRC=%~dp0."
 set "DPD_UNINSTALL="
 if not exist "%DPD_SRC%\extension\manifest.json" (
-    echo Hay giai nen toan bo goi Charlie Vietsub truoc khi cai.
+    echo Hay giai nen toan bo goi Rot Loi truoc khi cai.
     pause
     exit /b 1
 )

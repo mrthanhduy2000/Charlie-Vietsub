@@ -2046,7 +2046,7 @@ function ytCapNhatTrangThaiNutThanhDieuKhien() {
             : yt.active && isDub ? "Đang bật phụ đề Việt và lồng tiếng" + ytPhimTatGoi("bat-tat-phu-de", "bat-tat-long-tieng")
                 : yt.active ? "Đang bật phụ đề tiếng Việt" + ytPhimTatGoi("bat-tat-phu-de")
                     : isDub ? "Đang lồng tiếng Việt" + ytPhimTatGoi("bat-tat-long-tieng")
-                        : "Dịch phụ đề & lồng tiếng tiếng Việt" + ytPhimTatGoi("bat-tat-phu-de", "bat-tat-long-tieng")
+                        : "Rót Lời · Dịch phụ đề và lồng tiếng" + ytPhimTatGoi("bat-tat-phu-de", "bat-tat-long-tieng")
     });
 }
 
@@ -2092,7 +2092,7 @@ function ytTaoNutThanhDieuKhien() {
     }
     if (existing) existing.remove();
 
-    const nhan = "Dịch phụ đề & lồng tiếng tiếng Việt" + ytPhimTatGoi("bat-tat-phu-de", "bat-tat-long-tieng");
+    const nhan = "Rót Lời · Dịch phụ đề và lồng tiếng" + ytPhimTatGoi("bat-tat-phu-de", "bat-tat-long-tieng");
     const btn = CST_UI_KIT().taoNut(document, {
         size: 30,
         title: nhan,
@@ -2182,7 +2182,7 @@ function ytMoMenuNhanh(player, btn) {
 
     menu = el("div", "cst-yt-menu");
     menu.setAttribute("role", "dialog");
-    menu.setAttribute("aria-label", "Dịch phụ đề và lồng tiếng");
+    menu.setAttribute("aria-label", "Rót Lời · Dịch phụ đề và lồng tiếng");
     menu.dataset.cstTheme = ytSettings.uiTheme || "auto";
 
     const head = el("div", "cst-menu-head");
@@ -2190,7 +2190,7 @@ function ytMoMenuNhanh(player, btn) {
     mark.innerHTML = CST_UI_KIT().MARK_SVG || "";
     mark.style.color = "#FFFFFF";
     head.appendChild(mark);
-    head.appendChild(el("span", "cst-menu-title", "Dịch & lồng tiếng Việt"));
+    head.appendChild(el("span", "cst-menu-title", "Rót Lời"));
     const x = el("button", "cst-menu-x", "✕");
     x.type = "button";
     x.setAttribute("aria-label", "Đóng");

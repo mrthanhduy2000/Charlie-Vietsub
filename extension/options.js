@@ -990,7 +990,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     function connectionIssue(result) {
-        if (!result) return "Không kết nối được với Charlie. Nạp lại tiện ích rồi thử lại.";
+        if (!result) return "Không kết nối được với Rót Lời. Nạp lại tiện ích rồi thử lại.";
         switch (result.errorType) {
             case "auth": return "Google không nhận khóa này. Kiểm tra khóa và quyền truy cập trong Google AI Studio.";
             case "payment": return "Kiểm tra số dư và phương thức thanh toán của dự án trong Google AI Studio.";
@@ -1631,7 +1631,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const win = /^win/i.test(p);
         const file = win ? "tools\\vieneu-autostart.cmd" : "tools/vieneu-autostart.command";
         return `Để VieNeu tự chạy khi đăng nhập, nhấp đúp tệp <b>${file}</b> trong thư mục tiện ích (máy ${win ? "Windows" : "Mac"}). `
-            + `Charlie sẽ tự kiểm tra lại khi bạn mở trang này.`;
+            + `Rót Lời sẽ tự kiểm tra lại khi bạn mở trang này.`;
     }
     // The status updates itself: a server that just came up (autostart installed) shows within 5 s,
     // and once it runs every 30 s is enough. Left open, the page asked every 5 s, two requests each
@@ -1830,7 +1830,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             savingSettings = true;
             try {
                 const result = await bgSend({ action: "settingsPatch", values });
-                if (!result || !result.ok) throw new Error(result?.error || "Chưa kết nối được với Charlie. Hãy nạp lại tiện ích rồi thử lại.");
+                if (!result || !result.ok) throw new Error(result?.error || "Chưa kết nối được với Rót Lời. Hãy nạp lại tiện ích rồi thử lại.");
                 lastSaved = JSON.stringify(data);
                 flashStatus("Đã lưu thay đổi");
                 return true;

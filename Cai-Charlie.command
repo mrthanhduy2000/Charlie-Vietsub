@@ -3,7 +3,7 @@ set -eu
 unset CDPATH
 cd -P -- "$(/usr/bin/dirname "$0")"
 if [[ ! -f ./extension/manifest.json || ! -f ./install-mac.sh || -L ./install-mac.sh ]]; then
-    echo "Hãy giải nén toàn bộ gói Charlie Vietsub trước khi cài."
+    echo "Hãy giải nén toàn bộ gói Rót Lời trước khi cài."
     exit 1
 fi
 unset DPD_UNINSTALL

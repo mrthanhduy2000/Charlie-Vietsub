@@ -1,4 +1,4 @@
-Charlie Vietsub: third-party notices
+Rót Lời: third-party notices
 
 This repository and its model release redistribute parts of two works licensed under the
 Apache License, Version 2.0 (full text: LICENSE-Apache-2.0.txt, or https://www.apache.org/licenses/LICENSE-2.0).
@@ -9,7 +9,7 @@ Copyright in each work stays with its authors.
      MODIFIED by this project (it frees a stream slot when the caller hangs up, and listens
      on 127.0.0.1 unless HOST says otherwise);
      the full source with history lives in Charlie-Vietsub/VieNeu-TTS.
-   - extension/tools/vieneu-runtime.zip includes the optimized Charlie voice server,
+   - extension/tools/vieneu-runtime.zip includes the optimized Rót Lời voice server,
      deferred ONNX sessions, the idle voice worker, the Turbo presets and the required
      components of the same upstream version. See LICENSE and NOTICE inside the archive.
    - The model files of https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo at revision

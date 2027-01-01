@@ -642,7 +642,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             else chips.push({ state: "todo", label: "Thiếu khóa Gemini" });
             paint();
             const needKey = ai.useAi !== false && !hasKey;
-            if (needKey) show("Charlie sẽ thử Google Dịch, rồi đến MyMemory.", "Thêm khóa");
+            if (needKey) show("Rót Lời sẽ thử Google Dịch, rồi đến MyMemory.", "Thêm khóa");
             else if (!pageStatus?.reading && dubbingBox.checked && ai.costMode === "subtitles") {
                 show("Để nghe giọng đọc, hãy đổi chế độ Chỉ phụ đề trong mục Dịch & AI.", "Đổi chế độ");
             }
@@ -818,7 +818,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (status !== "success" && status !== "ok") {
                 translateBtn.classList.remove("is-translating");
                 btnLabel.textContent = idleLabel;
-                if (status === "busy") showStatus(reply.reading ? "Charlie đang dịch bài đọc này." : "Video này đang được dịch.", "info");
+                if (status === "busy") showStatus(reply.reading ? "Rót Lời đang dịch bài đọc này." : "Video này đang được dịch.", "info");
                 else if (status === "error") showStatus(activationError({ message: reply.message }), "error");
                 else if (status === "failed") showStatus(reply.message || "Chưa bắt đầu dịch được: xem thông báo trên video.", "error");
                 else showStatus("Trang chưa xác nhận đã bật phụ đề. Hãy thử lại.", "error");

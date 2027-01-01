@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Charlie Vietsub</title>
+    <title>Rót Lời</title>
+    <link rel="icon" type="image/png" href="icons/icon-32.png">
     <link href="ui-tokens.css" rel="stylesheet">
     <link href="theme-colors.css" rel="stylesheet">
     <link href="popup.css" rel="stylesheet">
@@ -16,21 +17,25 @@
             <div class="brand-wrap">
                 <div class="sparkle-wrap" id="sparkleWrap" title="Dịch phụ đề & lồng tiếng AI">
                     <svg class="claude-sparkle" viewBox="0 0 24 24" width="100%" height="100%" fill="none" aria-hidden="true">
-                        <path d="M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2c-.62.46-1.5.02-1.5-.75V18.1H4.2c-1.55 0-2.8-1.25-2.8-2.8V7.4c0-1.55 1.25-2.8 2.8-2.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                        <g transform="translate(12 11.35) scale(0.42) translate(-12 -12)">
-                            <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" fill="currentColor"></path>
-                        </g>
+                        <g transform="scale(.125)"><rect width="192" height="192" rx="32" fill="#0044EC"/>
+<path fill="#FFDF00" d="M127 72C140 92 131 108 124 111C77 129 92 180 140 179.5C187 179 195 126 156 111Q155 111 154 108C150 91 135 74 127 72Z"/>
+<path stroke="#280483" stroke-width="11" stroke-linecap="round" d="M122.5 136H160 M122.5 154H160"/>
+<path fill="#FFF" fill-rule="evenodd" d="M21.4 80C1 36 42 10 66.6 33.6C62 3 100 28 111 38C132 56 136 71 122 70C105 68 100 80 99 90C95 146 55 158 25 135C8 122 3 97 21.4 80Z
+M30 73.6C41 65 67 54 62.5 45.5C51 24 16 43 30 73.6Z
+M75 28C72 35 102 60 118 62C132 64 100 34 81 28Q76 26 75 28Z
+M15.3 96C24 88 29 90 35 97C42 105 46 92 55 97C62 100 61 110 71 107C79 103 85 111 88 118.5L84.5 126C81 125 79 116 71 119C65 121 61 120 57 111C50 99 46 111 37 109.5C31 109 31 99 24 100.5C20 101 18 105 13.8 105Q14 99 15.3 96Z
+M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 120 76 125 79.5 131.5L73 137C70 128 64 134 59 134C51 134 51 120 43 123C35 127 32 128 28 123C24 117 21 119 18 121Q16 118 14.8 113.5Z"/></g>
                     </svg>
                 </div>
                 <div class="brand-text-block">
-                    <h1 class="brand-title">Charlie Vietsub</h1>
+                    <h1 class="brand-title">Rót Lời</h1>
                     <div class="brand-line">
                         <span class="live-text" id="liveStatusText">Đang kiểm tra trang…</span>
-                        <span class="brand-badge" title="Cập nhật lúc 03:04 02/01/2027">v3.5.6</span>
+                        <span class="brand-badge" title="Cập nhật lúc 06:10 02/01/2027">v3.5.7</span>
                     </div>
                 </div>
             </div>
-            <button id="headerSettingsBtn" class="header-settings-btn" type="button" title="Mở cài đặt Charlie Vietsub">
+            <button id="headerSettingsBtn" class="header-settings-btn" type="button" title="Mở cài đặt Rót Lời">
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="12" cy="12" r="3"></circle>
                     <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -57,16 +62,20 @@
         </section>
 
         <section class="actions-wrap" aria-label="Điều khiển bản dịch">
-            <p class="notice" id="tabHint" role="status" hidden>Mở video hoặc bài đọc Coursera rồi bấm lại biểu tượng Charlie Vietsub.</p>
+            <p class="notice" id="tabHint" role="status" hidden>Mở video hoặc bài đọc Coursera rồi bấm lại biểu tượng Rót Lời.</p>
             <div class="command-row">
                 <button id="stopBtn" class="button-secondary" type="button" hidden>Tắt phụ đề tiếng Việt</button>
                 <button id="translateBtn" class="button-primary" type="button" disabled>
                     <span class="btn-content">
                         <svg class="btn-icon" viewBox="0 0 24 24" width="100%" height="100%" fill="none" aria-hidden="true">
-                            <path d="M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2c-.62.46-1.5.02-1.5-.75V18.1H4.2c-1.55 0-2.8-1.25-2.8-2.8V7.4c0-1.55 1.25-2.8 2.8-2.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                            <g transform="translate(12 11.35) scale(0.42) translate(-12 -12)">
-                                <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" fill="currentColor"></path>
-                            </g>
+                            <g transform="scale(.125)"><rect width="192" height="192" rx="32" fill="#0044EC"/>
+<path fill="#FFDF00" d="M127 72C140 92 131 108 124 111C77 129 92 180 140 179.5C187 179 195 126 156 111Q155 111 154 108C150 91 135 74 127 72Z"/>
+<path stroke="#280483" stroke-width="11" stroke-linecap="round" d="M122.5 136H160 M122.5 154H160"/>
+<path fill="#FFF" fill-rule="evenodd" d="M21.4 80C1 36 42 10 66.6 33.6C62 3 100 28 111 38C132 56 136 71 122 70C105 68 100 80 99 90C95 146 55 158 25 135C8 122 3 97 21.4 80Z
+M30 73.6C41 65 67 54 62.5 45.5C51 24 16 43 30 73.6Z
+M75 28C72 35 102 60 118 62C132 64 100 34 81 28Q76 26 75 28Z
+M15.3 96C24 88 29 90 35 97C42 105 46 92 55 97C62 100 61 110 71 107C79 103 85 111 88 118.5L84.5 126C81 125 79 116 71 119C65 121 61 120 57 111C50 99 46 111 37 109.5C31 109 31 99 24 100.5C20 101 18 105 13.8 105Q14 99 15.3 96Z
+M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 120 76 125 79.5 131.5L73 137C70 128 64 134 59 134C51 134 51 120 43 123C35 127 32 128 28 123C24 117 21 119 18 121Q16 118 14.8 113.5Z"/></g>
                         </svg>
                         <span class="btn-label" id="btnLabel">Bắt đầu dịch</span>
                     </span>

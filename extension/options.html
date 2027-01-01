@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cài đặt Charlie Vietsub</title>
+    <title>Cài đặt Rót Lời</title>
+    <link rel="icon" type="image/png" href="icons/icon-32.png">
     <link href="theme-colors.css" rel="stylesheet">
     <link href="ui-tokens.css" rel="stylesheet">
     <style>
@@ -59,8 +60,8 @@
             display: flex; align-items: center; gap: var(--space-1-5);
         }
         .header-content { min-height: 64px; justify-content: space-between; }
-        .brand-icon { width: 36px; height: 36px; display: grid; place-items: center; background: var(--ui-accent); color: var(--ui-on-accent); border-radius: var(--radius-md); }
-        .brand-title { font-size: 17px; letter-spacing: -.025em; font-weight: 650; }
+        .brand-icon { width: 36px; height: 36px; display: grid; place-items: center; background: transparent; color: var(--ui-on-accent); border-radius: var(--radius-md); }
+        .brand-title { font-size: 18px; letter-spacing: -.025em; font-weight: 750; }
         .brand-sub { font-size: 12px; color: var(--text-sub); }
         .finder-btn { border: 1px solid var(--border); background: var(--bg-page); padding: 6px 8px 6px 12px; min-height: 36px; color: var(--text-sub); width: clamp(204px, 27vw, 324px); justify-content: flex-start; }
         .finder-btn:hover { border-color: var(--ui-control); }
@@ -290,7 +291,7 @@
         .pos-pick-btn:hover { border-color: var(--primary); }
         .pos-pick-btn[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-light); font-weight: 600; }
         .pos-pick-btn:focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 2px; }
-        .pos-screen { position: relative; width: 34px; height: 20px; border-radius: 3px; background: #1d1b18; flex: none; }
+        .pos-screen { position: relative; width: 34px; height: 20px; border-radius: 3px; background: #0C1429; flex: none; }
         .pos-screen i { position: absolute; left: 20%; right: 20%; height: 3px; border-radius: 2px; background: #fff; }
         .gem-track { list-style: none; margin: 10px 0 6px; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; font-size: 12px; color: var(--text-sub); }
         .gem-track li { position: relative; padding-top: 14px; min-width: 0; }
@@ -793,17 +794,21 @@
         <div class="header-content">
             <div class="brand">
                 <div class="brand-icon">
-                    <span style="width:22px;height:22px;display:flex;">
+                    <span style="width:100%;height:100%;display:flex;">
                         <svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" aria-hidden="true">
-                            <path d="M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2c-.62.46-1.5.02-1.5-.75V18.1H4.2c-1.55 0-2.8-1.25-2.8-2.8V7.4c0-1.55 1.25-2.8 2.8-2.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                            <g transform="translate(12 11.35) scale(0.42) translate(-12 -12)">
-                                <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" fill="currentColor"></path>
-                            </g>
+                            <g transform="scale(.125)"><rect width="192" height="192" rx="32" fill="#0044EC"/>
+<path fill="#FFDF00" d="M127 72C140 92 131 108 124 111C77 129 92 180 140 179.5C187 179 195 126 156 111Q155 111 154 108C150 91 135 74 127 72Z"/>
+<path stroke="#280483" stroke-width="11" stroke-linecap="round" d="M122.5 136H160 M122.5 154H160"/>
+<path fill="#FFF" fill-rule="evenodd" d="M21.4 80C1 36 42 10 66.6 33.6C62 3 100 28 111 38C132 56 136 71 122 70C105 68 100 80 99 90C95 146 55 158 25 135C8 122 3 97 21.4 80Z
+M30 73.6C41 65 67 54 62.5 45.5C51 24 16 43 30 73.6Z
+M75 28C72 35 102 60 118 62C132 64 100 34 81 28Q76 26 75 28Z
+M15.3 96C24 88 29 90 35 97C42 105 46 92 55 97C62 100 61 110 71 107C79 103 85 111 88 118.5L84.5 126C81 125 79 116 71 119C65 121 61 120 57 111C50 99 46 111 37 109.5C31 109 31 99 24 100.5C20 101 18 105 13.8 105Q14 99 15.3 96Z
+M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 120 76 125 79.5 131.5L73 137C70 128 64 134 59 134C51 134 51 120 43 123C35 127 32 128 28 123C24 117 21 119 18 121Q16 118 14.8 113.5Z"/></g>
                         </svg>
                     </span>
                 </div>
                 <div>
-                    <h1 class="brand-title">Charlie Vietsub</h1>
+                    <h1 class="brand-title">Rót Lời</h1>
                     <p class="brand-sub">Cài đặt</p>
                 </div>
             </div>
@@ -1273,7 +1278,7 @@
                         <input type="checkbox" id="autoTranslate" checked>
                     </label>
                     <label class="toggle">
-                        <span class="toggle-text"><span class="toggle-title">Dùng phụ đề tiếng Việt có sẵn</span><span class="toggle-hint">Trên Coursera, Charlie bỏ qua bản Việt tự động khi có phụ đề nguồn. Tắt để dịch lại cả khi có bản Việt khác.</span></span>
+                        <span class="toggle-text"><span class="toggle-title">Dùng phụ đề tiếng Việt có sẵn</span><span class="toggle-hint">Trên Coursera, Rót Lời bỏ qua bản Việt tự động khi có phụ đề nguồn. Tắt để dịch lại cả khi có bản Việt khác.</span></span>
                         <input type="checkbox" id="skipSameLang" checked>
                     </label>
                 </div>
@@ -1366,7 +1371,7 @@
                                 <div class="field-hint" id="budgetVideoHint"></div>
                             </div>
                         </div>
-                        <p class="field-hint" style="margin-top: 8px;">Nhập 0 để bỏ giới hạn. Mặc định, Charlie ngừng dịch lại câu khó khi chạm ngân sách và chuyển sang Google Dịch khi chi phí đạt gấp đôi ngân sách ngày.</p>
+                        <p class="field-hint" style="margin-top: 8px;">Nhập 0 để bỏ giới hạn. Mặc định, Rót Lời ngừng dịch lại câu khó khi chạm ngân sách và chuyển sang Google Dịch khi chi phí đạt gấp đôi ngân sách ngày.</p>
                         <label class="toggle">
                             <span class="toggle-text"><span class="toggle-title">Dừng gọi Gemini khi chạm ngân sách ước tính</span><span class="toggle-hint">Áp dụng cho cả ngân sách ngày và từng video. Chi phí thực tế có thể khác. Tùy chọn này không đặt trần hóa đơn tại Google.</span></span>
                             <input type="checkbox" id="budgetStrict">
@@ -1457,7 +1462,7 @@
                 <div class="card">
                     <div class="card-header">
                         <h3 class="card-title">Thông tin phiên bản</h3>
-                        <span class="header-badge" title="Cập nhật lúc 03:04 02/01/2027">Phiên bản v3.5.6 · cập nhật 03:04 02/01/2027</span>
+                        <span class="header-badge" title="Cập nhật lúc 06:10 02/01/2027">Phiên bản v3.5.7 · cập nhật 06:10 02/01/2027</span>
                         <p class="card-desc" id="historySummary">Mỗi bản ghi rõ đã sửa gì, kèm số đo trước và sau.</p>
                     </div>
                     <div class="form-group">

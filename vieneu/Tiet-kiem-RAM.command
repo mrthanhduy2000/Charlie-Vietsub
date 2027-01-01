@@ -10,10 +10,10 @@ fi
 if [[ -L "$root" || -e "$root/.git" || ! -f "$root/.dichphude-vieneu" || -L "$root/.dichphude-vieneu" ||
       ! -f "$root/.dichphude-ext" || -L "$root/.dichphude-ext" || -L "$flag" ||
       ( -e "$flag" && ! -f "$flag" ) ]]; then
-    echo "Không tìm thấy dịch vụ giọng do bộ cài Charlie quản lý. Giữ nguyên cấu hình."
+    echo "Không tìm thấy dịch vụ giọng do bộ cài Rót Lời quản lý. Giữ nguyên cấu hình."
     exit 1
 fi
-echo "Charlie Vietsub • Thử nghiệm giảm RAM trên Apple Silicon"
+echo "Rót Lời • Thử nghiệm giảm RAM trên Apple Silicon"
 echo "Chế độ này có thể làm thay đổi khoảng nghỉ hoặc tốc độ tạo câu dài."
 if [[ -f "$flag" ]]; then echo "Hiện đang bật."; else echo "Hiện đang tắt."; fi
 read -r -p "Nhập 1 để bật, 0 để tắt, hoặc Enter để giữ nguyên. " choice

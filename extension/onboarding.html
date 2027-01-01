@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Chào mừng - Charlie Vietsub</title>
+    <title>Chào mừng - Rót Lời</title>
+    <link rel="icon" type="image/png" href="icons/icon-32.png">
     <script src="chrome-shim.js"></script>
     <script src="theme.js"></script>
     <link href="ui-tokens.css" rel="stylesheet">
@@ -124,12 +125,16 @@
         <div class="brand">
             <svg class="mark" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <defs><g id="checkMark"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></g></defs>
-                <g id="charlieMark">
-                    <path d="M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2c-.62.46-1.5.02-1.5-.75V18.1H4.2c-1.55 0-2.8-1.25-2.8-2.8V7.4c0-1.55 1.25-2.8 2.8-2.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-                    <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" transform="translate(12 11.35) scale(.42) translate(-12 -12)" fill="currentColor"/>
-                </g>
+                <g id="rotLoiMark"><g transform="scale(.125)"><rect width="192" height="192" rx="32" fill="#0044EC"/>
+<path fill="#FFDF00" d="M127 72C140 92 131 108 124 111C77 129 92 180 140 179.5C187 179 195 126 156 111Q155 111 154 108C150 91 135 74 127 72Z"/>
+<path stroke="#280483" stroke-width="11" stroke-linecap="round" d="M122.5 136H160 M122.5 154H160"/>
+<path fill="#FFF" fill-rule="evenodd" d="M21.4 80C1 36 42 10 66.6 33.6C62 3 100 28 111 38C132 56 136 71 122 70C105 68 100 80 99 90C95 146 55 158 25 135C8 122 3 97 21.4 80Z
+M30 73.6C41 65 67 54 62.5 45.5C51 24 16 43 30 73.6Z
+M75 28C72 35 102 60 118 62C132 64 100 34 81 28Q76 26 75 28Z
+M15.3 96C24 88 29 90 35 97C42 105 46 92 55 97C62 100 61 110 71 107C79 103 85 111 88 118.5L84.5 126C81 125 79 116 71 119C65 121 61 120 57 111C50 99 46 111 37 109.5C31 109 31 99 24 100.5C20 101 18 105 13.8 105Q14 99 15.3 96Z
+M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 120 76 125 79.5 131.5L73 137C70 128 64 134 59 134C51 134 51 120 43 123C35 127 32 128 28 123C24 117 21 119 18 121Q16 118 14.8 113.5Z"/></g></g>
             </svg>
-            Charlie Vietsub
+            Rót Lời
         </div>
         <a href="options.html" class="action link">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
@@ -139,7 +144,7 @@
     <section class="welcome" id="stepTry">
         <div>
             <h1>Thử phụ đề tiếng Việt</h1>
-            <p>Trên thanh điều khiển video, chọn biểu tượng Charlie <svg class="mark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="#charlieMark"/></svg> rồi bật <strong>Phụ đề tiếng Việt</strong>.</p>
+            <p>Trên thanh điều khiển video, chọn biểu tượng Rót Lời <svg class="mark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="#rotLoiMark"/></svg> rồi bật <strong>Phụ đề tiếng Việt</strong>.</p>
             <a class="action primary" id="sampleLink" href="https://www.youtube.com/watch?v=jNQXAC9IVRw" target="_blank" rel="noopener noreferrer" aria-label="Mở video mẫu trên YouTube trong thẻ mới">
                 Mở video mẫu trên YouTube
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
@@ -148,21 +153,21 @@
         </div>
         <!-- Static locator for the actual control-bar icon, not a second player. -->
         <svg class="guide" viewBox="0 0 216 124" fill="none" aria-hidden="true">
-            <rect width="216" height="124" rx="10" fill="#292723"/>
+            <rect width="216" height="124" rx="10" fill="#182949"/>
             <g stroke-linecap="round" stroke-linejoin="round">
                 <path d="M16 73h184" stroke="#85827C" stroke-width="3"/>
-                <path d="M16 73h61" stroke="#F6AA8F" stroke-width="3"/>
-                <circle cx="77" cy="73" r="4" fill="#F6AA8F"/>
-                <path d="m18 91 14 8-14 8Z" fill="#F6F2EB"/>
-                <path d="M45 96h4l5-4v14l-5-4h-4zm14-1q4 4 0 8M184 96v-5h5m6 0h5v5m0 6v5h-5m-6 0h-5v-5" stroke="#F6F2EB" stroke-width="1.8"/>
-                <rect x="131" y="83" width="36" height="32" rx="6" stroke="#F6AA8F" stroke-width="2"/>
-                <use href="#charlieMark" x="137" y="87" color="#F6F2EB"/>
-                <path d="M106 29q43 0 43 27m-7-7 7 8 7-8" stroke="#F6AA8F" stroke-width="2"/>
+                <path d="M16 73h61" stroke="#FFDF00" stroke-width="3"/>
+                <circle cx="77" cy="73" r="4" fill="#FFDF00"/>
+                <path d="m18 91 14 8-14 8Z" fill="#F4F7FF"/>
+                <path d="M45 96h4l5-4v14l-5-4h-4zm14-1q4 4 0 8M184 96v-5h5m6 0h5v5m0 6v5h-5m-6 0h-5v-5" stroke="#F4F7FF" stroke-width="1.8"/>
+                <rect x="131" y="83" width="36" height="32" rx="6" stroke="#FFDF00" stroke-width="2"/>
+                <use href="#rotLoiMark" x="137" y="87" color="#F4F7FF"/>
+                <path d="M106 29q43 0 43 27m-7-7 7 8 7-8" stroke="#FFDF00" stroke-width="2"/>
             </g>
-            <text x="24" y="35" fill="#F6F2EB" font-size="16" font-family="system-ui, sans-serif" font-weight="600">Charlie</text>
+            <text x="24" y="35" fill="#F4F7FF" font-size="16" font-family="system-ui, sans-serif" font-weight="600">Rót Lời</text>
         </svg>
     </section>
-    <p class="optional">Khi Gemini tắt hoặc gặp lỗi, Charlie có thể gửi phụ đề tới Google Dịch, rồi tới MyMemory nếu cần.</p>
+    <p class="optional">Khi Gemini tắt hoặc gặp lỗi, Rót Lời có thể gửi phụ đề tới Google Dịch, rồi tới MyMemory nếu cần.</p>
     <div class="setup" id="stepper" data-done="0">
         <section class="step" id="stepKey">
             <div class="panel-heading key-heading">
@@ -208,7 +213,7 @@
         </section>
     </div>
     <footer>
-        <p>Ghim Charlie Vietsub trên thanh công cụ Chrome để mở nhanh.</p>
+        <p>Ghim Rót Lời trên thanh công cụ Chrome để mở nhanh.</p>
         <a href="https://github.com/mrthanhduy2000/Charlie-Vietsub/blob/main/docs/PRIVACY.md" target="_blank" rel="noopener noreferrer">Dữ liệu nào rời khỏi máy?</a>
     </footer>
 </main>

@@ -2,46 +2,46 @@
    use the shared semantic tokens first, with the original palette as fallback. */
 :root {
     color-scheme: light;
-    --claude-bg: #FAF9F5;
+    --claude-bg: #F5F8FF;
     --claude-card: #FFFFFF;
-    --claude-card-subtle: #F6F4EE;
-    --claude-card-hover: #F2EFE8;
-    --claude-text: #262420;
-    --claude-text-secondary: #57524A;
-    --claude-text-muted: #6D685F;
-    --claude-border: #E8E4DC;
-    --claude-accent: #D97757;
-    --claude-accent-fill: #B4573A;
-    --claude-accent-fill-hover: #A24C31;
+    --claude-card-subtle: #F1F5FF;
+    --claude-card-hover: #E9EFFF;
+    --claude-text: #121F40;
+    --claude-text-secondary: #40506F;
+    --claude-text-muted: #53647F;
+    --claude-border: #D4DEEF;
+    --claude-accent: #0044EC;
+    --claude-accent-fill: #0044EC;
+    --claude-accent-fill-hover: #0034B9;
     --claude-success-fill: #2E7D32;
 }
 
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
         color-scheme: dark;
-        --claude-bg: #1F1E1B;
-        --claude-card: #282622;
-        --claude-card-subtle: #23211E;
-        --claude-card-hover: #312E2A;
-        --claude-text: #ECE8E1;
-        --claude-text-secondary: #A8A39A;
-        --claude-text-muted: #9E998E;
-        --claude-border: #3A3732;
-        --claude-accent: #D97757;
+        --claude-bg: #0C1429;
+        --claude-card: #131F39;
+        --claude-card-subtle: #162541;
+        --claude-card-hover: #1F3050;
+        --claude-text: #F4F7FF;
+        --claude-text-secondary: #B4C6E9;
+        --claude-text-muted: #A6B8D8;
+        --claude-border: #314568;
+        --claude-accent: #0044EC;
         --claude-success-fill: #2E7D32;
     }
 }
 :root[data-theme="dark"] {
     color-scheme: dark;
-    --claude-bg: #1F1E1B;
-    --claude-card: #282622;
-    --claude-card-subtle: #23211E;
-    --claude-card-hover: #312E2A;
-    --claude-text: #ECE8E1;
-    --claude-text-secondary: #A8A39A;
-    --claude-text-muted: #9E998E;
-    --claude-border: #3A3732;
-    --claude-accent: #D97757;
+    --claude-bg: #0C1429;
+    --claude-card: #131F39;
+    --claude-card-subtle: #162541;
+    --claude-card-hover: #1F3050;
+    --claude-text: #F4F7FF;
+    --claude-text-secondary: #B4C6E9;
+    --claude-text-muted: #A6B8D8;
+    --claude-border: #314568;
+    --claude-accent: #0044EC;
     --claude-success-fill: #2E7D32;
 }
 
@@ -97,16 +97,17 @@ svg { display: block; stroke-linecap: round; stroke-linejoin: round; flex: none;
 .sparkle-wrap {
     width: 36px;
     height: 36px;
-    padding: 6px;
+    padding: 0;
     border-radius: var(--radius-md);
     color: var(--ui-on-accent);
-    background: var(--ui-accent);
+    background: transparent;
     flex: none;
 }
+.sparkle-wrap svg { display: block; }
 .brand-line { flex-wrap: wrap; row-gap: 0; align-items: baseline; }
 .brand-badge { display: inline-flex; align-items: center; gap: var(--space-1); }
-.brand-badge::before { content: ""; width: 3px; height: 3px; background: currentColor; border-radius: 50%; }
-.brand-title { font-size: 17px; line-height: 1.35; font-weight: 650; letter-spacing: -.25px; }
+.brand-badge::before { content: ""; width: 6px; height: 6px; background: #FFDF00; box-shadow: 0 0 0 1px #280483; border-radius: 50%; }
+.brand-title { font-size: 18px; line-height: 1.28; font-weight: 750; letter-spacing: -.25px; }
 .brand-badge, .live-text, .now-count, .now-site, .setting-desc, .hint-row, .cost-notice, .cost-breakdown {
     font-size: 12px;
     color: var(--ui-muted, var(--claude-text-muted));
