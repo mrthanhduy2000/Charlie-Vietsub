@@ -2449,11 +2449,18 @@ async function reinjectOpenTabs() {
     for (const tab of tabs) {
         const kind = pageKind(tab.url || "");
         if (!kind || tab.discarded) continue;
+        // A document-start guard can also be part of the recovery bundle.
+        // Reinject a given file only once per tab and execution world.
+        const loaded = new Set();
         for (const g of groups) {
             if (g.all_frames) continue;                  // embed-frame groups: the tab-level injection cannot reach a frame
             if (!(g.matches || []).some(m => m.includes(kind === "youtube" ? "youtube.com" : "coursera.org"))) continue;
             try {
-                await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: g.world === "MAIN" ? "MAIN" : "ISOLATED", files: g.js });
+                const world = g.world === "MAIN" ? "MAIN" : "ISOLATED";
+                const files = g.js.filter(file => !loaded.has(world + ":" + file));
+                if (!files.length) continue;
+                await chrome.scripting.executeScript({ target: { tabId: tab.id }, world, files });
+                for (const file of files) loaded.add(world + ":" + file);
             } catch (e) { /* tab không cho chèn (trang lỗi, đang tải): bỏ qua */ }
         }
         n++;

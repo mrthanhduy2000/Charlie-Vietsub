@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.4.8", luc: "02/01/2027", ten: "Tự nghe bài đọc bằng tiếng Việt",
+            y: [
+                "Khi mở, tải lại hoặc chuyển bài đọc Coursera, Charlie chặn âm thanh gốc tự phát và bắt đầu đọc khi bản dịch sẵn sàng. Giữ giọng và tốc độ đã chọn.",
+                "Bài mở trong thẻ nền đợi đến khi bạn xem thẻ. Vẫn có thể chủ động phát bản gốc. Nếu trình duyệt yêu cầu thao tác, bấm Nghe tiếng Việt để phát ngay đoạn đã chuẩn bị."
+            ]
+        },
+        {
             v: "3.4.7", luc: "02/01/2027", ten: "Nghe bài đọc bằng giọng Kim Thanh",
             y: [
                 "Charlie mặc định dùng Kim Thanh cho bài đọc. Đổi giọng ngay trên thanh nghe và lưu riêng với giọng lồng tiếng video.",
