@@ -944,3 +944,125 @@ test("An audio-free discussion sends only the prompt and course context, leaving
     assert.equal(draft.textContent, before);
     call("courseReader.dispose()");
 });
+
+test("Speech tempo preserves pitch, amplitude, tail and requested duration at fractional reading speeds", () => {
+    const { speechTempo } = require("../dub-audio.js");
+    for (const sr of [16000, 24000, 48000]) {
+        const samples = Float32Array.from({ length: sr + 71 }, (_, i) => .5 * Math.sin(2 * Math.PI * 210 * i / sr));
+        assert.equal(speechTempo(samples, sr, 1), samples);
+        for (const rate of [.75, 1.1, 1.25, 1.4, 1.5, 1.75, 2]) {
+            const out = speechTempo(samples, sr, rate);
+            assert.equal(out.length, Math.round(samples.length / rate));
+            assert.equal(out.at(-1), samples.at(-1));
+            let crossings = 0, peak = 0;
+            for (let i = 1; i < out.length; i++) {
+                if (out[i - 1] <= 0 && out[i] > 0) crossings++;
+                peak = Math.max(peak, Math.abs(out[i]));
+            }
+            assert.ok(peak <= .5 && peak >= .49);
+            assert.ok(Math.abs(crossings * sr / out.length - 210) < 4, "pitch at " + rate);
+        }
+    }
+});
+
+function pcmReader({ native = false, hold = 0 } = {}) {
+    const { R, S } = readerEnv();
+    const A = S.CST_DUB_AUDIO = require("../dub-audio.js");
+    const samples = Float32Array.from({ length: 24000 }, (_, i) => .3 * Math.sin(i / 5));
+    const result = { audio: Buffer.from(A.encodeWav(samples, 16000)).toString("base64") };
+    const nodes = [], requests = [], clips = [];
+    const ctx = {
+        currentTime: 0, state: native ? "suspended" : "running",
+        async close() { this.state = "closed"; },
+        createBuffer(_, length) { return { length, copyToChannel(data) { assert.equal(data.length, length); } }; },
+        createGain() {
+            return { connect() {}, gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {} } };
+        },
+        createBufferSource() {
+            return { connect() {}, start(_, offset) { this.offset = offset; nodes.push(this); }, stop() { this.stopped = true; } };
+        }
+    };
+    S.AudioContext = class { constructor() { return ctx; } };
+    S.Blob = Blob;
+    S.Audio = class {
+        constructor(url) { this.url = url; this.duration = 1; clips.push(this); }
+        async play() {}
+        pause() {}
+        removeAttribute() {}
+        load() {}
+    };
+    S.CST_DUB_PLAN = { adaptForSpeech: s => s };
+    S.CST_DUB_SPEECH = { vieneuText: s => s };
+    let release;
+    const voice = R.narrator({
+        rows: ["Một", "Hai", "Ba", "Bốn", "Năm"].map(value => ({ value })),
+        live: () => true, notify() {}, media: () => [], settings: async () => ({}),
+        send: async req => {
+            if (req.action !== "synthesizeSpeech") return;
+            requests.push(req.text);
+            if (requests.length === hold) await new Promise(r => { release = r; });
+            return result;
+        }
+    });
+    voice.setRate(1.5);
+    voice.toggle();
+    return { voice, ctx, nodes, clips, requests, release: () => release() };
+}
+
+test("PCM reader buffers three future takes, switches rate on the source clock and resumes without repeating synthesis", async () => {
+    const { voice, ctx, nodes, requests } = pcmReader();
+    await new Promise(setImmediate);
+    assert.equal(voice.state, "playing");
+    assert.deepEqual(requests, ["Một", "Hai", "Ba", "Bốn"]);
+    assert.equal(nodes[0].buffer.length, 16000);
+    ctx.currentTime = .25;
+    voice.setRate(1.25);
+    assert.ok(nodes[0].stopped);
+    assert.equal(nodes[1].buffer.length, 19200);
+    assert.equal(nodes[1].offset, .3);
+    ctx.currentTime = .5;
+    voice.toggle();
+    assert.equal(voice.state, "paused");
+    voice.setRate(1.75);
+    voice.toggle();
+    await new Promise(setImmediate);
+    assert.ok(Math.abs(nodes[2].offset * 1.75 - .6875) < .0001);
+    assert.equal(requests.length, 4);
+    nodes[2].onended();
+    await new Promise(setImmediate);
+    assert.equal(voice.index, 1);
+    assert.equal(nodes[3].buffer.length, Math.round(24000 / 1.75));
+    assert.deepEqual(requests, ["Một", "Hai", "Ba", "Bốn", "Năm"]);
+    voice.stop();
+    assert.ok(nodes[3].stopped);
+    assert.equal(ctx.state, "closed");
+});
+
+test("Seeking during a cold title bypasses the stale take and retires its warm-up", async () => {
+    const { voice, nodes, release, requests } = pcmReader({ hold: 2 });
+    await new Promise(setImmediate);
+    assert.equal(voice.state, "loading");
+    voice.jump(4);
+    await new Promise(setImmediate);
+    release();
+    await new Promise(setImmediate);
+    assert.deepEqual(requests, ["Một", "Hai", "Năm"]);
+    assert.equal(nodes.length, 1);
+    assert.equal(voice.index, 4);
+    nodes[0].onended();
+    assert.equal(voice.state, "ended");
+    voice.stop();
+});
+
+test("Suspended Web Audio plays the processed WAV at unity speed and retains original timing", async () => {
+    const { voice, clips, nodes } = pcmReader({ native: true });
+    await new Promise(setImmediate);
+    assert.equal(nodes.length, 0);
+    assert.equal(clips[0].playbackRate, 1);
+    const wav = await (await fetch(clips[0].url)).arrayBuffer();
+    assert.equal(require("../dub-audio.js").decodeWav(wav).samples.length, 16000);
+    // The fifth, unbuffered take still has an estimated length.
+    assert.equal(voice.times(.2).elapsed, 1.5);
+    assert.equal(voice.times(.8).elapsed, 6);
+    voice.stop();
+});
