@@ -5,723 +5,184 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Cài đặt Charlie Vietsub</title>
     <link href="theme-colors.css" rel="stylesheet">
+    <link href="ui-tokens.css" rel="stylesheet">
     <style>
-        /* The design tokens (--primary, --bg-page, ...) are defined once, in the "Claude style" block
-           further down, with its dark-mode overrides. */
-
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-
-        body {
-            line-height: 1.5;
-            min-height: 100vh;
-        }
-
-        /* Top Banner Header */
-        .app-header {
-            position: sticky;
-            top: 0;
-            z-index: 50;
-        }
-
-        .header-content {
-            max-width: 1100px;
-            margin: 0 auto;
-            padding: 14px 24px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-        }
-
-        .brand {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .brand-icon {
-            width: 38px;
-            height: 38px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: #fff;
-        }
-
-
-        .brand-sub {
-            font-size: 12px;
-        }
-
-        .header-badge {
-            font-size: 11px;
-            padding: 4px 10px;
-            border-radius: 20px;
-            border: 1px solid;
-        }
-
-        /* Layout Container */
-        .layout-main {
-            max-width: 1100px;
-            margin: 24px auto 80px;
-            padding: 0 24px;
-            display: grid;
-            grid-template-columns: 240px 1fr;
-        }
-
-        @media (max-width: 768px) {
-            .layout-main {
-                grid-template-columns: 1fr;
-            }
-        }
-
-        /* Sidebar Navigation */
-        .sidebar {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-        /* The tab row is a wrapper for ARIA only: its tabs stay direct flex items of .sidebar */
-        .nav-tabs { display: contents; }
-
-        .nav-tab {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            background: transparent;
-            border: 1px solid transparent;
-            font-size: 14px;
-            cursor: pointer;
-            text-align: left;
-            transition: all 0.15s ease;
-        }
-
-
-
-        .nav-tab svg {
-            flex-shrink: 0;
-            width: 18px;
-            height: 18px;
-        }
-
-        /* Tab Content Panel */
-        .tab-panel {
-            display: none;
-        }
-
-        .tab-panel.active {
-            display: block;
-            animation: panel-in .22s ease both;
-        }
-        @keyframes panel-in {
-            from { opacity: 0; transform: translateY(4px); }
-            to { opacity: 1; transform: none; }
-        }
-
-        /* Readiness strip: Gemini and VieNeu state at a glance, each chip jumps to its tab */
-        .readiness { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; }
-        .ready-chip { display: inline-flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 14px 6px 12px;
-            border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); color: var(--text-main);
-            font: inherit; font-size: 13px; text-align: left; cursor: pointer;
-            transition: border-color .2s ease, background-color .2s ease; }
-        .ready-chip:hover { border-color: var(--primary-border); background: var(--bg-soft); }
-        .ready-chip:focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 2px; }
-        .ready-name { font-weight: 600; }
-        .ready-text { color: var(--text-sub); }
-        .ready-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-sub); flex-shrink: 0;
-            transition: background-color .2s ease, box-shadow .2s ease; }
-        .ready-chip[data-state="ok"] .ready-dot { background: var(--success); box-shadow: 0 0 0 3px rgba(79, 122, 58, .18); }
-        .ready-chip[data-state="warn"] .ready-dot { background: var(--primary); box-shadow: 0 0 0 3px var(--primary-light); }
-        .ready-chip[data-state="err"] .ready-dot { background: #b3281a; box-shadow: 0 0 0 3px rgba(179, 40, 26, .16); }
-        .ready-chip[data-state="pending"] .ready-dot { animation: ready-pulse 1.4s ease-in-out infinite; }
-        @keyframes ready-pulse { 50% { opacity: .3; } }
-
-        /* Section Cards */
-        .card {
-            margin-bottom: 20px;
-        }
-
-        .card-header {
-            margin-bottom: 16px;
-        }
-
-        .card-title {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .card-desc {
-            font-size: 13px;
-            margin-top: 4px;
-        }
-
-        /* Segmented Mode Selector */
-        .segmented-control {
-            display: flex;
-            padding: 4px;
-            border-radius: var(--radius-md);
-            margin-bottom: 20px;
-            border: 1px solid;
-        }
-
-        .mode-btn {
-            flex: 1;
-            padding: 9px 16px;
-            border: none;
-            background: transparent;
-            font-size: 14px;
-            font-weight: 600;
-            border-radius: var(--radius-sm);
-            cursor: pointer;
-            transition: all 0.18s ease;
-        }
-
-
-        /* Live Preview Video Mockup - 100% YouTube Authentic Player */
-        .preview-container {
-            background: #050505;
-            overflow: hidden;
-            position: relative;
-            aspect-ratio: 16 / 9;
-            display: flex;
-            flex-direction: column;
-            justify-content: flex-end;
-            align-items: center;
-            margin-bottom: 24px;
-            user-select: none;
-        }
-
-        /* Nature background backdrop for cinematic feel */
-        .preview-backdrop {
-            position: absolute;
-            inset: 0;
-            background-image: url('images/youtube-cinematic-bg.jpg'), url('images/example-image.png');
-            background-size: cover;
-            background-position: center;
-            opacity: 0.95;
-            filter: saturate(1.05) contrast(1.02);
-            transition: all 0.2s ease;
-        }
-
-        /* YouTube Top Header Overlay */
-        .yt-mock-top {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            padding: 10px 14px;
-            background: linear-gradient(to bottom, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.3) 65%, transparent 100%);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            z-index: 8;
-            pointer-events: none;
-        }
-
-        .yt-mock-title-group {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            overflow: hidden;
-        }
-
-        .yt-mock-avatar {
-            width: 26px;
-            height: 26px;
-            border-radius: 50%;
-            background: #cc0000;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.4);
-        }
-
-        .yt-mock-title {
-            color: #ffffff;
-            font-size: 13px;
-            font-weight: 500;
-            text-shadow: 0 1px 3px rgba(0,0,0,0.85);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            max-width: 380px;
-            font-family: Roboto, -apple-system, BlinkMacSystemFont, sans-serif;
-        }
-
-        .preview-tag {
-            background: rgba(0, 0, 0, 0.65);
-            backdrop-filter: blur(6px);
-            color: #ffffff;
-            font-size: 11px;
-            font-weight: 600;
-            padding: 3px 8px;
-            border-radius: 4px;
-            letter-spacing: 0.4px;
-            border: 1px solid rgba(255,255,255,0.22);
-            box-shadow: 0 2px 5px rgba(0,0,0,0.4);
-            flex-shrink: 0;
-        }
-
-        /* The Subtitle inside Preview - Snug Fit, Zero Phantom Top Spacing */
-        .preview-subtitle-box {
-            position: absolute;
-            left: 50%;
-            transform: translateX(-50%);
-            max-width: 86%;
-            padding: 5px 14px;
-            text-align: center;
-            z-index: 10;
-            pointer-events: none;
-            transition: bottom 0.15s ease-out, top 0.15s ease-out;
-            user-select: none;
-            display: inline-flex;
-            flex-direction: column;
-            gap: 0.12em;
-            align-items: center;
-            justify-content: center;
-            box-sizing: border-box;
-            border-radius: 4px;
-        }
-
-        .preview-subtitle-box .orig-line {
-            font-size: 0.84em;
-            color: #e2e8f0;
-            margin: 0;
-            line-height: inherit;
-            display: block;
-            text-shadow: inherit;
-        }
-
-        .preview-subtitle-box .vi-line {
-            font-size: 1em;
-            line-height: inherit;
-            display: block;
-            text-shadow: inherit;
-            margin: 0;
-        }
-
-        /* YouTube Bottom Controls Bar Overlay */
-        .yt-mock-bottom {
-            position: absolute;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            background: linear-gradient(to top, rgba(0,0,0,0.85) 0%, rgba(0,0,0,0.4) 70%, transparent 100%);
-            padding: 0 12px 6px 12px;
-            z-index: 8;
-            display: flex;
-            flex-direction: column;
-            gap: 5px;
-        }
-
-        .yt-mock-progress-bar {
-            width: 100%;
-            height: 3px;
-            background: rgba(255,255,255,0.25);
-            position: relative;
-            border-radius: 2px;
-        }
-
-        .yt-mock-progress-buffer {
-            position: absolute;
-            left: 0;
-            top: 0;
-            bottom: 0;
-            width: 58%;
-            background: rgba(255,255,255,0.45);
-            border-radius: 2px;
-        }
-
-        .yt-mock-progress-current {
-            position: absolute;
-            left: 0;
-            top: 0;
-            bottom: 0;
-            width: 32%;
-            background: #ff0000;
-            border-radius: 2px;
-        }
-
-        .yt-mock-progress-scrubber {
-            position: absolute;
-            left: 32%;
-            top: 50%;
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            background: #ff0000;
-            transform: translate(-50%, -50%);
-            box-shadow: 0 0 3px rgba(0,0,0,0.6);
-        }
-
-        .yt-mock-controls {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            color: #ffffff;
-            font-size: 12px;
-        }
-
-        .yt-mock-controls-left, .yt-mock-controls-right {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .yt-mock-btn {
-            background: transparent;
-            border: none;
-            color: #ffffff;
-            padding: 2px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            opacity: 0.9;
-        }
-
-        .yt-mock-time {
-            font-size: 11px;
-            color: #ddd;
-            font-family: Roboto, Arial, sans-serif;
-            margin-left: 2px;
-        }
-
-        .yt-mock-cc-badge {
-            background: transparent;
-            border: 1.5px solid #ffffff;
-            color: #ffffff;
-            font-size: 10px;
-            font-weight: 700;
-            padding: 1px 3px;
-            border-radius: 2px;
-            line-height: 1;
-            display: inline-block;
-            position: relative;
-        }
-
-        .yt-mock-cc-badge::after {
-            content: "";
-            position: absolute;
-            bottom: -3px;
-            left: 0;
-            right: 0;
-            height: 2px;
-            background: #ff0000;
-        }
-
-        /* Form Controls */
-        .form-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-            gap: 18px;
-        }
-
-        .form-group {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .form-label {
-            font-size: 13px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .form-label span.value-pill {
-            font-size: 12px;
-            font-weight: 500;
-            padding: 1px 7px;
-            border-radius: 4px;
-        }
-
-        .form-select, .form-input {
-            width: 100%;
-            padding: 9px 12px;
-            border: 1px solid var(--border);
-            border-radius: var(--radius-sm);
-            font-size: 14px;
-            color: #0f172a;
-            background: #ffffff;
-            outline: none;
-            transition: border-color 0.15s ease;
-        }
-
-        .form-select:focus, .form-input:focus {
-            border-color: var(--border-focus);
-            box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.15);
-        }
-
-        .form-slider {
-            width: 100%;
-            height: 6px;
-            border-radius: 3px;
-            outline: none;
-            margin: 6px 0;
-            cursor: pointer;
-        }
-
-        /* Color Palette & Custom Picker */
-        .color-palette {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-            margin-top: 4px;
-        }
-
-        .color-dot {
-            width: 28px;
-            height: 28px;
-            border-radius: 50%;
-            border: 2px solid transparent;
-            cursor: pointer;
-            transition: transform 0.12s, border-color 0.12s;
-            position: relative;
-        }
-
-        .color-dot:hover {
-            transform: scale(1.12);
-        }
-
-        .color-dot.active {
-            border-color: var(--primary);
-            transform: scale(1.12);
-        }
-
-        /* the "any colour" swatch: a colour wheel with a plus, so it never reads as a second white */
-        .color-dot-custom {
-            width: 28px;
-            height: 28px;
-            border-radius: 50%;
-            overflow: hidden;
-            border: 2px solid transparent;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            position: relative;
-            background: conic-gradient(#ff5252, #ffeb3b, #69f0ae, #00e5ff, #7c4dff, #ff5252);
-            transition: transform 0.12s, border-color 0.12s;
-        }
-        .color-dot-custom::after { content: "+"; position: absolute; color: #fff; font-size: 16px; font-weight: 700;
-            line-height: 1; text-shadow: 0 0 3px rgba(0,0,0,.6); pointer-events: none; }
-        .color-dot-custom:hover { transform: scale(1.12); }
-        .color-dot-custom.active { border-color: var(--primary); transform: scale(1.12); }
-
-        .color-dot-custom input[type="color"] {
-            opacity: 0;
-            width: 100%;
-            height: 100%;
-            cursor: pointer;
-        }
-
-        .field-hint {
-            font-size: 12px;
-            line-height: 1.45;
-        }
-        .field-hint.warn { color: var(--tc-warning); }
-
-        .inline-color {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        .inline-color input[type="color"] {
-            width: 42px;
-            height: 34px;
-            padding: 2px;
-            border: 1px solid var(--border);
-            border-radius: var(--radius-sm);
-            background: #fff;
-            cursor: pointer;
-        }
-
-        /* Bottom Sticky Action Bar */
-        .bottom-bar {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            padding: 14px 24px;
-            display: flex;
-            align-items: center;
-            justify-content: flex-end;
-            gap: 12px;
-            z-index: 90;
-        }
-
-        .btn {
-            padding: 9px 20px;
-            font-size: 14px;
-            cursor: pointer;
-            transition: all 0.15s ease;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            border: 1px solid transparent;
-        }
-
-
-
-
-
-        .status-msg {
-            font-size: 13px;
-            font-weight: 500;
-            margin-right: auto;
-            opacity: 0;
-            transition: opacity 0.2s ease;
-        }
-
-        .status-msg.show {
-            opacity: 1;
-        }
-
-        /* Textarea & Lists for Glossary */
-        textarea.glossary-box {
-            width: 100%;
-            min-height: 130px;
-            padding: 10px 12px;
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 13px;
-            line-height: 1.6;
-            resize: vertical;
-        }
-
-
-        .example-box {
-            border: 1px solid;
-            border-radius: var(--radius-sm);
-            padding: 10px 12px;
-            font-size: 12px;
-            font-family: ui-monospace, SFMono-Regular, monospace;
-            margin-bottom: 8px;
-            white-space: pre-line;
-        }
-
-        .group-row {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            font-size: 14px;
-            padding: 7px 0;
-            cursor: pointer;
-        }
-
-        .group-count {
-            color: var(--text-sub);
-            font-size: 12px;
-            margin-left: auto;
-        }
-
-        /* ============================================================
-           GIAO DIỆN KIỂU CLAUDE (1.1.9): nền ngà, chữ có chân cho tiêu đề,
-           màu nhấn cam đất, viền mảnh, ít bóng đổ; tự đổi sang tối theo máy.
-           Chỉ định nghĩa lại biến và lớp hiển thị, không đổi cấu trúc trang.
-           ============================================================ */
+        /* Common roles for the settings controls, tables and service feedback. */
         :root {
-            --primary: #c96442;
-            --primary-hover: #b5573a;
-            --primary-light: #f6e9e2;
-            --primary-text: #9a4528;
-            --primary-border: #e7c9ba;
-            --accent-blue: #c96442;
-            --bg-page: #f5f4ed;
-            --bg-card: #fffffe;
-            --bg-soft: #efeee6;
-            --text-main: #141413;
-            --text-sub: #5f5d57;
-            --border: #e3e0d4;
-            --border-focus: #c96442;
-            --success: #4f7a3a;
-            --radius-sm: 8px;
-            --radius-md: 10px;
-            --radius-lg: 14px;
-            --shadow-card: none;
-            --shadow-md: 0 2px 10px rgba(20, 20, 19, 0.06);
-            --font-serif: "Source Serif 4", "Tiempos Text", "Iowan Old Style", Georgia, "Noto Serif", serif;
-            --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, "Helvetica Neue", Arial, sans-serif;
             color-scheme: light;
+            --font-sans: var(--ui-font);
+            --font-serif: var(--ui-font);
+            --bg-page: var(--ui-canvas);
+            --bg-card: var(--ui-surface);
+            --bg-soft: var(--ui-soft);
+            --text-main: var(--ui-ink);
+            --text-sub: var(--ui-muted);
+            --border: var(--ui-line);
+            --primary: var(--ui-accent);
+            --primary-border: var(--ui-control);
+            --primary-light: var(--ui-tint);
+            --success: var(--tc-success);
         }
-        /* MÀU TỐI: theo máy, hoặc do người dùng tự chọn (data-theme="dark") */
-        @media (prefers-color-scheme: dark) {
-            :root:not([data-theme="light"]) {
-                --primary: #d97757;
-                --primary-hover: #e08a6d;
-                --primary-light: rgba(217, 119, 87, 0.14);
-                --primary-text: #eb9d7d;
-                --primary-border: rgba(217, 119, 87, 0.45);
-                --accent-blue: #d97757;
-                --bg-page: #262624;
-                --bg-card: #30302e;
-                --bg-soft: #3a3a37;
-                --text-main: #f5f4ed;
-                --text-sub: #a8a59b;
-                --border: #45443f;
-                --success: #8fbf73;
-                --shadow-md: 0 2px 12px rgba(0, 0, 0, 0.35);
-                color-scheme: dark;
-            }
+        @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; } }
+        :root[data-theme="dark"] { color-scheme: dark; }
+        * { box-sizing: border-box; }
+        [hidden], .is-off { display: none !important; }
+        body, h1, h2, h3, p { margin: 0; }
+        body {
+            background: var(--bg-page); color: var(--text-main);
+            font: 14px/1.5 var(--ui-font); font-variant-numeric: tabular-nums;
+            overflow-wrap: anywhere; padding-bottom: var(--space-6);
         }
-        :root[data-theme="dark"] {
-                --primary: #d97757;
-                --primary-hover: #e08a6d;
-                --primary-light: rgba(217, 119, 87, 0.14);
-                --primary-text: #eb9d7d;
-                --primary-border: rgba(217, 119, 87, 0.45);
-                --accent-blue: #d97757;
-                --bg-page: #262624;
-                --bg-card: #30302e;
-                --bg-soft: #3a3a37;
-                --text-main: #f5f4ed;
-                --text-sub: #a8a59b;
-                --border: #45443f;
-                --success: #8fbf73;
-                --shadow-md: 0 2px 12px rgba(0, 0, 0, 0.35);
-                color-scheme: dark;
-            }
-        body { font-family: var(--font-sans); background: var(--bg-page); color: var(--text-main); -webkit-font-smoothing: antialiased; }
-        a { color: var(--tc-accent-text); }
-        ::selection { background: var(--primary-light); }
-
-        .app-header { background: var(--bg-page); border-bottom: 1px solid var(--border); }
-        .brand-icon { background: var(--primary); box-shadow: none; border-radius: 9px; }
-        .brand-title { font-family: var(--font-serif); font-weight: 600; font-size: 19px; letter-spacing: -0.01em; color: var(--text-main); }
-        .brand-sub { color: var(--text-sub); }
-        .header-badge { background: transparent; color: var(--text-sub); border-color: var(--border); font-weight: 500; }
-
-        .layout-main { gap: 36px; }
-        /* Danh mục đứng yên khi cuộn: CHỈ khi trang có 2 cột (khổ hẹp 1 cột thì nằm trên cùng, không đè nội dung) */
-        @media (min-width: 769px) { .sidebar { position: sticky; top: 84px; align-self: start; } }
-        .nav-tab { color: var(--text-sub); border-radius: 8px; padding: 9px 12px; font-weight: 500; }
-        .nav-tab:hover { background: var(--bg-soft); color: var(--text-main); }
-        .nav-tab.active { background: var(--bg-soft); color: var(--text-main); border-color: transparent; box-shadow: none; font-weight: 600; }
-        .nav-tab.active svg { color: var(--primary); }
-
-        .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: none; padding: 24px 26px; }
-        .card-title { font-family: var(--font-serif); font-size: 18px; font-weight: 600; letter-spacing: -0.005em; color: var(--text-main) !important; }
-        .card-title svg { color: var(--primary); }
-        .card-desc, .field-hint { color: var(--text-sub); }
+        ::selection { background: var(--ui-accent); color: var(--ui-on-accent); }
+        a { color: var(--primary); text-underline-offset: 3px; }
+        button, input, select, textarea { font: inherit; color: inherit; min-width: 0; }
+        input { accent-color: var(--primary); }
+        button {
+            display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
+            padding: 0; border: none; background: transparent; border-radius: var(--radius-sm);
+            transition: background-color var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast);
+        }
+        button, summary, select, input:is([type="checkbox"], [type="range"], [type="color"]) { cursor: pointer; }
+        summary { min-height: 28px; }
+        button:active:not(:disabled) { transform: translateY(1px); }
+        button:disabled { cursor: not-allowed; opacity: .65; }
+        [aria-busy="true"] { cursor: progress; }
+        :focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+        :is(button, input, textarea, select, summary, [tabindex], .card) { scroll-margin-block: 100px 40px; }
+        svg { flex: none; }
+        .app-header {
+            background: var(--bg-card); border-bottom: 1px solid var(--border);
+            position: sticky; top: 0; z-index: 8;
+        }
+        .header-content, .layout-main { width: min(100% - 64px, 1184px); margin-inline: auto; }
+        .header-content, .brand, .section-head, .finder-row, .preview-meta, .input-row, .card-actions {
+            display: flex; align-items: center; gap: var(--space-1-5);
+        }
+        .header-content { min-height: 68px; justify-content: space-between; }
+        .brand-icon { width: 36px; height: 36px; display: grid; place-items: center; background: var(--ui-accent); color: var(--ui-on-accent); border-radius: var(--radius-md); }
+        .brand-title { font-size: 17px; letter-spacing: -.035em; font-weight: 650; }
+        .brand-sub { font-size: 13px; color: var(--text-sub); }
+        .finder-btn { border: 1px solid var(--border); background: var(--bg-page); padding: 6px 8px 6px 12px; min-height: 36px; color: var(--text-sub); width: clamp(206px, 29vw, 340px); justify-content: flex-start; }
+        .finder-btn:hover { border-color: var(--ui-control); }
+        kbd { font: 12px var(--ui-font); border: 1px solid var(--border); background: var(--bg-card); padding: 2px 6px; border-radius: 5px; color: var(--text-sub); margin-left: auto; }
+        .theme-pick, .segmented-control { display: inline-flex; align-items: stretch; background: var(--bg-soft); border-radius: var(--radius-md); padding: 4px; gap: 4px; }
+        .theme-btn, .mode-btn { padding: 4px 12px; font-size: 13px; font-weight: 500; min-height: 30px; color: var(--text-sub); }
+        .theme-btn:hover, .mode-btn:hover { color: var(--text-main); }
+        .theme-btn[aria-pressed="true"], .mode-btn.active {
+            background: var(--bg-card); color: var(--text-main); box-shadow: var(--shadow-sm);
+            font-weight: 600; outline: 1px solid var(--border);
+        }
+        :is(.theme-btn,.mode-btn):focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+        .layout-main { display: grid; grid-template-columns: 212px minmax(0, 1fr); gap: clamp(24px, 3vw, 48px); margin-top: var(--space-4); }
+        .sidebar { align-self: start; position: sticky; top: 92px; max-height: calc(100dvh - 108px); overflow-y: auto; padding: 4px; margin: -4px; }
+        .nav-tabs, .readiness { display: grid; gap: 4px; }
+        .nav-tab, .nav-about, .jump-link { min-height: 42px; justify-content: flex-start; padding: 8px 12px; gap: 12px; font-weight: 500; color: var(--text-sub); width: 100%; text-align: left; }
+        :is(.nav-tab, .nav-about, .jump-link, .ready-chip):hover { background: var(--bg-soft); color: var(--text-main); }
+        .nav-tab.active, .nav-about.active { background: var(--primary-light); color: var(--primary); font-weight: 650; }
+        .sidebar svg { width: 18px; height: 18px; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+        .secondary-nav, .readiness { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 16px; }
+        .secondary-nav { display: grid; gap: 4px; }
+        .ready-chip { display: grid; grid-template-columns: 8px 1fr; gap: 2px 10px; text-align: left; padding: 8px 12px; font-size: 13px; }
+        .ready-name { font-weight: 600; }
+        .ready-text { grid-column: 2; font-size: 12px; color: var(--text-sub); }
+        .ready-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-sub); }
+        .ready-chip[data-state="ok"] .ready-dot { background: var(--success); }
+        .ready-chip[data-state="warn"] .ready-dot { background: var(--tc-warning); }
+        .ready-chip[data-state="err"] .ready-dot { background: var(--tc-danger); }
+        .ready-chip[data-state="pending"] .ready-dot { animation: ready-pulse 1.4s ease-in-out 3; }
+        @keyframes ready-pulse { 50% { opacity: .35; } }
+        .section-head { min-height: 32px; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 8px; }
+        .section-head h2 { font-weight: 650; font-size: clamp(22px, 2vw, 26px); line-height: 1.25; letter-spacing: -.035em; }
+        .save-feedback { display: flex; gap: 12px; align-items: center; font-size: 13px; color: var(--text-sub); }
+        .save-feedback[data-state="ok"] { color: var(--success); }
+        .save-feedback[data-state="error"] { color: var(--tc-danger); }
+        .save-feedback[data-state="error"], .save-feedback[data-state="busy"], .save-feedback[data-state="ok"] {
+            position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 9;
+            width: max-content; max-width: calc(100% - 32px); background: var(--bg-card);
+            padding: 10px 16px; border-radius: var(--radius-md); border: 1px solid var(--border); box-shadow: var(--cst-elev-2);
+        }
+        .text-btn { color: var(--primary); font-weight: 600; min-height: 32px; white-space: nowrap; padding: 4px 8px; }
+        .text-btn:hover { background: var(--primary-light); }
+        .tab-panel:not(.active) { display: none; }
+        .tab-panel.active { animation: reveal var(--motion-base) var(--cst-ease-out); }
+        @keyframes reveal { from { opacity: .76; } to { opacity: 1; } }
+        .sheet, .tab-panel:not(#tab-subtitle) { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-card); padding-inline: 24px; }
+        .card { padding-block: 24px; min-width: 0; }
+        .card + .card { border-top: 1px solid var(--border); }
+        .card-title { font-size: 17px; font-weight: 620; letter-spacing: -.018em; line-height: 1.4; }
+        .card > .card-title, .card-header { margin-bottom: 16px; }
+        .card-desc, .field-hint, .header-badge, .group-count { color: var(--text-sub); font-size: 13px; line-height: 1.5; }
+        .card-desc { margin-top: 6px; max-width: 78ch; }
+        .header-badge { display: block; margin-top: 8px; }
+        .field-hint:empty { display: none; }
         .field-hint.ok { color: var(--success); }
-        .form-label { color: var(--text-main); font-weight: 500; }
-        .form-label span.value-pill { background: var(--primary-light); color: var(--primary-text); border-color: transparent; }
-
-        .form-select, .form-input, textarea.glossary-box {
-            background: var(--bg-card); color: var(--text-main); border: 1px solid var(--border); border-radius: var(--radius-sm);
+        .field-hint.warn { color: var(--tc-warning); background: var(--tc-warning-bg); padding: 12px; border-radius: var(--radius-sm); }
+        .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+        .form-gap { margin-top: 16px; }
+        .form-wide { grid-column: 1 / -1; }
+        .form-group { display: flex; flex-direction: column; min-width: 0; gap: 6px; }
+        .form-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 550; font-size: 13px; }
+        .value-pill { color: var(--primary); font-weight: 600; }
+        .form-select, .form-input, .glossary-box {
+            width: 100%; max-width: 100%; padding: 8px 12px; min-height: 40px;
+            background: var(--bg-card); border: 1px solid var(--ui-control); border-radius: var(--radius-sm);
         }
-        .form-select:focus, .form-input:focus, textarea.glossary-box:focus {
-            border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-light); outline: none;
+        .glossary-box { resize: vertical; }
+        :is(.form-select, .form-input, .glossary-box):hover { border-color: var(--text-main); }
+        [aria-invalid="true"] { border-color: var(--tc-danger); }
+        ::placeholder { color: var(--text-sub); opacity: 1; }
+        .form-slider { margin: 0; min-height: 36px; width: 100%; }
+        .input-row, .card-actions { gap: 8px; }
+        .input-row .btn { flex: none; }
+        .card-actions { margin-top: 16px; flex-wrap: wrap; }
+        .btn { min-height: 38px; font-size: 14px; font-weight: 550; padding: 8px 16px; border: 1px solid var(--ui-control); }
+        .btn:hover { background: var(--bg-soft); }
+        :is(.btn-primary, #testVoice, #testAiKeyBtn, #backupExport) { background: var(--ui-accent); color: var(--ui-on-accent); border-color: transparent; }
+        :is(.btn-primary, #testVoice, #testAiKeyBtn, #backupExport):hover { background: var(--ui-hover); }
+        #costReset, .cache-card .card-actions .btn { color: var(--tc-danger); }
+        #costReset:hover, .cache-card .card-actions .btn:hover { background: var(--tc-danger-bg); }
+        .color-palette { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-block: 6px; }
+        .color-dot, .color-dot-custom { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--ui-control); position: relative; }
+        .color-dot:hover, .color-dot-custom:hover { border-color: var(--text-main); }
+        :is(.color-dot,.color-dot-custom).active { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--primary); }
+        .color-dot-custom { background: conic-gradient(#da6045, #fff087, #74cd79, #52e2f2, #aa82ee, #da6045); }
+        .color-dot-custom input { opacity: 0; width: 100%; height: 100%; }
+        .color-dot-custom:focus-within, .color-dot:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 6px; }
+        .inline-color input { padding: 2px; height: 40px; background: var(--bg-card); border: 1px solid var(--ui-control); border-radius: var(--radius-sm); width: 100%; }
+        .inline-color input::-webkit-color-swatch { border-radius: 4px; border: 0; }
+        .editor { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); align-items: start; }
+        .preview-stack { position: sticky; top: 96px; grid-column: 2; grid-row: 1; display: grid; gap: 16px; }
+        .editor .sheet { grid-row: 1; grid-column: 1; container-type: inline-size; }
+        .preview-container {
+            position: relative; display: grid; justify-items: center; border-radius: var(--radius-lg);
+            min-height: 200px; aspect-ratio: 16/10; width: 100%; overflow: hidden; background: #362918 url('images/youtube-cinematic-bg.jpg') center/cover;
         }
-        .form-slider, input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
-        .is-off { display: none !important; }
+        .preview-subtitle-box {
+            position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 86%;
+            display: flex; flex-direction: column; align-items: center; gap: .12em; padding: .35em .8em;
+            text-align: center; transition: bottom var(--motion-fast), top var(--motion-fast);
+        }
+        .preview-subtitle-box > span { max-width: 100%; }
+        .preview-meta { justify-content: space-between; gap: 8px; color: var(--text-sub); font-size: 13px; }
+        .preview-meta strong { color: var(--text-main); font-weight: 600; }
+        .preview-actions { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+        .preview-actions .text-btn:first-child { color: var(--text-sub); }
+        .preview-actions .text-btn:first-child:hover { color: var(--text-main); background: var(--bg-soft); }
+        .mode-btn { flex: 1; min-height: 34px; }
+        .segmented-control { flex-wrap: wrap; }
+        .segmented-control .mode-btn { flex: 1 0 auto; }
+        .finder { width: min(520px, 94vw); padding: 16px; background: var(--bg-card); color: var(--text-main); border-radius: var(--radius-lg); border: 1px solid var(--border); box-shadow: var(--cst-elev-3); margin: 12dvh auto auto; }
+        .finder::backdrop { background: rgb(15 14 12 / .38); }
+        .finder-row { margin-bottom: 12px; }
+        .finder h2 { font-size: 16px; margin-right: auto; }
+        .finder-list { display: grid; gap: 4px; max-height: 44dvh; overflow-y: auto; padding: 4px; }
+        .finder-list button { width: 100%; justify-content: space-between; padding: 10px 12px; text-align: left; }
+        .finder-list button:hover, .finder-list button:focus-visible { background: var(--bg-soft); }
+        .finder-list span { font-size: 12px; color: var(--text-sub); text-align: right; }
+        .finder .field-hint { margin: 8px 4px 0; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+        }
         .ver-item { border-top: 1px solid var(--border); padding: 12px 0; }
         .ver-item:first-child, .ver-count + .ver-item { border-top: none; padding-top: 4px; }
         .ver-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; cursor: pointer; list-style: none; }
@@ -730,13 +191,13 @@
             border-bottom: 1.5px solid var(--text-sub); transform: rotate(-45deg); transition: transform .15s ease; flex-shrink: 0; }
         .ver-item[open] > .ver-head::before { transform: rotate(45deg); }
         .ver-head:hover .ver-name { color: var(--primary); }
-        .ver-badge { font-size: 11px; font-weight: 600; color: var(--success); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; }
+        .ver-badge { font-size: 12px; font-weight: 600; color: var(--success); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; }
         .ver-count { font-size: 12.5px; color: var(--text-sub); margin: 0 0 6px; }
         .ver-more { margin-top: 12px; }
         .ver-num { font-family: var(--font-sans); font-size: 12px; font-weight: 700; color: var(--tc-accent-text);
-            background: var(--primary-light); border: 1px solid var(--primary-border); border-radius: 999px; padding: 2px 10px; }
+            background: var(--primary-light); border: 1px solid var(--primary-border); border-radius: 6px; padding: 2px 8px; }
         .ver-name { font-family: var(--font-serif); font-size: 15px; color: var(--text-main); }
-        .ver-time { font-size: 11.5px; color: var(--text-sub); margin-left: auto; }
+        .ver-time { font-size: 12px; color: var(--text-sub); margin-left: auto; }
         .ver-list { margin: 10px 0 0; padding-left: 18px; color: var(--text-sub); font-size: 13px; line-height: 1.6; }
         .ver-list li { margin-bottom: 4px; }
         .ver-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12.5px; }
@@ -776,14 +237,14 @@
         .gem-track li.now.err { color: var(--tc-danger); }
         .cost-kpi-bar { height: 4px; border-radius: 2px; background: var(--bg-soft); margin: 6px 0 4px; overflow: hidden; }
         .cost-kpi-bar i { display: block; height: 100%; background: var(--primary); border-radius: 2px; }
-        .cost-trend { display: inline-block; font-size: 11.5px; font-weight: 600; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+        .cost-trend { display: inline-block; font-size: 12px; font-weight: 600; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
         .cost-trend.up { color: var(--tc-warning); }
         .cost-trend.down { color: var(--tc-success); }
-        .cost-kpi-sub { font-size: 11.5px; color: var(--text-sub); margin-top: 2px; font-variant-numeric: tabular-nums; }
+        .cost-kpi-sub { font-size: 12px; color: var(--text-sub); margin-top: 2px; font-variant-numeric: tabular-nums; }
         .cost-meter { height: 6px; border-radius: 3px; background: var(--bg-soft); overflow: hidden; margin-top: 12px; }
         .cost-meter i { display: block; height: 100%; background: var(--success); border-radius: 3px; }
         .cost-meter.warn i, .cost-meter.over i { background: var(--primary); }
-        .cost-money-sub { display: block; font-size: 11px; color: var(--text-sub); }
+        .cost-money-sub { display: block; font-size: 12px; color: var(--text-sub); }
         .tok-split { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--bg-soft); margin: 10px 0 8px; gap: 2px; }
         .tok-split i { display: block; min-width: 4px; border-radius: 3px; }
         .tok-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--text-sub); }
@@ -793,80 +254,8 @@
         .cost-chart { width: 100%; height: auto; display: block; margin: 8px 0 4px; }
         .cost-bar { fill: var(--primary); opacity: 0.45; }
         .cost-bar-today { opacity: 1; }
-        .cost-bar-label { font-size: 11px; fill: var(--text-sub); }
+        .cost-bar-label { font-size: 12px; fill: var(--text-sub); }
         .cost-section { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--text-main); margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--border); }
-        .preview-dub-badge { position: absolute; top: 46px; left: 14px; z-index: 3; padding: 4px 10px; border-radius: 4px;
-            background: rgba(0,0,0,.65); color: #fff; font-family: var(--font-sans); font-size: 12px; letter-spacing: .2px; }
-        .preview-dub-badge[hidden] { display: none; }
-        .theme-pick { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-soft); }
-        .theme-btn { padding: 6px 12px; min-height: 28px; border: none; border-radius: 999px; background: none; color: var(--text-sub);
-            font-family: var(--font-sans); font-size: 11.5px; cursor: pointer; }
-        .theme-btn[aria-pressed="true"] { background: var(--bg-card); color: var(--text-main); font-weight: 600; box-shadow: var(--shadow-md); }
-        .btn:focus-visible, .nav-tab:focus-visible, .mode-btn:focus-visible, .theme-btn:focus-visible,
-        .color-dot:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-            outline: 2px solid var(--tc-focus); outline-offset: 2px;
-        }
-        @media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
-        }
-
-        .segmented-control { background: var(--bg-soft); border-color: transparent; }
-        .mode-btn { color: var(--text-sub); }
-        .mode-btn.active { background: var(--bg-card); color: var(--text-main); box-shadow: 0 1px 2px rgba(20, 20, 19, 0.08); }
-
-        .btn { border-radius: var(--radius-sm); font-weight: 500; }
-        .btn-primary { background: var(--tc-accent-fill); color: var(--tc-accent-fill-text); }
-        .btn-primary:hover { background: var(--tc-accent-text); box-shadow: none; }
-        .btn-secondary { background: var(--bg-card); color: var(--text-main); border-color: var(--border); }
-        .btn-secondary:hover { background: var(--bg-soft); color: var(--text-main); }
-
-        .bottom-bar { background: var(--bg-page); border-top: 1px solid var(--border); box-shadow: none; }
-        .status-msg { color: var(--success); }
-        .example-box { background: var(--bg-soft); border-color: var(--border); color: var(--text-sub); }
-        .color-dot.active { box-shadow: 0 0 0 2px var(--bg-card), 0 0 0 4px var(--primary); }
-        .preview-container { border-radius: 12px; box-shadow: var(--shadow-md); }
-        .group-row { color: var(--text-main); }
-        .cst-note { margin-top: 8px; padding: 10px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--bg-soft); color: var(--text-main); }
-        .cst-note.ok { border-color: color-mix(in srgb, var(--success) 55%, transparent); background: color-mix(in srgb, var(--success) 10%, transparent); }
-        .cst-note.err { border-color: color-mix(in srgb, #c0392b 55%, transparent); background: color-mix(in srgb, #c0392b 9%, transparent); }
-        .cst-note-title { font-weight: 600; font-size: 13px; }
-        .cst-note-body { font-size: 12px; color: var(--text-sub); margin-top: 4px; }
-        .key-details summary { margin-top: 6px; font-size: 12px; color: var(--text-sub); cursor: pointer; }
-        /* Advanced options: closed by default, one quiet line to open them */
-        details.adv { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
-        details.adv > summary { cursor: pointer; font-size: 13px; color: var(--text-sub); font-weight: 500; }
-        details.adv > summary:hover { color: var(--text-main); }
-        details.adv > summary:focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 2px; border-radius: 4px; }
-        details.adv[open] > summary { margin-bottom: 12px; }
-        .key-details summary:focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 2px; border-radius: 4px; }
-        .cst-stale-warning { border-color: var(--primary) !important; background: var(--primary-light) !important; }
-        .cst-stale-warning button { background: var(--primary) !important; }
-
-        /* ============================================================
-           2.5.5: simpler page. Switches instead of check boxes, one-line hints, what is seldom
-           changed folded under a "more" line, cards that breathe.
-           ============================================================ */
-        .content-area > .tab-panel > .card { padding: 22px 24px; }
-        .card > .card-title { margin-bottom: 16px; }
-        .card-header { margin-bottom: 12px; }
-        .card-desc { font-size: 13px; line-height: 1.5; }
-        .form-grid { gap: 16px 20px; }
-        .form-gap { margin-top: 14px; }
-        .form-wide { grid-column: 1 / -1; }
-        .form-label { font-size: 13px; gap: 8px; }
-        .field-hint { font-size: 12px; }
-        .sidebar { gap: 2px; }
-        .nav-tab { width: 100%; }
-        .nav-tab-quiet { margin-top: 10px; font-size: 13px; }
-        /* "Giới thiệu" sits under the four work tabs and opens the version history panel */
-        .nav-about { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 12px; border: 0; border-radius: 8px; background: none; color: var(--text-sub); font: inherit; font-size: 13px; cursor: pointer; }
-        .nav-about svg { width: 16px; height: 16px; flex: none; }
-        .nav-about:hover, .nav-about.active { background: var(--bg-soft); color: var(--text-main); }
-        .nav-about:focus-visible { outline: 2px solid var(--tc-focus); outline-offset: 2px; }
-        .input-row { display: flex; gap: 8px; }
-        .input-row .btn { white-space: nowrap; }
-        .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
-        .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 20px; }
         .stat-label { font-size: 13px; font-weight: 500; color: var(--text-main); margin-bottom: 2px; }
         .cache-grid {
             display: grid;
@@ -891,7 +280,6 @@
         .cache-card .card-actions button { padding: 9px 12px; font-size: 13px; }
         .voice-grid .form-group { min-width: 0; }
         .voice-grid .form-select { width: 100%; min-width: 0; }
-        :is(button, input, select, textarea, summary, [tabindex]) { scroll-margin-block: 104px 84px; }
         @media (forced-colors: active) {
             .toggle input[type="checkbox"] { appearance: auto !important; }
             .toggle input[type="checkbox"]::after { content: none !important; }
@@ -907,10 +295,6 @@
         .sc-keys.recording { color: var(--primary); border-color: var(--primary); border-style: solid; }
         .sc-row .btn { padding: 7px 12px; font-size: 13px; }
         @media (max-width: 768px) { .sc-row { flex-wrap: wrap; } .sc-label { flex-basis: 100%; } }
-        .shortcuts { font-size: 12px; color: var(--text-sub); margin-top: 12px; line-height: 1.8; }
-        .shortcuts kbd { font-family: var(--font-sans); font-size: 11px; padding: 1px 6px; border: 1px solid var(--border);
-            border-bottom-width: 2px; border-radius: 5px; background: var(--bg-soft); color: var(--text-main); }
-
         .toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 0; cursor: pointer; }
         .toggle + .toggle { border-top: 1px solid var(--border); }
         .form-grid + .toggle { margin-top: 10px; }
@@ -944,29 +328,108 @@
 
         .glossary-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
         #glossaryFilter { flex: 1 1 220px; }
-        #groupList { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+        #groupList { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 6px; }
         #groupList .group-row { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 9px; row-gap: 1px;
             border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 7px 10px; font-size: 13px; }
         #groupList .group-row[hidden] { display: none; }
         #groupList .group-row input { grid-row: 1 / 3; }
         #groupList .group-row:has(input:checked) { border-color: var(--primary-border); background: var(--primary-light); }
-        #groupList .group-count { grid-column: 2; margin-left: 0; font-size: 11px; }
+        #groupList .group-count { grid-column: 2; margin-left: 0; font-size: 12px; }
         textarea.glossary-box { min-height: 96px; }
         .cst-note { margin: 10px 0 2px; }
-        .bottom-bar { padding: 12px 24px; }
-        .header-content { gap: 12px; }
-        @media (max-width: 768px) {
-            .header-content { flex-wrap: wrap; padding: 12px 16px; }
-            .brand-title { font-size: 17px; }
-            .header-badge { display: none; }
-            .layout-main { padding: 0 16px; margin-top: 12px; gap: 12px; }
-            .sidebar { flex-direction: row; overflow-x: auto; gap: 4px; padding-bottom: 4px; scrollbar-width: none;
-                /* fade the right edge so a tab cut off by the window reads as "scrolls" */
-                -webkit-mask-image: linear-gradient(to right, #000 88%, transparent); mask-image: linear-gradient(to right, #000 88%, transparent); }
-            .nav-tab { width: auto; white-space: nowrap; padding: 7px 12px; }
-            .nav-tab-quiet { margin-top: 0; }
-            .content-area > .tab-panel > .card { padding: 18px 16px; }
-            .bottom-bar { padding: 10px 16px; }
+        .ver-name { flex: 1 1 190px; font-weight: 550; }
+        .ver-table { overflow-wrap: anywhere; }
+        .ver-item .ver-table { display: block; overflow-x: auto; }
+        .group-row { cursor: pointer; }
+        #groupList .group-row input { width: 18px; height: 18px; }
+        .cst-note { padding: 12px 16px; border-radius: var(--radius-sm); background: var(--bg-soft); }
+        .cst-note-title { font-weight: 600; font-size: 14px; }
+        .cst-note-body { font-size: 13px; margin-top: 4px; color: var(--text-sub); }
+        .cst-note.ok .cst-note-title { color: var(--success); }
+        .cst-note.err .cst-note-title, #aiKeyStatus[aria-invalid="true"] { color: var(--tc-danger); }
+        .key-details summary { margin-top: 8px; }
+        .cst-stale-warning { color: var(--tc-warning) !important; background: var(--tc-warning-bg) !important; border-color: currentColor !important; margin-bottom: 16px; }
+        .cst-stale-warning button { background: var(--ui-accent) !important; color: var(--ui-on-accent) !important; }
+        .cost-kpis { gap: 16px; margin-block: 16px; }
+        .cost-kpi { border: 0; padding: 12px 16px; border-radius: var(--radius-sm); background: var(--bg-page); }
+        .cost-kpi-value { font-weight: 600; letter-spacing: -.02em; }
+        .cost-period .mode-btn { flex: 1 0 auto; }
+        #budgetFields { margin-top: 20px; }
+        #budgetFields .card-title { font-size: 16px; }
+        .cost-scroll, .ver-head, .sc-keys { max-width: 100%; }
+        .sc-row { flex-wrap: wrap; gap: 8px; }
+        .sc-label { min-width: 148px; }
+        .sc-row .btn { min-height: 34px; }
+        .pos-pick-btn { border-color: var(--ui-control); gap: 8px; justify-content: center; }
+        .pos-screen { width: 24px; height: 16px; }
+        .form-group:has(.pos-pick) { grid-column: 1 / -1; }
+        .toggle input[type="checkbox"] { height: 24px; width: 40px; }
+        .toggle input[type="checkbox"]::after { height: 18px; width: 18px; }
+        .more > summary { min-height: 32px; }
+        details.more > summary { display: flex; }
+        .toggle-hint, .cost-kpi-sub { font-size: 13px; }
+        .card:has(#geminiStrongModel) .more:has(.form-group.is-off) { display: none; }
+        @container (max-width: 340px) { .form-grid { grid-template-columns: minmax(0, 1fr); } }
+        @media (max-width: 1080px) {
+            .editor { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+            .preview-stack, .editor .sheet { position: static; grid-column: auto; grid-row: auto; }
+            .preview-stack { gap: 12px; }
+            .preview-container { aspect-ratio: auto; height: 232px; }
+            .preview-actions { justify-content: flex-start; }
+            .layout-main { grid-template-columns: 192px minmax(0, 1fr); gap: 24px; }
+            .header-content, .layout-main { width: calc(100% - 40px); }
+        }
+        @media (max-width: 800px) {
+            .header-content, .layout-main { width: calc(100% - 32px); }
+            .layout-main { grid-template-columns: minmax(0, 1fr); margin-top: 12px; gap: 20px; }
+            .sidebar { display: grid; gap: 8px; position: static; max-height: none; overflow: visible; }
+            .nav-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+            .secondary-nav, .readiness { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; border: none; padding: 0; }
+            .ready-chip { flex: 1; min-width: 0; padding: 4px 8px; grid-template-columns: 8px minmax(0, 1fr); }
+            .secondary-nav { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+            .secondary-nav button { flex: 1 0 auto; width: auto; min-height: 36px; font-size: 13px; }
+            .nav-tab, .nav-about, .jump-link { justify-content: center; text-align: center; padding: 8px; gap: 6px; }
+            .finder-btn { width: auto; background: transparent; border: none; }
+            .finder-btn kbd { display: none; }
+            .section-head { margin-bottom: 12px; }
+            .sheet, .tab-panel:not(#tab-subtitle) { padding-inline: 16px; }
+            .card { padding-block: 16px; }
+        }
+        @media (max-width: 620px) {
+            .header-content { flex-wrap: wrap; gap: 8px; padding-block: 12px; }
+            .brand { flex: 1; min-width: max-content; }
+            .brand-sub, .finder-btn span { display: none; }
+            .finder-btn { padding: 8px; border: 1px solid var(--border); }
+            .theme-btn, .mode-btn { padding: 4px 8px; }
+            .nav-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .nav-tab { justify-content: flex-start; }
+            .secondary-nav button { justify-content: flex-start; padding: 4px 8px; }
+            .form-grid { grid-template-columns: minmax(0, 1fr); }
+            .sc-label { flex-basis: 100%; }
+            .input-row { flex-wrap: wrap; }
+            .input-row .form-input { flex: 1 1 170px; }
+            .preview-container { height: 196px; }
+            .preview-meta { flex-wrap: wrap; }
+            .finder { margin-top: 4dvh; }
+        }
+        @media (max-width: 420px) {
+            .theme-pick { width: 100%; }
+            .theme-btn { flex: 1; }
+            .app-header { position: static; }
+            .secondary-nav button svg { display: none; }
+            .secondary-nav button { padding-inline: 4px; }
+            .nav-tab { font-size: 13px; padding: 6px 4px; }
+            .color-palette { gap: 10px; }
+            .ready-chip { gap: 2px 6px; }
+        }
+        @media (max-height: 560px) {
+            .app-header, .sidebar, .preview-stack { position: static; max-height: none; }
+            .finder { margin-top: 3dvh; max-height: 94dvh; }
+        }
+        @media (forced-colors: active) {
+            button, .color-dot-custom { border: 1px solid ButtonText; }
+            .color-dot, .color-dot-custom { forced-color-adjust: none; }
+            button[aria-pressed="true"], .nav-tab.active { outline: 2px solid Highlight; }
         }
     </style>
     <script src="chrome-shim.js"></script>
@@ -990,15 +453,18 @@
                 </div>
                 <div>
                     <h1 class="brand-title">Charlie Vietsub</h1>
-                    <p class="brand-sub">YouTube & Coursera</p>
+                    <p class="brand-sub">Cài đặt</p>
                 </div>
             </div>
+            <button type="button" class="finder-btn" id="openFinder" aria-haspopup="dialog" aria-label="Tìm cài đặt" aria-keyshortcuts="Meta+K Control+K">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6"/></svg>
+                <span>Tìm cài đặt</span><kbd id="finderKey" aria-hidden="true">Ctrl K</kbd>
+            </button>
             <div class="theme-pick" role="group" aria-label="Giao diện sáng tối">
                 <button type="button" class="theme-btn" data-theme-set="light" title="Luôn dùng giao diện sáng">Sáng</button>
                 <button type="button" class="theme-btn" data-theme-set="dark" title="Luôn dùng giao diện tối">Tối</button>
                 <button type="button" class="theme-btn" data-theme-set="auto" title="Theo cài đặt sáng/tối của máy">Theo máy</button>
             </div>
-            <span class="header-badge" title="Cập nhật lúc 01:22 02/01/2027">Phiên bản v3.5.2 · cập nhật 01:22 02/01/2027</span>
         </div>
     </header>
 
@@ -1006,24 +472,21 @@
     <main class="layout-main">
         <!-- Sidebar Navigation -->
         <aside class="sidebar">
-            <div class="nav-tabs" role="tablist" aria-label="Nhóm cài đặt">
-            <button class="nav-tab active" id="navtab-tab-subtitle" role="tab" aria-selected="true" aria-controls="tab-subtitle" tabindex="0" data-tab="tab-subtitle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M6 15h4M14 15h4M6 11h12"></path></svg>Phụ đề</button>
-            <button class="nav-tab" id="navtab-tab-dubbing" role="tab" aria-selected="false" aria-controls="tab-dubbing" tabindex="-1" data-tab="tab-dubbing"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>Lồng tiếng</button>
-            <button class="nav-tab" id="navtab-tab-gemini" role="tab" aria-selected="false" aria-controls="tab-gemini" tabindex="-1" data-tab="tab-gemini"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3c.4 4.6 3.9 8.1 8.5 8.5-4.6.4-8.1 3.9-8.5 8.5-.4-4.6-3.9-8.1-8.5-8.5C8.1 11.1 11.6 7.6 12 3Z"></path></svg>Dịch &amp; AI</button>
-            <button class="nav-tab" id="navtab-tab-data" role="tab" aria-selected="false" aria-controls="tab-data" tabindex="-1" data-tab="tab-data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg>Chi phí &amp; dữ liệu</button>
+            <div class="nav-tabs" role="tablist" aria-orientation="vertical" aria-label="Nhóm cài đặt">
+            <button class="nav-tab active" id="navtab-tab-subtitle" role="tab" aria-selected="true" aria-controls="tab-subtitle" tabindex="0" data-tab="tab-subtitle"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M6 15h4M14 15h4M6 11h12"></path></svg>Phụ đề</button>
+            <button class="nav-tab" id="navtab-tab-dubbing" role="tab" aria-selected="false" aria-controls="tab-dubbing" tabindex="-1" data-tab="tab-dubbing"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>Lồng tiếng</button>
+            <button class="nav-tab" id="navtab-tab-gemini" role="tab" aria-selected="false" aria-controls="tab-gemini" tabindex="-1" data-tab="tab-gemini"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3c.4 4.6 3.9 8.1 8.5 8.5-4.6.4-8.1 3.9-8.5 8.5-.4-4.6-3.9-8.1-8.5-8.5C8.1 11.1 11.6 7.6 12 3Z"></path></svg>Dịch &amp; AI</button>
+            <button class="nav-tab" id="navtab-tab-data" role="tab" aria-selected="false" aria-controls="tab-data" tabindex="-1" data-tab="tab-data"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg>Chi phí &amp; dữ liệu</button>
             </div>
-            <button class="nav-about" id="navtab-tab-history" type="button" aria-controls="tab-history" data-tab="tab-history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>Giới thiệu &amp; lịch sử phiên bản</button>
-        </aside>
-
-        <!-- Content Area -->
-        <section class="content-area">
-
-            <!-- Readiness: label text is Vietnamese; state is also in the text, not only the dot colour -->
+            <div class="secondary-nav">
+                <button class="jump-link" id="shortcutJump" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M8 15h8"/></svg>Phím tắt</button>
+                <button class="nav-about" id="navtab-tab-history" type="button" aria-controls="tab-history" data-tab="tab-history"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>Lịch sử phiên bản</button>
+            </div>
             <div class="readiness" aria-live="polite">
-                <button type="button" class="ready-chip" id="readyGemini" data-goto="navtab-tab-gemini" data-state="off" title="Mở mục Dịch &amp; AI">
+                <button type="button" class="ready-chip" id="readyGemini" data-goto="navtab-tab-gemini" data-state="pending" title="Mở mục Dịch &amp; AI">
                     <span class="ready-dot" aria-hidden="true"></span>
                     <span class="ready-name">Gemini AI</span>
-                    <span class="ready-text">Chưa có API key</span>
+                    <span class="ready-text">Đang kiểm tra…</span>
                 </button>
                 <button type="button" class="ready-chip" id="readyVieneu" data-goto="navtab-tab-dubbing" data-state="pending" title="Mở mục Lồng tiếng">
                     <span class="ready-dot" aria-hidden="true"></span>
@@ -1031,226 +494,192 @@
                     <span class="ready-text">Đang kiểm tra máy chủ</span>
                 </button>
             </div>
+        </aside>
+
+        <section class="content-area" aria-labelledby="panelTitle">
+            <div class="section-head">
+                <h2 id="panelTitle" tabindex="-1">Phụ đề</h2>
+                <div class="save-feedback" id="saveFeedback">
+                    <span id="saveStatus" role="status" aria-live="polite" aria-atomic="true">Tự động lưu</span>
+                    <button type="button" class="text-btn" id="retrySave" hidden>Thử lại</button>
+                </div>
+            </div>
 
             <!-- PHỤ ĐỀ -->
             <div id="tab-subtitle" class="tab-panel active" role="tabpanel" aria-labelledby="navtab-tab-subtitle">
-                <!-- Live Interactive Subtitle Preview Box (100% YouTube Authentic Mockup) -->
-                <div class="field-hint warn" id="legibilityHint" role="status" hidden></div>
-                <div class="preview-container" id="previewContainer">
-                    <div class="preview-backdrop"></div>
-
-                    <!-- YouTube Top Bar Overlay -->
-                    <div class="yt-mock-top" aria-hidden="true" inert>
-                        <div class="yt-mock-title-group">
-                            <div class="yt-mock-avatar">
-                                <svg viewBox="0 0 24 24" width="14" height="14" fill="white"><path d="M8 5v14l11-7z"/></svg>
-                            </div>
-                            <span class="yt-mock-title">Một năm sống tối giản: điều tôi học được</span>
+                <div class="editor">
+                    <div class="preview-stack">
+                        <div class="preview-meta">
+                            <strong>Xem trước</strong>
+                            <span id="previewDubBadge" hidden></span>
                         </div>
-                        <span class="preview-tag">Xem trước</span>
-                    </div>
-
-                    <!-- Nhãn lồng tiếng mô phỏng: đúng như hiện trên video thật (hiện 3 giây rồi mờ) -->
-                    <div class="preview-dub-badge" id="previewDubBadge" hidden>Lồng tiếng: Mỹ Duyên</div>
-                    <!-- Subtitle Box (Snug fit, zero phantom top space) -->
-                    <div class="preview-subtitle-box" id="previewBox"><span class="orig-line" id="previewOrigLine" style="display: none;">But for me personally, the most important thing is consistency.</span><span class="vi-line" id="previewViLine">Nhưng với cá nhân tôi,<br>điều quan trọng nhất là sự nhất quán.</span></div>
-
-                    <!-- YouTube Bottom Controls Bar Overlay -->
-                    <div class="yt-mock-bottom" aria-hidden="true" inert>
-                        <div class="yt-mock-progress-bar">
-                            <div class="yt-mock-progress-buffer"></div>
-                            <div class="yt-mock-progress-current"></div>
-                            <div class="yt-mock-progress-scrubber"></div>
+                        <div class="preview-container" id="previewContainer">
+                            <div class="preview-subtitle-box" id="previewBox"><span class="orig-line" id="previewOrigLine" style="display: none;">But for me personally, the most important thing is consistency.</span><span class="vi-line" id="previewViLine">Nhưng với cá nhân tôi,<br>điều quan trọng nhất là sự nhất quán.</span></div>
                         </div>
-                        <div class="yt-mock-controls">
-                            <div class="yt-mock-controls-left">
-                                <button type="button" class="yt-mock-btn" title="Tạm dừng">
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="white"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-                                </button>
-                                <button type="button" class="yt-mock-btn" title="Video tiếp theo">
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="white"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-                                </button>
-                                <button type="button" class="yt-mock-btn" title="Âm lượng">
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="white"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
-                                </button>
-                                <span class="yt-mock-time">04:18 / 24:50</span>
-                            </div>
-                            <div class="yt-mock-controls-right">
-                                <button type="button" class="yt-mock-btn" title="Phụ đề (Đang bật)">
-                                    <span class="yt-mock-cc-badge">CC</span>
-                                </button>
-                                <button type="button" class="yt-mock-btn" title="Cài đặt">
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="white"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
-                                </button>
-                                <button type="button" class="yt-mock-btn" title="Chế độ rạp chiếu phim">
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="white"><path d="M19 6H5c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 10H5V8h14v8z"/></svg>
-                                </button>
-                                <button type="button" class="yt-mock-btn" title="Toàn màn hình">
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="white"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
-                                </button>
-                            </div>
+                        <div class="segmented-control" role="group" aria-label="Nội dung phụ đề">
+                            <button type="button" id="subModeSingle" class="mode-btn active" aria-pressed="true">Chỉ bản dịch</button>
+                            <button type="button" id="subModeDual" class="mode-btn" aria-pressed="false">Song ngữ</button>
+                        </div>
+                        <div class="field-hint warn" id="legibilityHint" role="status" hidden></div>
+                        <div class="preview-actions">
+                            <button type="button" class="text-btn" id="resetDefaultBtn">Đặt lại kiểu phụ đề</button>
+                            <button type="button" class="text-btn" id="undoStyle" hidden>Hoàn tác</button>
                         </div>
                     </div>
-                </div>
-
-                <!-- The mode switch sits under the preview it changes, not above it -->
-                <div class="segmented-control">
-                    <button type="button" id="subModeSingle" class="mode-btn active">Chỉ bản dịch</button>
-                    <button type="button" id="subModeDual" class="mode-btn">Song ngữ</button>
-                </div>
-
-
-                <div class="card">
-                    <h2 class="card-title">Chữ</h2>
-                    <div class="form-grid">
-                        <div class="form-group">
-                            <label class="form-label" for="subFontFamily">Phông chữ</label>
-                            <select id="subFontFamily" class="form-select"></select>
-                            <div class="field-hint" id="fontStatus">Phông web được tải kèm bộ dấu tiếng Việt khi bạn chọn.</div>
+                    <div class="sheet">
+                        <div class="card">
+                            <h3 class="card-title">Kiểu chữ</h3>
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label class="form-label" for="subFontFamily">Phông chữ</label>
+                                    <select id="subFontFamily" class="form-select"></select>
+                                    <div class="field-hint" id="fontStatus">Phông web được tải kèm bộ dấu tiếng Việt khi bạn chọn.</div>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="subFontSize">Cỡ chữ</label>
+                                    <select id="subFontSize" class="form-select">
+                                        <option value="60">60%</option>
+                                        <option value="70">70%</option>
+                                        <option value="80">80%</option>
+                                        <option value="90">90%</option>
+                                        <option value="100" selected>100% (Khuyên dùng)</option>
+                                        <option value="110">110%</option>
+                                        <option value="120">120%</option>
+                                        <option value="130">130%</option>
+                                        <option value="140">140%</option>
+                                        <option value="150">150%</option>
+                                        <option value="170">170%</option>
+                                        <option value="190">190%</option>
+                                        <option value="210">210%</option>
+                                        <option value="240">240%</option>
+                                        <option value="270">270%</option>
+                                    </select>
+                                    <div class="field-hint">Co giãn theo khung video, không tràn dòng.</div>
+                                </div>
+                                <div class="form-group form-wide">
+                                    <span class="form-label">Màu chữ</span>
+                                    <div class="color-palette" id="fontColorPalette" role="group" aria-label="Màu chữ">
+                                        <button type="button" class="color-dot active" style="background:#ffffff;" data-color="#ffffff" title="Trắng" aria-label="Trắng" aria-pressed="true"></button>
+                                        <button type="button" class="color-dot" style="background:#ffeb3b;" data-color="#ffeb3b" title="Vàng tươi" aria-label="Vàng tươi" aria-pressed="false"></button>
+                                        <button type="button" class="color-dot" style="background:#00e5ff;" data-color="#00e5ff" title="Xanh ngọc" aria-label="Xanh ngọc" aria-pressed="false"></button>
+                                        <button type="button" class="color-dot" style="background:#69f0ae;" data-color="#69f0ae" title="Xanh lá" aria-label="Xanh lá" aria-pressed="false"></button>
+                                        <button type="button" class="color-dot" style="background:#ff9800;" data-color="#ff9800" title="Cam" aria-label="Cam" aria-pressed="false"></button>
+                                        <button type="button" class="color-dot" style="background:#000000; border: 1px solid #94a3b8;" data-color="#000000" title="Đen" aria-label="Đen" aria-pressed="false"></button>
+                                        <div class="color-dot-custom" id="fontColorCustom" title="Chọn màu tùy ý">
+                                            <input type="color" id="subFontColorPicker" aria-label="Chọn màu chữ tùy ý" value="#ffffff">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <details class="more">
+                                <summary>Độ đậm, viền chữ, giãn dòng</summary>
+                                <div class="form-grid">
+                                    <div class="form-group">
+                                        <label class="form-label" for="subFontWeight">Độ đậm</label>
+                                        <select id="subFontWeight" class="form-select">
+                                            <option value="300">300 (Mỏng)</option>
+                                            <option value="400">400 (Bình thường)</option>
+                                            <option value="500" selected>500 (Vừa)</option>
+                                            <option value="600">600 (Bán đậm)</option>
+                                            <option value="700">700 (Đậm)</option>
+                                            <option value="800">800 (Rất đậm)</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="subLineHeight">Giãn dòng</label>
+                                        <select id="subLineHeight" class="form-select">
+                                            <option value="1.25">Gọn (1,25)</option>
+                                            <option value="1.38" selected>Chuẩn cho dấu tiếng Việt (1,38)</option>
+                                            <option value="1.5">Thoáng (1,5)</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="subStrokeStyle">Kiểu viền chữ</label>
+                                        <select id="subStrokeStyle" class="form-select"></select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="subStrokeColor">Màu viền / bóng</label>
+                                        <div class="inline-color">
+                                            <input type="color" id="subStrokeColor" value="#000000">
+                                        </div>
+                                    </div>
+                                </div>
+                            </details>
                         </div>
-                        <div class="form-group">
-                            <label class="form-label" for="subFontSize">Cỡ chữ</label>
-                            <select id="subFontSize" class="form-select">
-                                <option value="60">60%</option>
-                                <option value="70">70%</option>
-                                <option value="80">80%</option>
-                                <option value="90">90%</option>
-                                <option value="100" selected>100% (Khuyên dùng)</option>
-                                <option value="110">110%</option>
-                                <option value="120">120%</option>
-                                <option value="130">130%</option>
-                                <option value="140">140%</option>
-                                <option value="150">150%</option>
-                                <option value="170">170%</option>
-                                <option value="190">190%</option>
-                                <option value="210">210%</option>
-                                <option value="240">240%</option>
-                                <option value="270">270%</option>
-                            </select>
-                            <div class="field-hint">Co giãn theo khung video, không tràn dòng.</div>
-                        </div>
-                        <div class="form-group form-wide">
-                            <span class="form-label">Màu chữ</span>
-                            <div class="color-palette" id="fontColorPalette">
-                                <button type="button" class="color-dot active" style="background:#ffffff;" data-color="#ffffff" title="Trắng"></button>
-                                <button type="button" class="color-dot" style="background:#ffeb3b;" data-color="#ffeb3b" title="Vàng tươi"></button>
-                                <button type="button" class="color-dot" style="background:#00e5ff;" data-color="#00e5ff" title="Xanh ngọc"></button>
-                                <button type="button" class="color-dot" style="background:#69f0ae;" data-color="#69f0ae" title="Xanh lá"></button>
-                                <button type="button" class="color-dot" style="background:#ff9800;" data-color="#ff9800" title="Cam"></button>
-                                <button type="button" class="color-dot" style="background:#000000; border: 1px solid #94a3b8;" data-color="#000000" title="Đen"></button>
-                                <div class="color-dot-custom" id="fontColorCustom" title="Chọn màu tùy ý">
-                                    <input type="color" id="subFontColorPicker" aria-label="Chọn màu chữ tùy ý" value="#ffffff">
+
+                        <!-- shown in Song ngữ mode only (updatePreview hides it otherwise) -->
+                        <div class="card" id="origOptions">
+                            <h3 class="card-title">Dòng phụ</h3>
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <label class="form-label" for="subOrigScale">Cỡ dòng phụ</label>
+                                    <select id="subOrigScale" class="form-select">
+                                        <option value="65">65%</option>
+                                        <option value="72">72%</option>
+                                        <option value="80" selected>80% (Khuyên dùng)</option>
+                                        <option value="90">90%</option>
+                                        <option value="100">100% (Bằng dòng chính)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="subOrigColor">Màu dòng phụ</label>
+                                    <div class="inline-color">
+                                        <input type="color" id="subOrigColor" value="#d4d4d8">
+                                        <span class="field-hint">Áp dụng cho dòng dưới. Khi tiếng Anh ở trên, tiếng Việt là dòng phụ.</span>
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
-                    <details class="more">
-                        <summary>Độ đậm, viền chữ, giãn dòng</summary>
-                        <div class="form-grid">
-                            <div class="form-group">
-                                <label class="form-label" for="subFontWeight">Độ đậm</label>
-                                <select id="subFontWeight" class="form-select">
-                                    <option value="300">300 (Mỏng)</option>
-                                    <option value="400">400 (Bình thường)</option>
-                                    <option value="500" selected>500 (Vừa)</option>
-                                    <option value="600">600 (Bán đậm)</option>
-                                    <option value="700">700 (Đậm)</option>
-                                    <option value="800">800 (Rất đậm)</option>
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label" for="subLineHeight">Giãn dòng</label>
-                                <select id="subLineHeight" class="form-select">
-                                    <option value="1.25">Gọn (1,25)</option>
-                                    <option value="1.38" selected>Chuẩn cho dấu tiếng Việt (1,38)</option>
-                                    <option value="1.5">Thoáng (1,5)</option>
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label" for="subStrokeStyle">Kiểu viền chữ</label>
-                                <select id="subStrokeStyle" class="form-select"></select>
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label" for="subStrokeColor">Màu viền / bóng</label>
-                                <div class="inline-color">
-                                    <input type="color" id="subStrokeColor" value="#000000">
+
+                        <div class="card">
+                            <h3 class="card-title">Vị trí và nền</h3>
+                            <div class="form-grid">
+                                <div class="form-group">
+                                    <span class="form-label" id="subPositionLabel">Vị trí</span>
+                                    <div class="pos-pick" role="group" aria-labelledby="subPositionLabel">
+                                        <button type="button" class="pos-pick-btn" data-pos="top" aria-pressed="false"><span class="pos-screen" aria-hidden="true"><i style="top:14%"></i></span>Trên</button>
+                                        <button type="button" class="pos-pick-btn" data-pos="bottom" aria-pressed="true"><span class="pos-screen" aria-hidden="true"><i style="bottom:14%"></i></span>Dưới</button>
+                                    </div>
+                                    <select id="subPosition" class="form-select" hidden aria-hidden="true" tabindex="-1">
+                                        <option value="bottom" selected>Dưới (Mặc định)</option>
+                                        <option value="top">Trên</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="subOffset">Khoảng cách lề <span class="value-pill" id="subOffsetVal">1%</span></label>
+                                    <input type="range" id="subOffset" class="form-slider" min="0" max="20" value="1">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="subBgColor">Màu nền</label>
+                                    <select id="subBgColor" class="form-select">
+                                        <option value="#000000" selected>Đen</option>
+                                        <option value="#1e293b">Xám đậm</option>
+                                        <option value="#0f172a">Xanh đen</option>
+                                        <option value="transparent">Trong suốt</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="subBgOpacity">Độ đậm của nền <span class="value-pill" id="subBgOpacityVal">75%</span></label>
+                                    <input type="range" id="subBgOpacity" class="form-slider" min="0" max="100" step="5" value="75">
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="subBorderRadius">Bo góc nền</label>
+                                    <select id="subBorderRadius" class="form-select">
+                                        <option value="0">Vuông</option>
+                                        <option value="4">4px</option>
+                                        <option value="6" selected>6px (Mặc định)</option>
+                                        <option value="8">8px</option>
+                                        <option value="12">12px</option>
+                                        <option value="16">16px</option>
+                                    </select>
                                 </div>
                             </div>
-                        </div>
-                    </details>
-                </div>
-
-                <!-- shown in Song ngữ mode only (updatePreview hides it otherwise) -->
-                <div class="card" id="origOptions">
-                    <h2 class="card-title">Dòng phụ</h2>
-                    <div class="form-grid">
-                        <div class="form-group">
-                            <label class="form-label" for="subOrigScale">Cỡ dòng phụ</label>
-                            <select id="subOrigScale" class="form-select">
-                                <option value="65">65%</option>
-                                <option value="72">72%</option>
-                                <option value="80" selected>80% (Khuyên dùng)</option>
-                                <option value="90">90%</option>
-                                <option value="100">100% (Bằng dòng chính)</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label" for="subOrigColor">Màu dòng phụ</label>
-                            <div class="inline-color">
-                                <input type="color" id="subOrigColor" value="#d4d4d8">
-                                <span class="field-hint">Áp dụng cho dòng dưới. Khi tiếng Anh ở trên, tiếng Việt là dòng phụ.</span>
-                            </div>
+                            <label class="toggle">
+                                <span class="toggle-text"><span class="toggle-title">Luôn giữ sát lề (YouTube)</span><span class="toggle-hint">Không nhích lên khi thanh điều khiển hiện ra.</span></span>
+                                <input type="checkbox" id="subPinBottom">
+                            </label>
                         </div>
                     </div>
-                </div>
-
-                <div class="card">
-                    <h2 class="card-title">Vị trí và nền</h2>
-                    <div class="form-grid">
-                        <div class="form-group">
-                            <span class="form-label" id="subPositionLabel">Vị trí</span>
-                            <div class="pos-pick" role="group" aria-labelledby="subPositionLabel">
-                                <button type="button" class="pos-pick-btn" data-pos="top" aria-pressed="false"><span class="pos-screen" aria-hidden="true"><i style="top:14%"></i></span>Trên</button>
-                                <button type="button" class="pos-pick-btn" data-pos="bottom" aria-pressed="true"><span class="pos-screen" aria-hidden="true"><i style="bottom:14%"></i></span>Dưới (mặc định)</button>
-                            </div>
-                            <select id="subPosition" class="form-select" hidden aria-hidden="true" tabindex="-1">
-                                <option value="bottom" selected>Dưới (Mặc định)</option>
-                                <option value="top">Trên</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label" for="subOffset">Khoảng cách lề <span class="value-pill" id="subOffsetVal">1%</span></label>
-                            <input type="range" id="subOffset" class="form-slider" min="0" max="20" value="1">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label" for="subBgColor">Màu nền</label>
-                            <select id="subBgColor" class="form-select">
-                                <option value="#000000" selected>Đen</option>
-                                <option value="#1e293b">Xám đậm</option>
-                                <option value="#0f172a">Xanh đen</option>
-                                <option value="transparent">Trong suốt</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label" for="subBgOpacity">Độ mờ nền <span class="value-pill" id="subBgOpacityVal">75%</span></label>
-                            <input type="range" id="subBgOpacity" class="form-slider" min="0" max="100" step="5" value="75">
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label" for="subBorderRadius">Bo góc nền</label>
-                            <select id="subBorderRadius" class="form-select">
-                                <option value="0">Vuông</option>
-                                <option value="4">4px</option>
-                                <option value="6" selected>6px (Mặc định)</option>
-                                <option value="8">8px</option>
-                                <option value="12">12px</option>
-                                <option value="16">16px</option>
-                            </select>
-                        </div>
-                    </div>
-                    <label class="toggle">
-                        <span class="toggle-text"><span class="toggle-title">Luôn giữ sát lề (YouTube)</span><span class="toggle-hint">Không nhích lên khi thanh điều khiển hiện ra.</span></span>
-                        <input type="checkbox" id="subPinBottom">
-                    </label>
                 </div>
             </div>
 
@@ -1258,8 +687,8 @@
             <div id="tab-dubbing" class="tab-panel" role="tabpanel" aria-labelledby="navtab-tab-dubbing">
                 <div class="card">
                     <div class="card-header">
-                        <h2 class="card-title">Lồng tiếng Việt</h2>
-                        <p class="card-desc">Giọng VieNeu chạy ngay trên máy, miễn phí.</p>
+                        <h3 class="card-title">Lồng tiếng Việt</h3>
+                        <p class="card-desc">VieNeu đọc tiếng Việt miễn phí trên máy của bạn.</p>
                     </div>
                     <label class="toggle">
                         <span class="toggle-text"><span class="toggle-title">Tự động lồng tiếng khi mở video</span></span>
@@ -1284,7 +713,7 @@
                         </div>
                     </div>
                     <p class="field-hint" id="rateHelp" role="status">Giọng đọc tự điều chỉnh nhịp theo từng câu để đọc đủ lời.</p>
-                    <details class="adv">
+                    <details class="more">
                         <summary>Nhiều người nói trong video</summary>
                         <div class="form-grid form-gap">
                         <div class="form-group">
@@ -1315,7 +744,7 @@
                 </div>
 
                 <div class="card">
-                    <h2 class="card-title">Âm lượng và cách phát</h2>
+                    <h3 class="card-title">Âm lượng và cách phát</h3>
                     <div class="form-grid">
                         <div class="form-group">
                             <label class="form-label" for="dubDuck">Tiếng gốc khi có lời Việt <span class="value-pill" id="dubDuckValue">20%</span></label>
@@ -1327,7 +756,7 @@
                             <input type="range" id="dubVolume" class="form-slider" min="40" max="100" step="5" value="100">
                         </div>
                     </div>
-                    <details class="adv">
+                    <details class="more">
                         <summary>Chờ giọng và dùng giọng dự phòng</summary>
                     <label class="toggle">
                         <span class="toggle-text"><span class="toggle-title">Chờ giọng sẵn sàng rồi mới phát</span><span class="toggle-hint">Khi bật lồng tiếng hoặc tua, chờ tối đa 5 giây. Lần đầu mở video có thể chờ tới 20 giây nếu VieNeu đang tạo câu đầu.</span></span>
@@ -1345,7 +774,7 @@
             <div id="tab-gemini" class="tab-panel" role="tabpanel" aria-labelledby="navtab-tab-gemini">
                 <div class="card">
                     <div class="card-header">
-                        <h2 class="card-title">Gemini AI</h2>
+                        <h3 class="card-title">Gemini AI</h3>
                         <p class="card-desc">Khi bật Gemini, tiện ích gửi phụ đề và ngữ cảnh tới Google để dịch. Nếu tắt Gemini hoặc không dùng được, phụ đề có thể được gửi tới Google Dịch, sau đó tới MyMemory nếu Google Dịch gặp lỗi.</p>
                     </div>
                     <label class="toggle">
@@ -1354,19 +783,19 @@
                     </label>
                     <div class="form-grid form-gap">
                         <div class="form-group form-wide">
-                            <label class="form-label" for="geminiApiKeyInput">Gemini API Key</label>
+                            <label class="form-label" for="geminiApiKeyInput">Khóa API Gemini</label>
                             <div class="input-row">
-                                <input type="password" id="geminiApiKeyInput" class="form-input" autocomplete="off" spellcheck="false" placeholder="Dán khóa Gemini">
-                                <button type="button" class="btn btn-secondary" id="testAiKeyBtn">Kiểm tra</button>
+                                <input type="password" id="geminiApiKeyInput" aria-describedby="keyHelp" class="form-input" autocomplete="off" spellcheck="false" placeholder="Dán khóa Gemini">
+                                <button type="button" class="btn btn-secondary" id="testAiKeyBtn">Kiểm tra khóa</button>
                             </div>
-                            <div class="field-hint">Lấy khóa tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Chrome lưu khóa cùng cài đặt và có thể đồng bộ sang thiết bị khác nếu bạn bật đồng bộ tiện ích.</div>
+                            <div class="field-hint" id="keyHelp">Lấy khóa tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Chrome lưu khóa cùng cài đặt và có thể đồng bộ sang thiết bị khác nếu bạn bật đồng bộ tiện ích.</div>
                             <ol class="gem-track" id="gemTrack" data-state="off" aria-label="Trạng thái kết nối Gemini">
-                                <li data-step="off"><span class="gem-dot"></span>Chưa có key</li>
-                                <li data-step="warn"><span class="gem-dot"></span>Có key</li>
-                                <li data-step="testing"><span class="gem-dot"></span>Đang kiểm tra</li>
+                                <li data-step="off"><span class="gem-dot"></span>Chưa có khóa</li>
+                                <li data-step="warn"><span class="gem-dot"></span>Đã nhập</li>
+                                <li data-step="testing"><span class="gem-dot"></span>Kiểm tra</li>
                                 <li data-step="ok"><span class="gem-dot"></span>Kết nối được</li>
                             </ol>
-                            <div id="aiKeyStatus" class="field-hint"></div>
+                            <div id="aiKeyStatus" class="field-hint" role="status" aria-atomic="true"></div>
                         </div>
                         <div class="form-group">
                             <label class="form-label" for="costMode">Chế độ</label>
@@ -1379,7 +808,7 @@
                             <div class="field-hint" id="costModeDesc"></div>
                         </div>
                         <div class="form-group">
-                            <label class="form-label" for="geminiModelSelect">Model</label>
+                            <label class="form-label" for="geminiModelSelect">Mô hình dịch</label>
                             <!-- Danh sách model dựng từ danh mục duy nhất trong cost-policy.js -->
                             <select id="geminiModelSelect" class="form-select">
                                 <option value="custom">Nhập tên model khác…</option>
@@ -1387,15 +816,15 @@
                             <div class="field-hint" id="modelEffective"></div>
                         </div>
                         <div class="form-group" id="customModelRow" style="display: none;">
-                            <label class="form-label" for="customModelInput">Tên model</label>
+                            <label class="form-label" for="customModelInput">Tên mô hình</label>
                             <input type="text" id="customModelInput" class="form-input" placeholder="Đúng tên trong tài liệu Gemini API">
                         </div>
                     </div>
                     <details class="more">
-                        <summary>Nâng cao</summary>
+                        <summary>Mô hình cho câu khó</summary>
                         <div class="form-grid">
                             <div class="form-group">
-                                <label class="form-label" for="geminiStrongModel">Model mạnh (câu khó, chế độ Cao cấp)</label>
+                                <label class="form-label" for="geminiStrongModel">Mô hình nâng cao</label>
                                 <select id="geminiStrongModel" class="form-select"></select>
                             </div>
                         </div>
@@ -1403,7 +832,7 @@
                 </div>
 
                 <div class="card">
-                    <h2 class="card-title">Dịch phụ đề</h2>
+                    <h3 class="card-title">Dịch phụ đề</h3>
                     <label class="toggle">
                         <span class="toggle-text"><span class="toggle-title">Tự động dịch sang tiếng Việt</span><span class="toggle-hint">Phụ đề đã là tiếng Việt thì bỏ qua.</span></span>
                         <input type="checkbox" id="autoTranslate" checked>
@@ -1416,8 +845,8 @@
 
                 <div class="card">
                     <div class="card-header">
-                        <h2 class="card-title">Phím tắt</h2>
-                        <p class="card-desc" id="shortcutDesc">Chưa có phím nào được đặt sẵn. Bấm "Tùy chỉnh" rồi nhấn tổ hợp phím bạn muốn.</p>
+                        <h3 class="card-title">Phím tắt</h3>
+                        <p class="card-desc" id="shortcutDesc">Chọn “Tùy chỉnh” rồi nhấn tổ hợp phím bạn muốn dùng khi xem video.</p>
                     </div>
                     <div id="shortcutList" class="sc-list"></div>
                     <div class="field-hint" id="shortcutStatus" role="status"></div>
@@ -1425,8 +854,8 @@
 
                 <div class="card">
                     <div class="card-header">
-                        <h2 class="card-title">Thuật ngữ</h2>
-                        <p class="card-desc">Giữ nguyên tên riêng; dịch thống nhất thuật ngữ đã có tên tiếng Việt chuẩn.</p>
+                        <h3 class="card-title">Thuật ngữ</h3>
+                        <p class="card-desc">Giữ nguyên tên riêng và dùng nhất quán thuật ngữ tiếng Việt.</p>
                     </div>
                     <label class="toggle">
                         <span class="toggle-text"><span class="toggle-title">Bảo vệ thuật ngữ khi dịch</span></span>
@@ -1458,16 +887,17 @@
             <div id="tab-data" class="tab-panel" role="tabpanel" aria-labelledby="navtab-tab-data">
                 <div class="card">
                     <div class="card-header">
-                        <h2 class="card-title">Chi phí Gemini (ước tính)</h2>
-                        <p class="card-desc">Đếm token Google tính tiền cho từng lượt, kể cả lượt hỏng. Hóa đơn thật xem ở Google AI Studio.</p>
+                        <h3 class="card-title">Chi phí Gemini (ước tính)</h3>
+                        <p class="card-desc">Ước tính từ số token đã ghi nhận, kể cả lượt gặp lỗi. Xem hóa đơn chính thức trong Google AI Studio.</p>
                     </div>
                     <div id="costKpis" class="cost-kpis"></div>
-                    <p class="field-hint cost-kpi-note">Đây là ước tính từ số token tiện ích đếm được. Hóa đơn thật xem ở Google AI Studio.</p>
                     <div id="costMeter" class="cost-meter" hidden><i></i></div>
-                    <div class="field-hint" id="costSummary" style="margin-top: 10px;">Đang đọc...</div>
-                    <div id="costTables"></div>
+                    <div class="field-hint" id="costSummary" role="status" style="margin-top: 10px;">Đang đọc...</div>
+                    <details class="more"><summary>Chi tiết theo mô hình và ngày</summary>
+                        <div id="costTables"></div>
+                    </details>
                     <details class="more" id="costTop">
-                        <summary>Video tốn nhiều nhất</summary>
+                        <summary>Video có chi phí cao nhất</summary>
                         <div class="more-body">
                             <div class="segmented-control cost-period" role="group" aria-label="Khoảng thời gian">
                                 <button type="button" class="mode-btn" data-period="day">Hôm nay</button>
@@ -1479,23 +909,26 @@
                             <div id="costVideos"></div>
                         </div>
                     </details>
-                    <div class="form-grid form-gap">
-                        <div class="form-group">
-                            <label class="form-label" for="budgetDailyUsd" id="budgetDailyLabel">Ngân sách mỗi ngày (USD)</label>
-                            <input type="number" id="budgetDailyUsd" class="form-input" min="0" step="0.1" aria-describedby="budgetDailyHint">
-                            <div class="field-hint" id="budgetDailyHint"></div>
+                    <div id="budgetFields">
+                        <h3 class="card-title">Ngân sách</h3>
+                        <div class="form-grid form-gap">
+                            <div class="form-group">
+                                <label class="form-label" for="budgetDailyUsd" id="budgetDailyLabel">Ngân sách mỗi ngày (USD)</label>
+                                <input type="number" id="budgetDailyUsd" class="form-input" min="0" step="0.1" aria-describedby="budgetDailyHint">
+                                <div class="field-hint" id="budgetDailyHint"></div>
+                            </div>
+                            <div class="form-group">
+                                <label class="form-label" for="budgetVideoUsd" id="budgetVideoLabel">Ngân sách mỗi video (USD)</label>
+                                <input type="number" id="budgetVideoUsd" class="form-input" min="0" step="0.05" aria-describedby="budgetVideoHint">
+                                <div class="field-hint" id="budgetVideoHint"></div>
+                            </div>
                         </div>
-                        <div class="form-group">
-                            <label class="form-label" for="budgetVideoUsd" id="budgetVideoLabel">Ngân sách mỗi video (USD)</label>
-                            <input type="number" id="budgetVideoUsd" class="form-input" min="0" step="0.05" aria-describedby="budgetVideoHint">
-                            <div class="field-hint" id="budgetVideoHint"></div>
-                        </div>
+                        <p class="field-hint" style="margin-top: 8px;">Mặc định, khi chạm ngân sách, tiện ích ngừng dịch lại câu khó. Khi chi phí đạt gấp đôi ngân sách ngày, tiện ích chuyển sang Google Dịch. Nhập 0 để bỏ từng giới hạn.</p>
+                        <label class="toggle">
+                            <span class="toggle-text"><span class="toggle-title">Dừng gọi Gemini khi chạm ngân sách ước tính</span><span class="toggle-hint">Áp dụng cho cả ngân sách ngày và từng video. Chi phí thực tế có thể khác. Tùy chọn này không đặt trần hóa đơn tại Google.</span></span>
+                            <input type="checkbox" id="budgetStrict">
+                        </label>
                     </div>
-                    <p class="field-hint" style="margin-top: 8px;">Mặc định, khi chạm ngân sách, tiện ích ngừng dịch lại câu khó. Khi chi phí đạt gấp đôi ngân sách ngày, tiện ích chuyển sang Google Dịch. Nhập 0 để bỏ từng giới hạn.</p>
-                    <label class="toggle">
-                        <span class="toggle-text"><span class="toggle-title">Dừng gọi Gemini khi chạm ngân sách ước tính</span><span class="toggle-hint">Áp dụng cho cả ngân sách ngày và từng video. Chi phí thực tế có thể khác. Tùy chọn này không đặt trần hóa đơn tại Google.</span></span>
-                        <input type="checkbox" id="budgetStrict">
-                    </label>
                     <details class="more">
                         <summary>Quy đổi sang tiền Việt</summary>
                         <div class="form-grid">
@@ -1513,14 +946,14 @@
                     </details>
                     <div class="card-actions">
                         <button type="button" class="btn btn-secondary" id="costRefresh">Cập nhật số liệu</button>
-                        <button type="button" class="btn btn-secondary" id="costReset">Xóa thống kê</button>
+                        <button type="button" class="btn btn-secondary" id="costReset">Đặt lại bộ đếm</button>
                     </div>
                 </div>
 
                 <div class="card cache-card">
                     <div class="card-header">
                         <div class="cache-heading">
-                            <h2 class="card-title">Bộ nhớ đệm</h2>
+                            <h3 class="card-title">Bộ nhớ đệm</h3>
                             <button type="button" class="btn btn-secondary" id="cacheRefresh">Làm mới số liệu</button>
                         </div>
                         <p class="card-desc">Mỗi kho lưu riêng trên máy. Xóa giọng đọc vẫn giữ bản dịch. Xóa bản dịch có thể phát sinh phí Gemini khi xem lại.</p>
@@ -1557,16 +990,16 @@
 
                 <div class="card">
                     <div class="card-header">
-                        <h2 class="card-title">Sao lưu</h2>
+                        <h3 class="card-title">Sao lưu</h3>
                         <p class="card-desc">Tệp gồm cài đặt và thuật ngữ riêng. Bản dịch, âm thanh và lịch sử chi phí không được sao lưu.</p>
                     </div>
                     <label class="toggle">
-                        <span class="toggle-text"><span class="toggle-title">Kèm Gemini API Key</span><span class="toggle-hint">Khóa trong tệp không được mã hóa. Nếu chọn mục này, hãy giữ tệp riêng tư.</span></span>
+                        <span class="toggle-text"><span class="toggle-title">Kèm khóa API Gemini</span><span class="toggle-hint">Khóa trong tệp không được mã hóa. Nếu chọn mục này, hãy giữ tệp riêng tư.</span></span>
                         <input type="checkbox" id="backupIncludeKey" data-no-save="1">
                     </label>
                     <div class="card-actions">
-                        <button type="button" class="btn btn-secondary" id="backupExport">Xuất tệp</button>
-                        <button type="button" class="btn btn-secondary" id="backupImport">Nhập từ tệp…</button>
+                        <button type="button" class="btn btn-secondary" id="backupExport">Xuất bản sao lưu</button>
+                        <button type="button" class="btn btn-secondary" id="backupImport">Khôi phục từ tệp…</button>
                         <input type="file" id="backupFile" aria-label="Chọn tệp sao lưu" accept=".json,application/json" data-no-save="1" hidden>
                     </div>
                     <div class="field-hint" id="backupStatus" role="status"></div>
@@ -1578,11 +1011,12 @@
             <div id="tab-history" class="tab-panel" role="tabpanel" aria-labelledby="navtab-tab-history">
                 <div class="card">
                     <div class="card-header">
-                        <h2 class="card-title">Lịch sử phiên bản</h2>
+                        <h3 class="card-title">Thông tin phiên bản</h3>
+                        <span class="header-badge" title="Cập nhật lúc 01:52 02/01/2027">Phiên bản v3.5.3 · cập nhật 01:52 02/01/2027</span>
                         <p class="card-desc" id="historySummary">Mỗi bản ghi rõ đã sửa gì, kèm số đo trước và sau.</p>
                     </div>
                     <div class="form-group">
-                        <input type="search" id="historyFilter" class="form-input" placeholder="Tìm trong lịch sử (ví dụ: giọng, phụ đề, phím tắt)" aria-label="Tìm trong lịch sử phiên bản">
+                        <input type="search" id="historyFilter" data-no-save="1" class="form-input" placeholder="Tìm trong lịch sử (ví dụ: giọng, phụ đề, phím tắt)" aria-label="Tìm trong lịch sử phiên bản">
                     </div>
                     <div id="historyList"></div>
                 </div>
@@ -1591,11 +1025,15 @@
         </section>
     </main>
 
-    <!-- Bottom Action Bar -->
-    <div class="bottom-bar">
-        <span class="status-msg show" id="saveStatus" role="status" aria-live="polite">Mọi thay đổi được tự lưu và áp dụng ngay</span>
-        <button type="button" class="btn btn-secondary" id="resetDefaultBtn">Khôi phục mặc định</button>
-    </div>
+    <dialog id="settingsFinder" class="finder" aria-labelledby="finderTitle">
+        <div class="finder-row">
+            <h2 id="finderTitle">Tìm cài đặt</h2>
+            <button type="button" class="text-btn" id="closeFinder">Đóng</button>
+        </div>
+        <input type="search" class="form-input" id="finderInput" aria-label="Tên cài đặt" placeholder="Ví dụ: giọng đọc, phím tắt, ngân sách" autocomplete="off" autofocus>
+        <p class="field-hint" id="finderCount" role="status"></p>
+        <div class="finder-list" id="finderList"></div>
+    </dialog>
 
     <script src="build-stamp.js"></script>
     <script src="version-check.js"></script>

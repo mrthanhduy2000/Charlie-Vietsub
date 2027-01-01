@@ -36,6 +36,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         statusContainer.className = `status-container visible is-${type}`;
         statusIconWrap.innerHTML = STATUS_ICONS[type] || STATUS_ICONS.info;
         statusEl.textContent = message;
+        if (document.getElementById("supportTools")?.open) statusContainer.scrollIntoView?.({ block: "nearest" });
 
         // Auto hide after 5 seconds if not an error
         if (type !== "error") {
@@ -44,6 +45,23 @@ document.addEventListener("DOMContentLoaded", async () => {
             }, 5000);
         }
     }
+
+    const headerSettingsBtn = document.getElementById("headerSettingsBtn");
+    if (headerSettingsBtn) {
+        headerSettingsBtn.addEventListener("click", (e) => {
+            e.preventDefault();
+            openOptionsPageSafely();
+        });
+    }
+
+    // Keep the controls usable for cached content during a network interruption.
+    const connectionHint = document.getElementById("connectionHint");
+    function updateConnection() {
+        if (connectionHint) connectionHint.hidden = window.navigator?.onLine !== false;
+    }
+    updateConnection();
+    window.addEventListener?.("online", updateConnection);
+    window.addEventListener?.("offline", updateConnection);
 
     // 1. Load saved settings from Chrome storage
     const saved = {
@@ -66,8 +84,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     origFirstBox.checked = Boolean(saved.originalFirst);
     dubbingBox.checked = saved.dubEnabled !== false;
 
-    // 2. Smooth Accordion Sub-options Transition
-    function updateSubOptions(animate = true) {
+    // Keep the secondary switch out of the tab order in single-language mode.
+    function updateSubOptions() {
         const isDual = dualModeBox.checked;
         subOptionsWrapper.setAttribute?.("aria-hidden", String(!isDual));
         if (isDual) {
@@ -77,7 +95,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         origFirstBox.disabled = !settingsReady || !isDual;
     }
-    updateSubOptions(false);
+    updateSubOptions();
 
     // Let the worker serialize writes. A rejected patch must never be retried as a partial write.
     const patchSeq = {};
@@ -110,7 +128,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     dualModeBox.addEventListener("change", () => {
         const dual = dualModeBox.checked;
         saveSyncPatch("dualMode", { dualMode: dual, subStyle: { mode: dual ? "dual" : "single" } }, dualModeBox);
-        updateSubOptions(true);
+        updateSubOptions();
     });
 
     origFirstBox.addEventListener("change", () => {
@@ -130,7 +148,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
             if (changes.dualMode) {
                 dualModeBox.checked = !!changes.dualMode.newValue;
-                updateSubOptions(true);
+                updateSubOptions();
             }
             if (changes.originalFirst) origFirstBox.checked = !!changes.originalFirst.newValue;
             if (changes.dubEnabled) dubbingBox.checked = changes.dubEnabled.newValue !== false;
@@ -142,13 +160,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     async function docTrangThaiTrang(tab) {
         if (!tab || !tab.id) return null;
         try {
-            return await chrome.tabs.sendMessage(tab.id, { method: "getStatus" });
+            const status = await chrome.tabs.sendMessage(tab.id, { method: "getStatus" });
+            return status && typeof status === "object" ? status : null;
         } catch (e) {
             return null;   // trang chưa nạp tiện ích (chưa mở bài giảng / video)
         }
     }
 
-    // The "Đang xem" card: the video's title, how far the translation is, what the voice is doing
+    // The active page: the video's title, how far the translation is, what the voice is doing
     function veTheDangXem(st) {
         const card = document.getElementById("nowCard");
         if (!card) return false;
@@ -160,8 +179,10 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (el && el.textContent !== value) el.textContent = value;
         };
         setText("nowSite", st.site === "youtube" ? "YouTube" : st.site === "coursera" ? "Coursera" : (st.host || "Trang video"));
+        $("nowSite").hidden = liveStatusText.textContent.includes($("nowSite").textContent);
         setText("nowTitle", st.title || "");
         $("nowTitle").hidden = !st.title;
+        if ($("nowTitle").title !== (st.title || "")) $("nowTitle").title = st.title || "";
         const total = Number.isSafeInteger(st.tong) && st.tong > 0 ? st.tong : 0;
         const done = Number.isSafeInteger(st.xong) ? Math.max(0, Math.min(total, st.xong)) : 0;
         const hasProgress = total > 0 && (st.active || st.busy);
@@ -184,7 +205,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         return true;
     }
 
-    let isYoutubeWatch = false;
+    let isYoutubeWatch = false, supportedTab = true;
     function veTrangThai(st) {
         const oldVoice = pageStatus?.dub;
         pageStatus = st;
@@ -193,13 +214,18 @@ document.addEventListener("DOMContentLoaded", async () => {
             liveStatusText.textContent = "Bài đọc Coursera";
         }
         if (diagnosticsBtn) diagnosticsBtn.hidden = !st;
+        const retryHint = document.getElementById("retryHint");
+        if (retryHint) retryHint.hidden = !st?.active;
+        if (st?.active) translateBtn.setAttribute?.("aria-describedby", "retryHint");
+        else translateBtn.removeAttribute?.("aria-describedby");
+        translateBtn.disabled = !supportedTab || !settingsReady;
         translateBtn.title = st?.active ? "Dịch lại từ đầu có thể phát sinh thêm chi phí Gemini." : "";
         if (readySeq && (oldVoice?.on !== st?.dub?.on || oldVoice?.live !== st?.dub?.live)) veSanSang();
         if (st && !st.active && !st.busy) setIdleLabel(`Bắt đầu dịch ${noun}`);
         const stop = document.getElementById("stopBtn");
         if (stop) {
             stop.hidden = !(st && st.active);
-            if (st?.reading) stop.textContent = "Về bài đọc gốc";
+            stop.textContent = st?.reading ? "Về bài đọc gốc" : "Tắt phụ đề tiếng Việt";
         }
         const fb = document.getElementById("forgetAudio");
         if (fb) fb.hidden = !!st?.reading || !(isYoutubeWatch || (st && st.dub && st.dub.on));
@@ -209,6 +235,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (veTheDangXem(st)) {
             el.hidden = true;
             if (st.active) setIdleLabel(`Dịch lại ${noun}`);
+            else if (st.busy) setIdleLabel(`Đang dịch ${noun}…`);
             return;
         }
         const phan = [];
@@ -240,24 +267,23 @@ document.addEventListener("DOMContentLoaded", async () => {
         })(initial);
     }
 
-    // 5b. Detect Active Tab for Live Status Indicator
+    // Name the tab and explain unsupported pages before the first click.
     try {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (tab && tab.url) {
-            if (tab.url.includes("coursera.org")) noun = "bài giảng";
+        supportedTab = !!tab && /^https?:/.test(tab.url || "") &&
+            !/^https?:\/\/(?:chromewebstore\.google\.com\/|chrome\.google\.com\/webstore(?:\/|$))/i.test(tab.url);
+        const tabHint = document.getElementById("tabHint");
+        if (tabHint) tabHint.hidden = supportedTab;
+        if (!supportedTab) {
+            liveStatusText.textContent = "Trang này không hỗ trợ dịch";
+        } else {
+            const site = (tab.url.match(/^https?:\/\/([^/:?#]+)/i)?.[1] || "").toLowerCase();
+            const coursera = /(?:^|\.)coursera\.org$/.test(site);
+            const youtube = /(?:^|\.)youtube\.com$/.test(site);
+            if (coursera) noun = "bài giảng";
             setIdleLabel(`Bắt đầu dịch ${noun}`);
-            if (tab.url.includes("coursera.org")) {
-                liveStatusText.textContent = "Bài giảng Coursera";
-            } else if (tab.url.includes("youtube.com")) {
-                liveStatusText.textContent = "Video YouTube";
-                isYoutubeWatch = /\/(watch|shorts|embed|live)\b/.test(tab.url);
-                const fb = document.getElementById("forgetAudio");
-                if (fb) fb.hidden = !isYoutubeWatch;
-            } else if (/^https?:/.test(tab.url)) {
-                liveStatusText.textContent = "Trang video khác";
-            } else {
-                liveStatusText.textContent = "Coursera & YouTube";
-            }
+            liveStatusText.textContent = coursera ? "Bài giảng Coursera" : youtube ? "Video YouTube" : "Trang hiện tại";
+            isYoutubeWatch = youtube && /\/(watch|shorts|embed|live)\b/.test(tab.url);
         }
         const st = await docTrangThaiTrang(tab);
         veTrangThai(st);
@@ -267,7 +293,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         pollPageProgress(tab, st);
     } catch (e) {
         // Fallback gracefully
-        liveStatusText.textContent = "Coursera & YouTube";
+        liveStatusText.textContent = "Chưa xác định được trang";
+        translateBtn.disabled = !settingsReady;
     }
 
     // 6b. Chi phí ước tính hôm nay (từ service worker, chỉ lưu trên máy)
@@ -277,9 +304,17 @@ document.addEventListener("DOMContentLoaded", async () => {
         const d = r.day, b = r.budget;
         const usd = (d.trUsd || 0) + (d.ttsUsd || 0);
         const spent = Number.isFinite(b.spentDay) ? b.spentDay : usd;
-        const pct = b.dailyBudget ? Math.min(100, Math.round(spent / b.dailyBudget * 100)) : 0;
-        costEl.innerHTML = `<span>Hôm nay: <strong>~${esc(money(usd))}</strong> · ${d.trCalls || 0} lượt dịch Gemini${d.audioSec ? ` · ${(d.audioSec / 60).toFixed(1).replace(".", ",")} phút giọng AI` : ""}${d.localSec ? ` · ${(d.localSec / 60).toFixed(1).replace(".", ",")} phút VieNeu (miễn phí)` : ""} · tránh được ${d.avoided || 0} lượt gọi</span>` +
-            (b.dailyBudget ? `<span class="cost-bar" title="${pct}% ngân sách ngày (${esc(money(spent))})"><i style="width:${pct}%"></i></span>` : "");
+        const pct = b.dailyBudget > 0 ? Math.max(0, Math.min(100, Math.round(spent / b.dailyBudget * 100))) : 0;
+        const details = [];
+        if (d.trCalls) details.push(`${d.trCalls} lượt dịch Gemini`);
+        if (d.audioSec) details.push(`${(d.audioSec / 60).toFixed(1).replace(".", ",")} phút giọng AI`);
+        if (d.localSec) details.push(`${(d.localSec / 60).toFixed(1).replace(".", ",")} phút VieNeu miễn phí`);
+        if (d.avoided) details.push(`Tiết kiệm ${d.avoided} lượt gọi`);
+        const flag = b.level === "over" ? "Đã chạm giới hạn" : b.level === "warn" ? "Gần giới hạn" : "";
+        costEl.innerHTML = `<span class="cost-total">Chi phí hôm nay<strong>~${esc(money(usd))}</strong></span>` +
+            (details.length ? `<span class="cost-breakdown">${esc(details.join(" · "))}</span>` : "") +
+            (flag ? `<span class="budget-usage">${flag} ngân sách</span>` : "") +
+            (b.dailyBudget > 0 ? `<span class="budget-usage">${pct}% ngân sách ngày<span class="cost-bar" title="Đã dùng ${esc(money(spent))}"><i style="width:${pct}%"></i></span></span>` : "");
         costEl.classList.toggle("warn", b.level === "warn");
         costEl.classList.toggle("over", b.level === "over");
         costEl.hidden = false;
@@ -288,12 +323,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     const COST = window.CST_COST;
     const esc = x => String(x).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
     let money = x => `${x.toFixed(3).replace(".", ",")} USD`;
-    try {
-        const mcfg = COST ? await chrome.storage.sync.get(COST.MONEY_DEFAULTS) : null;
-        if (mcfg) { const o = COST.moneyOpts(mcfg); money = x => COST.money(x, o).text; }
-    } catch (e) { /* ngoài tiện ích */ }
-    try { chrome.runtime.sendMessage({ action: "costStats" }, r => { if (!chrome.runtime.lastError) renderCostToday(r); }); } catch (e) { /* ngoài tiện ích */ }
-
     // 7. Open Options Page (Multi-tier resilient fallback)
     function openOptionsPageSafely(section) {
         if (section && chrome.tabs?.create) {
@@ -325,34 +354,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     if (costEl) costEl.addEventListener("click", () => openOptionsPageSafely("tab-data"));
-
-    // The viewer's own shortcuts (shortcuts.js), or a pointer to where they are set: none exists
-    // out of the box
-    const hintEl = document.getElementById("shortcutHint");
-    const SC = window.CST_SHORTCUTS;
-    if (hintEl && SC) {
-        let map = {};
-        try { map = SC.clean((await chrome.storage.sync.get({ [SC.KEY]: {} }))[SC.KEY]); } catch (e) { /* ngoài tiện ích */ }
-        const names = { "bat-tat-phu-de": "phụ đề", "bat-tat-long-tieng": "lồng tiếng", "mo-bang-dieu-khien": "bảng điều khiển" };
-        const set = SC.ACTIONS.filter(a => map[a.id]);
-        hintEl.textContent = "";
-        if (set.length) {
-            hintEl.append("Phím tắt: ");
-            set.forEach((a, i) => {
-                if (i) hintEl.append(" · ");
-                const k = document.createElement("kbd");
-                k.textContent = SC.format(map[a.id]);
-                hintEl.append(k, " " + names[a.id]);
-            });
-        } else {
-            const link = document.createElement("button");
-            link.type = "button";
-            link.className = "link-btn";
-            link.textContent = "Đặt phím tắt";
-            link.addEventListener("click", () => openOptionsPageSafely());
-            hintEl.append("Chưa có phím tắt. ", link);
-        }
-    }
 
     // A stale popup or double click must not turn translation back on.
     const stopBtn = document.getElementById("stopBtn");
@@ -412,7 +413,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const cap = Number(ai.dubMaxRate);
             if (modeHint) modeHint.textContent = ai.costMode === "subtitles"
                 ? "Chế độ Chỉ phụ đề đang tắt giọng đọc"
-                : !dubbingBox.checked ? "Đọc bản dịch, hạ nhỏ tiếng gốc"
+                : !dubbingBox.checked ? "Đọc bản dịch, giảm âm gốc"
                 : cap >= 1.1 && cap <= 1.5 ? `Đọc đủ lời · Tối đa ${String(cap).replace(".", ",")}×`
                 : "Đọc đủ lời · Tốc độ tự động";
             const hasKey = !!String(ai.geminiApiKey || "").trim();
@@ -421,7 +422,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             else chips.push({ state: "todo", label: "Thiếu khóa Gemini" });
             paint();
             const needKey = ai.useAi !== false && !hasKey;
-            if (needKey) show("Chưa có khóa Gemini. Tiện ích sẽ thử Google Dịch, sau đó là MyMemory nếu cần.", "Thêm khóa");
+            if (needKey) show("Charlie sẽ thử Google Dịch, rồi đến MyMemory.", "Thêm khóa");
             else if (dubbingBox.checked && ai.costMode === "subtitles") {
                 show("Để nghe giọng đọc, hãy đổi chế độ Chỉ phụ đề trong mục Dịch & AI.", "Đổi chế độ");
             }
@@ -434,7 +435,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 chrome.runtime.sendMessage({ action: "localTtsStatus" }, r => {
                     if (seq !== readySeq || chrome.runtime.lastError || !r) return;
                     if (r.running) {
-                        chips.push({ state: "ok", label: "VieNeu chạy" });
+                        chips.push({ state: "ok", label: "VieNeu đang chạy" });
                         paint();
                         return;
                     }
@@ -443,7 +444,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     paint();
                     if (!needKey) show(ai.dubSystemFallback !== false
                         ? "VieNeu chưa chạy. Nếu có giọng tiếng Việt, trình duyệt sẽ đọc thay."
-                        : "Giọng VieNeu chưa chạy, lồng tiếng sẽ chờ máy chủ.", "Cách bật", "tab-dubbing");
+                        : "Lồng tiếng sẽ chờ máy chủ VieNeu.", "Cách bật", "tab-dubbing");
                 });
             }
         } catch (e) { /* ngoài tiện ích */ }
@@ -478,6 +479,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     });
 
+    const tools = document.getElementById("supportTools");
+    tools?.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || !tools.open) return;
+        event.preventDefault();
+        tools.open = false;
+        tools.querySelector("summary")?.focus();
+    });
+
     const forgetBtn = document.getElementById("forgetAudio");
     if (forgetBtn) forgetBtn.addEventListener("click", async () => {
         if (forgetBtn.disabled) return;
@@ -490,14 +499,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         } catch (e) { showStatus("Chưa bật lồng tiếng trên tab này.", "error"); }
         finally { forgetBtn.disabled = false; }
     });
-
-    const headerSettingsBtn = document.getElementById("headerSettingsBtn");
-    if (headerSettingsBtn) {
-        headerSettingsBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            openOptionsPageSafely();
-        });
-    }
 
     // Chrome's own wording ("Cannot access contents of the page", "Receiving end does not exist")
     // told the viewer nothing they could act on
@@ -530,9 +531,9 @@ document.addEventListener("DOMContentLoaded", async () => {
                 return;
             }
 
-            // Set Translating State (Rotating Star & Label)
+            // Announce the request before reading the per-cue preference.
             translateBtn.classList.add("is-translating");
-            btnLabel.textContent = "Đang kích hoạt dịch...";
+            btnLabel.textContent = "Đang bắt đầu dịch…";
 
             const payload = {
                 method: "translate",
@@ -593,7 +594,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             translateBtn.classList.add("is-success");
             idleLabel = `Dịch lại ${noun}`;
             btnLabel.textContent = reply.reading ? "Đã mở bài đọc" : "Đã kích hoạt phụ đề!";
-            showStatus(reply.reading ? "Xem bản dịch và bấm Nghe tiếng Việt trong bài." : "Đang xử lý. Xem thanh tiến trình trên video.", "success");
+            showStatus(reply.reading ? "Chọn Nghe tiếng Việt trong bài để nghe bản dịch." : "Đang xử lý phụ đề trên video.", "success");
             docTrangThaiTrang(tab).then(s => {
                 if (!s || token !== commandSeq) return;
                 veTrangThai(s);
@@ -617,4 +618,46 @@ document.addEventListener("DOMContentLoaded", async () => {
             translateBtn.setAttribute?.("aria-busy", "false");
         }
     });
+
+    async function loadCosts() {
+        try {
+            const mcfg = COST ? await chrome.storage.sync.get(COST.MONEY_DEFAULTS) : null;
+            if (mcfg) { const o = COST.moneyOpts(mcfg); money = x => COST.money(x, o).text; }
+        } catch (e) { /* ngoài tiện ích */ }
+        try { chrome.runtime.sendMessage({ action: "costStats" }, r => { if (!chrome.runtime.lastError) renderCostToday(r); }); } catch (e) { /* ngoài tiện ích */ }
+    }
+
+    async function loadShortcuts() {
+        // The viewer's own shortcuts (shortcuts.js), or a pointer to where they are set: none exists
+        // out of the box
+        const hintEl = document.getElementById("shortcutHint");
+        const SC = window.CST_SHORTCUTS;
+        if (hintEl && SC) {
+            let map = {};
+            try { map = SC.clean((await chrome.storage.sync.get({ [SC.KEY]: {} }))[SC.KEY]); } catch (e) { /* ngoài tiện ích */ }
+            const names = { "bat-tat-phu-de": "phụ đề", "bat-tat-long-tieng": "lồng tiếng", "mo-bang-dieu-khien": "bảng điều khiển" };
+            const set = SC.ACTIONS.filter(a => map[a.id]);
+            const keyboardMark = document.getElementById("keyboardMark");
+            hintEl.textContent = "";
+            if (set.length) {
+                hintEl.append("Phím tắt: ");
+                set.forEach((a, i) => {
+                    if (i) hintEl.append(" · ");
+                    const k = document.createElement("kbd");
+                    k.textContent = SC.format(map[a.id]);
+                    hintEl.append(k, " " + names[a.id]);
+                });
+            } else {
+                const link = document.createElement("button");
+                link.type = "button";
+                link.className = "link-btn";
+                link.textContent = "Đặt phím tắt";
+                link.addEventListener("click", () => openOptionsPageSafely("shortcutList"));
+                keyboardMark.hidden = false;
+                hintEl.append(keyboardMark, link);
+            }
+        }
+    }
+
+    await Promise.all([loadCosts(), loadShortcuts()]);
 });

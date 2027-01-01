@@ -728,47 +728,65 @@
     }
 
     const styles = `
-        :host{display:block;min-width:0;max-width:100%;color:inherit;font:inherit;--accent:#145bc7;--bg:#eff5ff;
-            --ink:#142d51;--line:#c6d5ea;--paper:#fff;--quiet:#485f7c;--fill:#2563eb;container-type:inline-size}
+        :host{display:block;min-width:0;max-width:100%;color:inherit;font:inherit;container-type:inline-size;
+            color-scheme:light dark;--accent:light-dark(#A64428,#F6A78A);--on-accent:light-dark(#FFFFFF,#262420);
+            --ink:light-dark(#262420,#ECE8E1);--line:light-dark(#DBD6CD,#514C45);--paper:light-dark(#FFFFFF,#282622);
+            --quiet:light-dark(#605B54,#C4BEB6);--bg:light-dark(#F3F0EA,#34312C);--tint:light-dark(#FAEBE4,#3D2A23);
+            --error:light-dark(#A32B20,#FFADA7)}
+        :host([data-cst-theme="light"]){color-scheme:light}
+        :host([data-cst-theme="dark"]){color-scheme:dark}
+        *{box-sizing:border-box}
         [hidden],.info:empty{display:none!important}
-        .tools{position:sticky;top:var(--dock,6px);z-index:4;padding:10px 14px;margin:8px 0 18px;
-            border:1px solid var(--line);border-radius:16px;color:var(--ink);background:var(--paper);
-            box-shadow:0 4px 16px #0b1a3614;font:14px/1.35 system-ui,sans-serif}
-        .top,.controls,.modes{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-        .top{gap:10px}.modes{gap:2px;border-radius:10px;padding:3px;background:var(--bg);margin-left:auto}
-        strong{font-size:15px;letter-spacing:-.3px}.position{font-weight:600;color:var(--quiet);font-size:13px}
-        button,select{font:inherit;font-weight:550;color:inherit;background:transparent;border:0;padding:6px 9px;
-            border-radius:8px;cursor:pointer;min-height:32px}
-        button:hover,select:hover{background:var(--bg)}button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 5px #10204c22}
-        .modes button{font-size:13px;min-height:28px;padding:4px 10px}
-        .controls{flex-wrap:nowrap;gap:8px;margin-top:7px;font-variant-numeric:tabular-nums}
-        button.play{background:var(--accent);color:white;min-width:118px;border-radius:24px;padding:9px 12px}
-        button.play:hover{filter:brightness(1.12)}button:disabled{cursor:default;opacity:.4}
-        .step{width:32px;padding:0;font-size:18px}.speed{background:var(--bg);padding:5px 6px;color:var(--ink)}
-        .speaker{max-width:125px;background:var(--bg);color:var(--ink);font-size:13px;padding:4px 6px}
-        .speaker option,.speed option{background:var(--paper)}.time{font-size:13px;white-space:nowrap}
-        .seek{flex:1;min-width:64px;cursor:pointer;height:28px;margin:0;accent-color:var(--fill)}
-        .info,.left{font-size:12px;color:var(--quiet);overflow-wrap:anywhere}.info{display:block;margin-top:5px}
-        :focus-visible{outline:3px solid var(--fill);outline-offset:2px}
+        .tools{position:sticky;top:var(--dock,6px);z-index:4;padding:12px 16px;margin:8px 0 16px;
+            max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:12px;color:var(--ink);
+            background:var(--paper);box-shadow:0 2px 8px rgb(38 36 32 / 7%);font:14px/1.4 system-ui,sans-serif;
+            font-variant-numeric:tabular-nums}
+        .top,.controls,.modes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+        .modes{gap:4px;border-radius:8px;padding:4px;background:var(--bg);margin-left:auto}
+        strong{font-size:15px;letter-spacing:-.2px}.position{font-weight:600;color:var(--quiet);font-size:13px}
+        button,select{font:inherit;font-weight:550;color:inherit;background:transparent;border:0;padding:6px 8px;
+            border-radius:8px;cursor:pointer;min-height:32px;transition:background-color .14s ease,color .14s ease}
+        button:enabled:hover,select:hover{background:var(--bg)}
+        .modes button{font-size:13px;min-height:32px;padding:4px 8px;border-radius:6px}
+        .modes button:enabled:hover{color:var(--accent)}
+        .modes button[aria-pressed=true],.modes button[aria-pressed=true]:hover{background:var(--paper);
+            color:var(--accent);box-shadow:0 1px 3px rgb(0 0 0 / 12%);font-weight:650}
+        .controls{margin-top:8px}
+        button.play{background:var(--accent);color:var(--on-accent);min-width:136px;min-height:36px;padding:8px 12px}
+        button.play:enabled:hover{background:light-dark(#8E391F,#FFC0A7)}
+        button:disabled{cursor:default;opacity:.45}
+        .step{display:grid;place-items:center;width:32px;padding:0;font-size:18px}
+        .speaker,.speed{min-width:0;background:var(--bg);padding:4px 6px;font-size:13px;color:var(--ink)}
+        .speaker{max-width:132px}.speaker option,.speed option{background:var(--paper)}
+        .time{font-size:13px;white-space:nowrap;color:var(--quiet)}
+        .seek{flex:1 1 80px;min-width:64px;cursor:pointer;height:32px;margin:0;accent-color:var(--accent)}
+        .info,.left{font-size:12px;color:var(--quiet);overflow-wrap:anywhere}.info{display:block;margin-top:8px}
+        .info[data-warning="true"]{color:var(--error)}.retry{background:var(--tint);color:var(--accent)}
+        :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         article{font:inherit;line-height:1.68;overflow-wrap:anywhere}p,li{margin:0 0 .8em}ol,ul{padding-left:1.6em}
         h1,h2,h3,h4,h5,h6{line-height:1.3;margin:1.3em 0 .65em}h1{font-size:1.55em}h2{font-size:1.32em}
-        .line,.original,.translation{display:block}.line{padding:3px;position:relative;border-radius:7px;scroll-margin:150px}
-        .line.current{box-shadow:inset 3px 0 var(--accent);background:var(--bg);color:var(--ink);padding-left:11px}
-        .line .listen{padding:1px 7px;min-height:24px;margin:0 0 0 8px;font:13px/1.4 system-ui;vertical-align:middle}
+        .line,.original,.translation{display:block}.line{padding:4px 8px 4px 12px;position:relative;border-radius:6px;scroll-margin:160px}
+        .line.current{box-shadow:inset 3px 0 var(--accent);background:var(--tint);color:var(--ink)}
+        .line .listen{display:inline-grid;place-items:center;width:28px;min-height:28px;padding:0;margin-left:8px;
+            font:13px/1.4 system-ui;vertical-align:middle;background:var(--bg);color:var(--ink)}
+        .line .listen:enabled:hover,.line.current .listen{background:var(--accent);color:var(--on-accent)}
         .line .translation:not(:empty){display:inline}.line.ready .original{display:none}
-        article.dual .line.ready .original{display:block;opacity:.8;font-size:.92em;margin-bottom:4px}
+        article.dual .line.ready .original{display:block;font-size:.92em;margin-bottom:4px}
         a{display:inline-block;text-decoration:underline;color:inherit;font-size:.9em;margin:0 6px}
         .table{overflow:auto;margin:1em 0}table{border-collapse:collapse;width:100%;font-size:.96em}
         td,th{border:1px solid var(--line);padding:8px;text-align:left;vertical-align:top;min-width:74px}
         th{background:var(--bg);color:var(--ink)}pre{overflow:auto}
-        @media(prefers-color-scheme:dark){:host{--bg:#1e304b;--ink:#f1f6ff;--line:#354c68;--accent:#205abf;
-            --quiet:#b1c4df;--paper:#101b2c;--fill:#83b6ff;color-scheme:dark}}
-        @container(max-width:750px){.left{display:none}}
-        @container(max-width:680px){.tools{padding:8px 10px}.controls,.top{gap:4px}.left{display:none}
-            .controls{flex-wrap:wrap}.seek{order:2;flex-basis:50%}.time{order:3}.speed{margin-left:auto}
-            .modes button{padding:4px 6px}.top strong{font-size:13px}}
-        @container(max-width:530px){.top strong{display:none}.modes{margin-left:0}.position{margin-right:auto}
-            .seek{flex-basis:calc(100% - 142px)}.play{font-size:13px}.modes button{font-size:12px}}
+        @media(prefers-reduced-motion:reduce){button,select{transition:none}}
+        @media(forced-colors:active){button[aria-pressed=true],.line.current{outline:1px solid Highlight}}
+        @container(max-width:780px){.left{display:none}}
+        @container(max-width:660px){.tools{padding:8px 12px}.controls,.top{gap:4px}
+            .seek{order:2;flex-basis:52%}.time{order:3}.speed{margin-left:auto}
+            .modes button{padding:4px 6px}.top strong{font-size:14px}}
+        @container(max-width:530px){.top strong{display:none}.modes{flex-basis:100%;margin:4px 0 0}
+            .modes button{flex:1;font-size:12px}.position{margin-right:auto}
+            .seek{flex-basis:calc(100% - 144px)}button.play{font-size:13px;min-width:120px;padding:6px 8px}}
+        @container(max-width:360px){.tools{padding:8px}.modes button{padding:4px 2px}
+            .step{width:28px}.speed{padding:4px 2px}.seek{flex-basis:42%}}
     `;
 
     function mount(source, api) {
@@ -788,6 +806,10 @@
         const tools = node("div", "tools"), article = node("article"), info = node("span", "info");
         info.setAttribute("role", "status");
         const top = node("div", "top"), modes = node("div", "modes"), controls = node("div", "controls");
+        for (const [group, label] of [[tools, "Đọc bài với Charlie"], [modes, "Ngôn ngữ hiển thị"], [controls, "Nghe bài đọc"]]) {
+            group.setAttribute("role", "group");
+            group.setAttribute("aria-label", label);
+        }
         const position = node("span", "position"), left = node("span", "left"), time = node("span", "time");
         top.append(node("strong", "", "Charlie"), position, left);
         tools.append(top, controls, info);
@@ -835,7 +857,12 @@
         speaker.value = local.readingVoice;
         top.append(speaker, modes);
         let choseVoice = false;
-        const preferred = chrome.storage.sync.get({ readingVoice: local.readingVoice, dubVolume: 1 }).then(saved => {
+        const onTheme = (changes, area) => {
+            if (!disposed && area === "sync" && changes.uiTheme) host.dataset.cstTheme = changes.uiTheme.newValue || "auto";
+        };
+        chrome.storage.onChanged?.addListener?.(onTheme);
+        const preferred = chrome.storage.sync.get({ readingVoice: local.readingVoice, dubVolume: 1, uiTheme: "auto" }).then(saved => {
+            if (!host.dataset.cstTheme) host.dataset.cstTheme = saved.uiTheme || "auto";
             if (!choseVoice && local.voices.some(v => v.id === saved.readingVoice)) speaker.value = saved.readingVoice;
             return saved.dubVolume;
         }).catch(() => 1);
@@ -860,6 +887,20 @@
         for (const [key, label] of [["vi", "Tiếng Việt"], ["dual", "Song ngữ"], ["original", "Bản gốc"]]) {
             choices[key] = button(label, () => select(key), "", modes);
         }
+        // Keep transport icons independent of the site's fonts and emoji substitutions.
+        function icon(button, path) {
+            if (!doc.createElementNS) return;
+            const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+            const shape = doc.createElementNS(svg.namespaceURI, "path");
+            svg.setAttribute("viewBox", "0 0 20 20");
+            svg.setAttribute("width", "16");
+            svg.setAttribute("height", "16");
+            svg.setAttribute("aria-hidden", "true");
+            shape.setAttribute("fill", "currentColor");
+            shape.setAttribute("d", path);
+            svg.append(shape);
+            button.replaceChildren(svg);
+        }
         const prev = button("⏮︎", () => voice.jump(voice.index - 1), "step");
         const play = button("Nghe tiếng Việt", () => voice.toggle(), "play");
         const next = button("⏭︎", () => voice.jump(voice.index + 1), "step");
@@ -879,6 +920,9 @@
         }
         controls.append(seek, time, speed);
         const stop = button("■", () => { voice.stop(); sync.write(0, true); }, "step");
+        icon(prev, "M4 3h2v14H4zM16 3v14L6 10z");
+        icon(next, "M14 3h2v14h-2zM4 3l10 7-10 7z");
+        icon(stop, "M4 4h12v12H4z");
         const retry = button("Thử lại", () => translate(false), "retry", top);
         for (const [b, title] of [[prev, "Đoạn trước"], [next, "Đoạn sau"], [stop, "Dừng và về đầu bài"]]) {
             b.title = title;
@@ -893,9 +937,9 @@
             if (!dragging) seek.value = Math.round(f * 10000);
             const label = d ? (voice.state === "original" ? "Gốc " : "Gốc ≈ ") + clock(d * f) + " / " + clock(d)
                 : "≈ " + clock(elapsed) + " / " + clock(total);
-            time.textContent = label;
+            if (time.textContent !== label) time.textContent = label;
             time.title = d ? "Vị trí tương ứng theo độ dài văn bản. Bài không có mốc từng đoạn." : "Thời gian đọc ước tính";
-            seek.setAttribute("aria-valuetext", label);
+            if (seek.getAttribute("aria-valuetext") !== label) seek.setAttribute("aria-valuetext", label);
             speed.value = String(voice.rate);
             left.textContent = voice.state === "original" ? "Bản gốc" :
                 (d ? "Việt ≈ " + clock(elapsed) + "  ·  " : "") + "Còn ≈ " + clock(Math.max(0, total - elapsed) / voice.rate);
@@ -921,6 +965,7 @@
         rows.forEach((row, i) => {
             const b = node("button", "listen", "▶");
             b.type = "button";
+            icon(b, "M5 3l11 7-11 7z");
             b.title = "Nghe từ đoạn " + (i + 1);
             b.setAttribute("aria-label", b.title);
             b.addEventListener("click", () => voice.jump(i));
@@ -946,10 +991,12 @@
                 waiting: "Đang dịch…", error: "Thử nghe lại", ended: "Nghe lại", cued: "Tiếp tục" })[voice.state] || "Nghe tiếng Việt";
             if (last !== (listening ? voice.index : -1)) {
                 rows[last]?.el.classList.remove("current");
+                rows[last]?.el.setAttribute("aria-current", "false");
                 last = listening ? voice.index : -1;
                 if (last >= 0) {
                     const target = rows[last].el;
                     target.classList.add("current");
+                    target.setAttribute("aria-current", "true");
                     const rect = target.getBoundingClientRect();
                     const parent = tools.getBoundingClientRect();
                     const bottom = Math.min(root.innerHeight - 80, scroller?.getBoundingClientRect().bottom ?? Infinity);
@@ -966,7 +1013,9 @@
                 if (voice.state === "error") messages.push("Không phát được giọng Việt. Kiểm tra VieNeu trên máy rồi thử lại.");
                 if (hasAssets) messages.push("Xem hình và tài liệu trong bản gốc bên dưới.");
             }
-            info.textContent = messages.join(" · ");
+            const message = messages.join(" · ");
+            if (info.textContent !== message) info.textContent = message;
+            info.dataset.warning = String(active && (!!error || voice.state === "error"));
         }
         function paint() {
             completed = 0;
@@ -1110,6 +1159,7 @@
                 for (const event of events) doc.removeEventListener(event, onMedia, true);
                 doc.removeEventListener("visibilitychange", startVisible);
                 resize?.disconnect();
+                try { chrome.storage.onChanged?.removeListener?.(onTheme); } catch { /* Extension reloaded. */ }
                 root.removeEventListener("resize", dock);
                 root.removeEventListener("pagehide", onHide);
                 showSource(true);

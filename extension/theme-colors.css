@@ -1,47 +1,78 @@
-/* Semantic colour tokens shared by the extension's own pages (popup, options).
-   Light is the default; dark follows the OS when the page is in auto mode, or the
-   explicit choice in the options page (data-theme on <html>). Each page keeps its own
-   brand palette (--claude-*); these are the status and focus colours on top of it.
-   Text tokens must pass WCAG AA (4.5:1) on their *-bg token; tests/theme-colors.test.js
-   checks every pair. The coral fill is for buttons and bars only, never for small text. */
+/* Shared surface, text, interaction and feedback colours for all extension pages. */
 :root,
 :root:not([data-theme="dark"]) {
+    --ui-canvas: #F7F6F3;
+    --ui-surface: #FFFFFF;
+    --ui-soft: #F0EFEB;
+    --ui-ink: #23221F;
+    --ui-muted: #615E58;
+    --ui-line: #DEDBD4;
+    --ui-control: #838079;
+    --ui-tint: #FBE9DF;
+    --ui-accent: #A64428;
+    --ui-on-accent: #FFFFFF;
+    --ui-hover: #89331D;
+    --ui-focus: #A64428;
     --tc-success: #26693F;
     --tc-success-bg: #E6F4EC;
     --tc-warning: #8A5A00;
     --tc-warning-bg: #FFF4DB;
     --tc-danger: #B42318;
     --tc-danger-bg: #FDECEA;
-    --tc-focus: #B4573A;
-    --tc-accent-fill: #B4573A;
+    --tc-focus: #A64428;
+    --tc-accent-fill: #A64428;
     --tc-accent-fill-text: #FFFFFF;
-    --tc-accent-text: #A34A2E;
+    --tc-accent-text: #A64428;
 }
 
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
+        --ui-canvas: #191918;
+        --ui-surface: #232321;
+        --ui-soft: #302F2C;
+        --ui-ink: #F8F6F0;
+        --ui-muted: #C2BEB6;
+        --ui-line: #44423F;
+        --ui-control: #918D85;
+        --ui-tint: #462C24;
+        --ui-accent: #F6A78A;
+        --ui-on-accent: #291C17;
+        --ui-hover: #FFBBA1;
+        --ui-focus: #FFB396;
         --tc-success: #7BD39A;
         --tc-success-bg: #1F3A2A;
         --tc-warning: #F2C46D;
         --tc-warning-bg: #3A2F18;
         --tc-danger: #F28B82;
         --tc-danger-bg: #3D1F1D;
-        --tc-focus: #F0A082;
-        --tc-accent-fill: #D97757;
-        --tc-accent-fill-text: #1E1C19;
-        --tc-accent-text: #F0A082;
+        --tc-focus: #F6A78A;
+        --tc-accent-fill: #F6A78A;
+        --tc-accent-fill-text: #291C17;
+        --tc-accent-text: #F6A78A;
     }
 }
 
 :root[data-theme="dark"] {
+    --ui-canvas: #191918;
+    --ui-surface: #232321;
+    --ui-soft: #302F2C;
+    --ui-ink: #F8F6F0;
+    --ui-muted: #C2BEB6;
+    --ui-line: #44423F;
+    --ui-control: #918D85;
+    --ui-tint: #462C24;
+    --ui-accent: #F6A78A;
+    --ui-on-accent: #291C17;
+    --ui-hover: #FFBBA1;
+    --ui-focus: #FFB396;
     --tc-success: #7BD39A;
     --tc-success-bg: #1F3A2A;
     --tc-warning: #F2C46D;
     --tc-warning-bg: #3A2F18;
     --tc-danger: #F28B82;
     --tc-danger-bg: #3D1F1D;
-    --tc-focus: #F0A082;
-    --tc-accent-fill: #D97757;
-    --tc-accent-fill-text: #1E1C19;
-    --tc-accent-text: #F0A082;
+    --tc-focus: #F6A78A;
+    --tc-accent-fill: #F6A78A;
+    --tc-accent-fill-text: #291C17;
+    --tc-accent-text: #F6A78A;
 }
