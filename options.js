@@ -7,6 +7,62 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ========================================================
     const navTabs = document.querySelectorAll(".nav-tab");
     const tabPanels = document.querySelectorAll(".tab-panel");
+    // Only static setting names enter the index. Never read form values or history text.
+    const panelLabels = {
+        "tab-subtitle": "Phụ đề", "tab-dubbing": "Lồng tiếng", "tab-gemini": "Dịch & AI",
+        "tab-data": "Chi phí & dữ liệu", "tab-history": "Lịch sử phiên bản"
+    };
+    const foldText = text => String(text || "").toLowerCase().normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").trim();
+    const destinations = [
+        ["tab-subtitle", "subModeDual", "Song ngữ", "bản dịch hai dòng gốc tiếng Anh"],
+        ["tab-subtitle", "subFontSize", "Cỡ chữ", "kích thước to nhỏ"],
+        ["tab-subtitle", "subFontFamily", "Phông chữ", "font kiểu chữ"],
+        ["tab-subtitle", "subFontColorPicker", "Màu chữ", "màu sắc"],
+        ["tab-subtitle", "subStrokeStyle", "Viền chữ và bóng", "độ đậm giãn dòng"],
+        ["tab-subtitle", "subOffset", "Vị trí phụ đề", "khoảng cách trên dưới lề"],
+        ["tab-subtitle", "subBgOpacity", "Nền phụ đề", "màu độ mờ độ đậm bo góc"],
+        ["tab-subtitle", "resetDefaultBtn", "Đặt lại kiểu phụ đề", "khôi phục mặc định"],
+        ["tab-dubbing", "dubLocalVoice", "Giọng đọc", "VieNeu Kim Thanh chính chọn giọng"],
+        ["tab-dubbing", "testVoice", "Nghe thử giọng", "kiểm tra âm thanh"],
+        ["tab-dubbing", "autoDub", "Tự động lồng tiếng", "bật tắt"],
+        ["tab-dubbing", "dubMaxRate", "Tốc độ đọc", "nhanh chậm nhịp"],
+        ["tab-dubbing", "dubSpeakers", "Nhiều người nói", "giọng thứ hai nhận diện"],
+        ["tab-dubbing", "dubVolume", "Âm lượng lồng tiếng", "to nhỏ"],
+        ["tab-dubbing", "dubDuck", "Âm lượng tiếng gốc", "nhạc nền"],
+        ["tab-dubbing", "dubPrepareWait", "Chờ giọng đọc", "phát video"],
+        ["tab-dubbing", "dubSystemFallback", "Giọng dự phòng", "trình duyệt"],
+        ["tab-gemini", "geminiApiKeyInput", "Khóa API Gemini", "key kết nối kiểm tra Google"],
+        ["tab-gemini", "geminiModelSelect", "Mô hình dịch", "model Gemini AI"],
+        ["tab-gemini", "costMode", "Chế độ dịch", "tiết kiệm cân bằng cao cấp"],
+        ["tab-gemini", "autoTranslate", "Tự động dịch", "bật tắt"],
+        ["tab-gemini", "skipSameLang", "Dùng phụ đề có sẵn", "tiếng Việt bỏ qua"],
+        ["tab-gemini", "shortcutList", "Phím tắt", "bàn phím shortcut"],
+        ["tab-gemini", "glossaryFilter", "Nhóm thuật ngữ", "từ điển nhóm ngành"],
+        ["tab-gemini", "userKeep", "Từ giữ nguyên", "tên riêng"],
+        ["tab-gemini", "userNormalize", "Quy tắc dịch riêng", "thuật ngữ"],
+        ["tab-data", "costRefresh", "Chi phí Gemini", "token thống kê hôm nay"],
+        ["tab-data", "budgetDailyUsd", "Ngân sách ngày", "giới hạn chi tiêu USD"],
+        ["tab-data", "budgetVideoUsd", "Ngân sách video", "giới hạn chi tiêu USD"],
+        ["tab-data", "budgetStrict", "Dừng khi hết ngân sách", "giới hạn nghiêm ngặt"],
+        ["tab-data", "costUsdVnd", "Tỷ giá và phí", "quy đổi tiền Việt thuế VND"],
+        ["tab-data", "cacheRefresh", "Bộ nhớ đệm", "xóa giọng bản dịch cache"],
+        ["tab-data", "backupExport", "Sao lưu cài đặt", "xuất tệp dữ liệu"],
+        ["tab-data", "backupImport", "Khôi phục cài đặt", "nhập tệp sao lưu dữ liệu"],
+        ["tab-history", "historyFilter", "Lịch sử phiên bản", "giới thiệu cập nhật"]
+    ].map(([panel, target, name, words]) => ({
+        panel, target, name, index: foldText([name, words, panelLabels[panel]].join(" "))
+    }));
+    const panelTitle = document.getElementById("panelTitle");
+    let onPanelShown = () => {};
+    const tabList = document.querySelector(".nav-tabs");
+    const wideNav = window.matchMedia?.("(min-width: 801px)");
+    const setOrientation = () => {
+        if (wideNav?.matches) tabList?.setAttribute("aria-orientation", "vertical");
+        else tabList?.setAttribute("aria-orientation", "horizontal");
+    };
+    setOrientation();
+    wideNav?.addEventListener?.("change", setOrientation);
     let lastMainTab = [...navTabs].find(t => t.classList.contains("active")) || navTabs[0];
 
     // WAI-ARIA tabs: the active tab is the only one in the Tab order, arrow keys / Home / End move between tabs.
@@ -23,6 +79,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
         document.querySelectorAll(".nav-about").forEach(a => a.classList.toggle("active", a.dataset.tab === panelId));
         tabPanels.forEach(p => p.classList.toggle("active", p.id === panelId));
+        document.getElementById("navtab-tab-history")?.setAttribute("aria-pressed", String(panelId === "tab-history"));
+        if (panelTitle) panelTitle.textContent = panelLabels[panelId];
+        onPanelShown(panelId);
+        if (focusTab && !wideNav?.matches) return;
+        if (!focusTab && wideNav && !wideNav.matches) panelTitle?.focus({ preventScroll: true });
+        panelTitle?.scrollIntoView?.({ block: "start" });
     };
     navTabs.forEach((tab, i) => {
         tab.addEventListener("click", () => selectPanel(tab.dataset.tab, false));
@@ -40,9 +102,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
 
     // ========================================================
-    // Popup shortcuts target known settings tabs only.
+    // Resolve only named panels. The shortcuts target waits for the controls below.
     const requestedTab = window.location?.hash?.slice(1);
-    if (requestedTab && [...navTabs].some(t => t.dataset.tab === requestedTab)) selectPanel(requestedTab, true);
+    if (Object.hasOwn(panelLabels, requestedTab)) selectPanel(requestedTab, true);
 
     // 2. KIỂU PHỤ ĐỀ (dùng chung subtitle-style.js với trang video)
     // ========================================================
@@ -162,18 +224,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         const seq = ++fontCheckSeq;
         if (f.stack) {
             fontStatus.className = "field-hint ok";
-            fontStatus.textContent = "✓ Dùng phông giao diện của hệ điều hành (San Francisco trên macOS, Segoe UI trên Windows).";
+            fontStatus.textContent = "Dùng phông hệ thống.";
             return;
         }
         fontStatus.className = "field-hint";
-        fontStatus.textContent = f.web ? "⏳ Đang tải phông kèm bộ dấu tiếng Việt..." : "Đang kiểm tra phông trên máy...";
+        fontStatus.textContent = f.web ? "Đang tải phông tiếng Việt…" : "Đang kiểm tra phông trên máy...";
         S.ensureFont(document, f.id, currentStyle.fontWeight).then(ok => {
             if (seq !== fontCheckSeq) return;
             if (ok) {
                 fontStatus.className = "field-hint ok";
                 fontStatus.textContent = f.web
-                    ? `✓ Đã tải "${f.family}". Phông cũng được tải trên YouTube và Coursera khi phát phụ đề.`
-                    : `✓ Máy này có sẵn "${f.family}".`;
+                    ? `Đã tải phông ${f.family}.`
+                    : `Máy đã có phông ${f.family}.`;
             } else {
                 fontStatus.className = "field-hint warn";
                 fontStatus.textContent = f.web
@@ -193,6 +255,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         const dual = s.mode === "dual";
         subModeDual.classList.toggle("active", dual);
         subModeSingle.classList.toggle("active", !dual);
+        subModeSingle.setAttribute("aria-pressed", String(!dual));
+        subModeDual.setAttribute("aria-pressed", String(dual));
         previewOrigLine.style.display = dual ? "block" : "none";
         // the original line's own options matter in Song ngữ only
         const origOptions = document.getElementById("origOptions");
@@ -218,7 +282,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         // 3. Typography: dùng đúng hàm như trên trang video
         previewBox.style.fontFamily = S.fontStack(s.fontFamily);
         previewBox.style.fontWeight = s.fontWeight;
-        previewBox.style.fontSize = `${(15.5 * S.sizeFactor(s.fontSize)).toFixed(1)}px`;
+        const fontPx = Math.max(12, 15.5 * S.sizeFactor(s.fontSize));
+        previewBox.style.fontSize = fontPx.toFixed(1) + "px";
         previewBox.style.lineHeight = String(s.lineHeight);
         previewBox.style.textShadow = S.textShadow(s);
         const englishPrimary = dual && originalFirst;
@@ -236,8 +301,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         // để trình duyệt tự xuống dòng tạo từ mồ côi.
         let lines = SEG ? SEG.breakLines(PREVIEW_VI) : [PREVIEW_VI];
         const container = previewBox.parentElement;
-        if (SEG && container) {
-            const fontPx = 15.5 * S.sizeFactor(s.fontSize);
+        if (SEG && container?.clientWidth) {
             const avail = container.clientWidth * 0.86 - fontPx * 1.6;
             const ctx = (updatePreview._ctx = updatePreview._ctx || document.createElement("canvas").getContext("2d"));
             ctx.font = `${s.fontWeight} ${fontPx}px ${S.fontStack(s.fontFamily)}`;
@@ -251,12 +315,20 @@ document.addEventListener("DOMContentLoaded", async () => {
                 lines = SEG.breakLines(PREVIEW_VI, { maxLineChars: maxChars, maxLines: 4 });
             }
         }
-        previewViLine.style.whiteSpace = "nowrap";
+        previewViLine.style.whiteSpace = "normal";
         setLines(previewViLine, lines);
 
         // 4. Background & Border
         previewBox.style.backgroundColor = S.backgroundColor(s);
         previewBox.style.borderRadius = `${s.borderRadius}px`;
+        // Fit the sample as a whole even at the largest bilingual type setting.
+        // This affects only the preview, never the viewer's chosen size on video.
+        if (container?.clientWidth) {
+            const usable = container.clientHeight * (1 - s.offset / 100) - 48;
+            const scale = Math.min(1, Math.max(1, usable) / Math.max(previewBox.offsetHeight, 1));
+            previewBox.style.transformOrigin = s.position === "top" ? "top center" : "bottom center";
+            previewBox.style.transform = "translateX(-50%) scale(" + scale + ")";
+        }
         subBgOpacityVal.textContent = `${s.bgOpacity}%`;
         markFontColor(s.fontColor);
     }
@@ -334,6 +406,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         fontColorPalette.querySelectorAll(".color-dot").forEach(d => {
             const on = d.dataset.color.toLowerCase() === c;
             d.classList.toggle("active", on);
+            d.setAttribute("aria-pressed", String(on));
             preset = preset || on;
         });
         // the wheel wears the viewer's own colour while it is the one in use
@@ -362,19 +435,51 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
+    const undoStyle = $("undoStyle");
+    let previousStyle = null;
+    function clearStyleUndo() {
+        previousStyle = null;
+        undoStyle.hidden = true;
+    }
+    // An intervening edit from this page or another surface takes priority.
+    const stylePanel = $("tab-subtitle");
+    stylePanel.addEventListener("input", clearStyleUndo, true);
+    stylePanel.addEventListener("change", clearStyleUndo, true);
+    stylePanel.addEventListener("click", event => {
+        if (event.target.closest(".mode-btn, .color-dot")) clearStyleUndo();
+    }, true);
+    undoStyle.addEventListener("click", () => {
+        if (!previousStyle) return;
+        currentStyle = previousStyle;
+        clearStyleUndo();
+        populateStyleInputs();
+        resetDefaultBtn.focus();
+        scheduleSave();
+    });
     if (resetDefaultBtn) {
         resetDefaultBtn.addEventListener("click", () => {
             if (confirm("Khôi phục kiểu phụ đề về cấu hình mặc định?")) {
+                previousStyle = { ...currentStyle };
+                undoStyle.hidden = false;
                 currentStyle = { ...defaultSubStyle };
                 populateStyleInputs();
                 scheduleSave();
-                flashStatus("✓ Đã khôi phục kiểu phụ đề mặc định!");
+                undoStyle.focus();
             }
         });
     }
 
     populateStyleInputs();
-    window.addEventListener("resize", () => updatePreview());
+    let previewFrame = 0;
+    function queuePreview() {
+        if (previewFrame || !$("tab-subtitle").classList.contains("active")) return;
+        if (!window.requestAnimationFrame) return updatePreview();
+        previewFrame = window.requestAnimationFrame(() => {
+            previewFrame = 0;
+            updatePreview();
+        });
+    }
+    window.addEventListener("resize", queuePreview);
 
     // ========================================================
     // 3. GEMINI AI & MODEL SETTINGS
@@ -591,23 +696,41 @@ document.addEventListener("DOMContentLoaded", async () => {
         return geminiModelSelect.value;
     }
 
+    function clearKeyResult() {
+        if (aiKeyStatus) aiKeyStatus.textContent = "";
+        geminiKeyInput?.setAttribute("aria-invalid", "false");
+    }
+    geminiKeyInput?.addEventListener("input", clearKeyResult);
+    geminiModelSelect?.addEventListener("change", clearKeyResult);
+    customModelInput?.addEventListener("input", clearKeyResult);
     if (testAiKeyBtn) {
         testAiKeyBtn.addEventListener("click", async () => {
             const key = (geminiKeyInput?.value || "").trim();
             const model = getEffectiveModel();
             if (!key) {
                 aiKeyStatus.style.color = "";
-                aiKeyStatus.innerHTML = "<strong>✕ Chưa nhập API Key:</strong> Vui lòng dán Google Gemini API Key trước khi kiểm tra.";
+                aiKeyStatus.textContent = "Dán khóa API Gemini vào ô trên rồi chọn Kiểm tra khóa.";
+                geminiKeyInput?.setAttribute("aria-invalid", "true");
+                geminiKeyInput?.focus();
                 return;
             }
 
-            aiKeyStatus.style.color = "var(--text-sub)";
-            aiKeyStatus.innerHTML = `<em>⏳ Đang gửi yêu cầu dịch thử thật tới Gemini API (${COST.modelLabel(model)})...</em>`;
-            // Kiểm tra qua service worker: dùng đúng chuỗi model sẽ dùng khi dịch và ghi nhận
-            // model nào key này gọi được (nguồn sự thật là kết quả gọi generateContent thật)
+            if (testAiKeyBtn.disabled) return;
+            clearKeyResult();
+            testAiKeyBtn.disabled = true;
+            testAiKeyBtn.setAttribute("aria-busy", "true");
+            aiKeyStatus.textContent = "Đang kiểm tra kết nối với Gemini…";
             setGemTrack("testing");
+            setReadyChip("readyGemini", "pending", "Đang kiểm tra khóa");
             const r = await bgSend({ action: "testKey", key, model });
-            geminiTest = { key, ok: !!(r && r.ok) };
+            testAiKeyBtn.disabled = false;
+            testAiKeyBtn.setAttribute("aria-busy", "false");
+            if (key !== geminiKeyInput.value.trim() || model !== getEffectiveModel() || !optUseAiBox?.checked) {
+                clearKeyResult();
+                renderReadiness();
+                return;
+            }
+            geminiTest = { key, model, ok: !!(r && r.ok) };
             renderReadiness();
             const skipped = r && r.skipped && r.skipped.length
                 ? `<br>• Không khả dụng với key này nên đã bỏ qua: <b>${r.skipped.map(x => esc(COST.modelLabel(x))).join(", ")}</b>` : "";
@@ -705,7 +828,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const r = res || await bgSend({ action: "costStats" });
         const sumEl = byId("costSummary"), tabEl = byId("costTables"), kpiEl = byId("costKpis"), meter = byId("costMeter");
         if (!sumEl) return;
-        if (!r || !r.ok || !r.day || !r.budget) { sumEl.textContent = "Chưa đọc được (mở trang này từ trong tiện ích)."; return; }
+        if (!r || !r.ok || !r.day || !r.budget) { sumEl.textContent = "Chưa tải được chi phí. Chọn Cập nhật số liệu để thử lại."; return; }
         lastCost = r;
         const d = r.day, b = r.budget, m = r.model;
         const dayUsd = (d.trUsd || 0) + (d.ttsUsd || 0);
@@ -753,7 +876,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const price = m && m.how !== "unknown" && m.price;
         const checked = COST.PRICES_CHECKED.split("-").reverse().join("/");
         sumEl.innerHTML = [
-            m ? `Model đang dịch: <b>${esc(m.label)}</b>${price ? `. Giá Google cho 1 triệu token: vào ${fm(price.in)}, ra ${fm(price.out)} (token ra gồm cả phần model "suy nghĩ")${m.how && m.how !== "exact" && m.base ? `, lấy theo giá của ${esc(nameOf(m.base))}` : ""}` : ". Chưa có giá của model này trong tiện ích"}${m.retry ? `. Lượt dịch tới sẽ thử lại ${esc(m.retryLabel || m.retry)} một lần: Google từng từ chối model này với key hiện tại, nếu vẫn bị từ chối thì dùng tiếp ${esc(m.label)}, không tốn tiền` : ""}. Bảng giá kiểm tra ngày ${checked}, <a href="${COST.PRICING_URL}" target="_blank" rel="noopener">xem giá mới nhất</a>.` : "Chưa có API key: không gọi Gemini, không tốn tiền.",
+            m ? `Model đang dịch: <b>${esc(m.label)}</b>${price ? `. Giá Google cho 1 triệu token: vào ${fm(price.in)}, ra ${fm(price.out)} (token ra gồm cả phần model "suy nghĩ")${m.how && m.how !== "exact" && m.base ? `, lấy theo giá của ${esc(nameOf(m.base))}` : ""}` : ". Chưa có giá của model này trong tiện ích"}${m.retry ? `. Lượt dịch tới sẽ thử lại ${esc(m.retryLabel || m.retry)} một lần: Google từng từ chối model này với key hiện tại, nếu vẫn bị từ chối thì dùng tiếp ${esc(m.label)}, không tốn tiền` : ""}. Bảng giá kiểm tra ngày ${checked}, <a href="${COST.PRICING_URL}" target="_blank" rel="noopener">xem giá mới nhất</a>.` : "Chưa có khóa API: không gọi Gemini, không tốn tiền.",
             line("Hôm nay, giờ máy", d),
             line("Từ lúc mở trình duyệt", r.session),
             b.dailyBudget ? `Đã dùng ${Math.round(b.spentDay / b.dailyBudget * 100)}% ngân sách ngày (${fm(b.dailyBudget)}).` : "Không giới hạn ngân sách ngày.",
@@ -849,7 +972,19 @@ document.addEventListener("DOMContentLoaded", async () => {
         try { localStorage.setItem("cstTopPeriod", topPeriod); } catch (e) { /* bỏ qua */ }
         renderTopVideos();
     }));
-    document.getElementById("costRefresh")?.addEventListener("click", () => showCostStats());
+    const refreshCosts = $("costRefresh");
+    refreshCosts?.addEventListener("click", async () => {
+        if (refreshCosts.disabled) return;
+        refreshCosts.disabled = true;
+        refreshCosts.setAttribute("aria-busy", "true");
+        refreshCosts.textContent = "Đang cập nhật…";
+        try { await showCostStats(); }
+        finally {
+            refreshCosts.textContent = "Cập nhật số liệu";
+            refreshCosts.setAttribute("aria-busy", "false");
+            refreshCosts.disabled = false;
+        }
+    });
     document.getElementById("costReset")?.addEventListener("click", async () => {
         if (!confirm("Đặt lại bộ đếm hôm nay và phiên này về 0? Phần ngân sách ngày đã dùng, lịch sử chi phí và tổng chi phí của từng video vẫn được giữ nguyên.")) return;
         const result = await bgSend({ action: "costReset" });
@@ -914,7 +1049,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             frag.appendChild(row);
             groupRows.push({
                 key, row, box, termCount,
-                search: `${key} ${groups[key].label}`.toLowerCase()
+                search: foldText(key + " " + groups[key].label)
             });
         }
         listEl.appendChild(frag);
@@ -969,7 +1104,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     function filterGlossaryGroups(rawQuery) {
-        const q = String(rawQuery || "").trim().toLowerCase();
+        const q = foldText(rawQuery);
         let shown = 0;
         for (const r of groupRows) {
             const match = !q || r.search.includes(q);
@@ -977,6 +1112,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (match) shown++;
         }
         if (glossaryFilterEmpty) glossaryFilterEmpty.hidden = !q || shown > 0;
+        for (const id of ["glossarySelectAll", "glossarySelectNone"]) {
+            const btn = $(id), all = id === "glossarySelectAll";
+            btn.textContent = q ? (all ? "Chọn kết quả" : "Bỏ chọn kết quả") : (all ? "Chọn tất cả" : "Bỏ chọn tất cả");
+            btn.disabled = !shown;
+        }
     }
 
     const setVisibleGroups = checked => {
@@ -1025,14 +1165,15 @@ document.addEventListener("DOMContentLoaded", async () => {
         dubLocalVoice: "", dubLocalVoice2: ""
     });
 
-    // ---- Readiness strip: the two chips on top. Gemini is "ready" only for the key that passed the last
+    // ---- Service status in the sidebar. Gemini is "ready" only for the key that passed the last
     // check in this page visit (nothing is stored); VieNeu follows the server check below ----
-    let geminiTest = null; // { key, ok } of the last "Kiểm tra" click
+    let geminiTest = null; // { key, model, ok } of the last "Kiểm tra" click
     let vieneuRunning = null; // null until the first server check answers
     const readyChips = document.querySelectorAll(".ready-chip[data-goto]");
     function setReadyChip(id, state, text) {
         const chip = document.getElementById(id);
         if (!chip) return;
+        if (chip.dataset.state === state && chip.querySelector(".ready-text").textContent === text) return;
         chip.dataset.state = state;
         chip.querySelector(".ready-text").textContent = text;
     }
@@ -1047,7 +1188,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         gemTrack.querySelectorAll("li").forEach((li, i) => {
             li.classList.toggle("done", i < at || (i === at && state === "ok"));
             li.classList.toggle("now", i === at);
+            li.setAttribute("aria-current", i === at ? "step" : "false");
             li.classList.toggle("err", i === at && !!failed);
+            if (steps[i] === "testing" && li.lastChild?.nodeType === 3) {
+                li.lastChild.nodeValue = failed ? "Chưa kết nối" : "Kiểm tra";
+            }
         });
     }
     function renderReadiness() {
@@ -1055,11 +1200,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (optUseAiBox && !optUseAiBox.checked) {
             setReadyChip("readyGemini", "off", "Đang tắt (dùng Google Dịch)");
             setGemTrack("off");
-        } else if (!key) { setReadyChip("readyGemini", "off", "Chưa có API key"); setGemTrack("off"); }
-        else if (geminiTest && geminiTest.key === key) {
+        } else if (!key) { setReadyChip("readyGemini", "off", "Chưa có khóa API"); setGemTrack("off"); }
+        else if (geminiTest && geminiTest.key === key && geminiTest.model === getEffectiveModel()) {
             setReadyChip("readyGemini", geminiTest.ok ? "ok" : "err", geminiTest.ok ? "Gọi được Gemini" : "Chưa gọi được Gemini");
             setGemTrack(geminiTest.ok ? "ok" : "err", !geminiTest.ok);
-        } else { setReadyChip("readyGemini", "warn", "Có key, chưa kiểm tra"); setGemTrack("warn"); }
+        } else { setReadyChip("readyGemini", "warn", "Có khóa, chưa kiểm tra"); setGemTrack("warn"); }
         if (vieneuRunning === null) setReadyChip("readyVieneu", "pending", "Đang kiểm tra máy chủ");
         else if (!vieneuRunning && autoDubBox && !autoDubBox.checked) setReadyChip("readyVieneu", "off", "Đang tắt lồng tiếng");
         else setReadyChip("readyVieneu", vieneuRunning ? "ok" : "err", vieneuRunning ? "Đang chạy trên máy này" : "Chưa sẵn sàng");
@@ -1069,6 +1214,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (tab && tab.dataset.tab) selectPanel(tab.dataset.tab, true);
     }));
     geminiKeyInput?.addEventListener("input", renderReadiness);
+    geminiModelSelect?.addEventListener("change", renderReadiness);
+    customModelInput?.addEventListener("input", renderReadiness);
     optUseAiBox?.addEventListener("change", renderReadiness);
     autoDubBox?.addEventListener("change", renderReadiness);
     renderReadiness();
@@ -1215,12 +1362,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     // ========================================================
     // 6. LƯU TẤT CẢ CÀI ĐẶT
     // ========================================================
-    function flashStatus(msg) {
-        if (!statusEl) return;
-        statusEl.textContent = msg;
-        statusEl.classList.add("show");
-    }
-
     // Thu thap toan bo cai dat hien tai tren trang
     function collectSettings() {
         const pickedGroups = listEl
@@ -1277,6 +1418,23 @@ document.addEventListener("DOMContentLoaded", async () => {
     // gõ phím) để không vượt hạn mức ghi của chrome.storage.sync. Trang video
     // đang mở lắng nghe thay đổi và cập nhật phụ đề ngay, không cần tải lại.
     let saveTimer = null;
+    let feedbackTimer;
+    function flashStatus(msg, state = msg.startsWith("⚠") ? "error" : "ok", retry = false) {
+        if (!statusEl) return;
+        statusEl.textContent = msg;
+        const feedback = statusEl.parentElement;
+        if (!feedback) return;
+        const retryBtn = feedback.querySelector("#retrySave");
+        clearTimeout(feedbackTimer);
+        feedback.dataset.state = state;
+        retryBtn.hidden = !retry;
+        if (state === "ok" || (state === "error" && !retry)) {
+            feedbackTimer = setTimeout(() => {
+                feedback.dataset.state = "idle";
+                if (state === "ok") statusEl.textContent = "Tự động lưu";
+            }, state === "ok" ? 2200 : 6500);
+        }
+    }
     let lastSaved = "";
     let saveChain = Promise.resolve();
     let savingSettings = false;
@@ -1306,22 +1464,20 @@ document.addEventListener("DOMContentLoaded", async () => {
             // The catalog itself is constant on this page, but it is part of every group choice.
             // Without this snapshot the migration treats intentionally unchecked groups as new.
             if ("enabledGroups" in values) values.knownGroups = data.knownGroups;
-            if (!Object.keys(values).length) return true;
-            if (statusEl) {
-                statusEl.textContent = "Đang lưu...";
-                statusEl.classList.add("show");
+            if (!Object.keys(values).length) {
+                if (statusEl?.parentElement?.dataset.state === "error") flashStatus("Không còn thay đổi cần lưu.", "idle");
+                return true;
             }
+            flashStatus("Đang lưu…", "busy");
             savingSettings = true;
             try {
                 const result = await bgSend({ action: "settingsPatch", values });
                 if (!result || !result.ok) throw new Error(result?.error || "Chưa kết nối được tiện ích. Hãy Reload tiện ích rồi thử lại.");
                 lastSaved = JSON.stringify(data);
-                const now = new Date();
-                const hhmmss = [now.getHours(), now.getMinutes(), now.getSeconds()].map(x => String(x).padStart(2, "0")).join(":");
-                if (statusEl) statusEl.textContent = `✓ Đã tự lưu và áp dụng lúc ${hhmmss}`;
+                flashStatus("Đã lưu thay đổi");
                 return true;
             } catch (e) {
-                if (statusEl) statusEl.textContent = `⚠ Chưa lưu được: ${e.message}`;
+                flashStatus("Chưa lưu được. " + e.message, "error", true);
                 return false;
             } finally {
                 savingSettings = false;
@@ -1338,6 +1494,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (saveFrozen) { saveTimer = null; return; }
         saveTimer = setTimeout(saveNow, 350);
     }
+    $("retrySave").addEventListener("click", () => saveNow());
     const area = document.querySelector(".content-area") || document.body;
     // backup controls are not settings: ticking "include the key" must not rewrite every key
     const saveUnlessBackup = e => { if (!(e.target && e.target.dataset && e.target.dataset.noSave)) scheduleSave(); };
@@ -1366,8 +1523,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     veNhanLongTieng();
 
     // ---- Lịch sử phiên bản (dữ liệu ở version-history.js) ----
-    // Each version folds; the newest is open. HIST_PAGE versions at first, more on request; a search
-    // looks through all of them and opens every match.
+    // Search every version but mount only one page of results at a time.
     const HIST_PAGE = 15;
     let histShown = HIST_PAGE;
     let installed = "";
@@ -1375,10 +1531,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     function veLichSu(loc) {
         const box = document.getElementById("historyList");
         if (!box || !window.CST_HISTORY) return;
-        const tu = (loc || "").trim().toLowerCase();
-        const khop = m => !tu || (m.v + " " + m.ten + " " + m.y.join(" ") + " " + (m.bang ? JSON.stringify(m.bang) : "")).toLowerCase().includes(tu);
+        const tu = foldText(loc);
+        const khop = m => !tu || foldText([m.v, m.ten, m.y.join(" "), m.bang ? JSON.stringify(m.bang) : ""].join(" ")).includes(tu);
         const ds = window.CST_HISTORY.HISTORY.filter(khop);
-        box.textContent = "";
+        box.replaceChildren();
         if (!ds.length) {
             const p = document.createElement("p");
             p.className = "ver-empty";
@@ -1392,7 +1548,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             p.textContent = `${ds.length} bản khớp`;
             box.appendChild(p);
         }
-        const shown = tu ? ds : ds.slice(0, histShown);
+        const shown = ds.slice(0, histShown);
         for (const [i, m] of shown.entries()) {
             const item = document.createElement("details");
             item.className = "ver-item";
@@ -1455,22 +1611,37 @@ document.addEventListener("DOMContentLoaded", async () => {
             }
             box.appendChild(item);
         }
-        if (!tu && ds.length > shown.length) {
+        if (ds.length > shown.length) {
             const more = document.createElement("button");
             more.type = "button";
             more.className = "btn btn-secondary ver-more";
             more.textContent = `Xem thêm ${Math.min(20, ds.length - shown.length)} bản cũ hơn (còn ${ds.length - shown.length})`;
-            more.addEventListener("click", () => { histShown += 20; veLichSu(""); });
+            more.addEventListener("click", () => {
+                histShown += 20;
+                veLichSu(loc);
+                box.querySelectorAll(".ver-head")[shown.length]?.focus();
+            });
             box.appendChild(more);
         }
     }
     const historyFilter = document.getElementById("historyFilter");
-    if (historyFilter) historyFilter.addEventListener("input", () => veLichSu(historyFilter.value));
-    veLichSu("");
+    let historyRendered = false, historyTimer;
+    if (historyFilter) historyFilter.addEventListener("input", () => {
+        clearTimeout(historyTimer);
+        histShown = HIST_PAGE;
+        historyTimer = setTimeout(() => veLichSu(historyFilter.value), 120);
+    });
+    onPanelShown = panel => {
+        if (panel === "tab-subtitle") queuePreview();
+        if (panel !== "tab-history" || historyRendered) return;
+        historyRendered = true;
+        veLichSu(historyFilter?.value || "");
+    };
+    if ($("tab-history").classList.contains("active")) onPanelShown("tab-history");
     const historySummary = document.getElementById("historySummary");
     if (historySummary && window.CST_HISTORY) {
         const ds = window.CST_HISTORY.HISTORY;
-        historySummary.textContent = `${ds.length} bản, từ bản đầu tiên tới v${ds[0].v}. Bấm vào một bản để xem đã sửa gì; bản có số đo thật kèm bảng so sánh trước và sau.`;
+        historySummary.textContent = `Có ${ds.length} phiên bản. Chọn một bản để xem thay đổi.`;
     }
 
     // ---- Shortcuts (shortcuts.js): none set out of the box; "Tùy chỉnh" records the next combination ----
@@ -1485,8 +1656,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         const say = (msg, warn) => { if (scStatus) { scStatus.textContent = msg; scStatus.style.color = warn ? "var(--primary)" : ""; } };
         const desc = document.getElementById("shortcutDesc");
         if (desc) desc.textContent = mac
-            ? "Chưa có phím nào được đặt sẵn. Bấm \"Tùy chỉnh\" rồi nhấn tổ hợp phím bạn muốn, có giữ ⌘ Command, ⌥ Option hoặc ⌃ Control. Dùng được khi đang xem YouTube hoặc Coursera."
-            : "Chưa có phím nào được đặt sẵn. Bấm \"Tùy chỉnh\" rồi nhấn tổ hợp phím bạn muốn, có giữ Ctrl hoặc Alt. Dùng được khi đang xem YouTube hoặc Coursera.";
+            ? "Chọn “Tùy chỉnh”, rồi nhấn một tổ hợp có ⌘ Command, ⌥ Option hoặc ⌃ Control."
+            : "Chọn “Tùy chỉnh”, rồi nhấn một tổ hợp có Ctrl hoặc Alt.";
         const save = async (map, message) => {
             if (saving) return;
             saving = true;
@@ -1529,7 +1700,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             recording = null;
             save({ ...scMap, [action]: combo }, `✓ Đã đặt ${SC.format(combo, mac)} cho "${lowerFirst(SC.ACTIONS.find(a => a.id === action).label)}".`);
         }
+        let restoreAction;
         function renderShortcuts() {
+            const focused = document.activeElement;
+            if (scList.contains?.(focused)) restoreAction = focused.dataset.shortcutAction;
+            else if (focused && focused !== document.body) restoreAction = null;
             scList.textContent = "";
             for (const a of SC.ACTIONS) {
                 const row = document.createElement("div");
@@ -1545,6 +1720,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 const btn = document.createElement("button");
                 btn.type = "button";
                 btn.className = "btn btn-secondary";
+                btn.dataset.shortcutAction = a.id;
                 btn.textContent = isRec ? "Hủy" : "Tùy chỉnh";
                 btn.disabled = saving;
                 btn.setAttribute("aria-label", `${btn.textContent} phím tắt ${lowerFirst(a.label)}`);
@@ -1566,6 +1742,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     del.type = "button";
                     del.className = "btn btn-secondary";
                     del.textContent = "Xóa";
+                    del.dataset.shortcutAction = a.id;
                     del.title = "Bỏ phím tắt này";
                     del.disabled = saving || !!recording;
                     del.setAttribute("aria-label", `Xóa phím tắt ${lowerFirst(a.label)}`);
@@ -1577,6 +1754,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                     row.appendChild(del);
                 }
                 scList.appendChild(row);
+                if (!saving && restoreAction === a.id) btn.focus({ preventScroll: true });
             }
         }
         const cancel = () => { if (recording) { say("Đã hủy, giữ phím cũ."); stopRecording(); } };
@@ -1623,8 +1801,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         showIf(groupOf("dubVoice"), sys);
         ["geminiApiKeyInput", "geminiModelSelect", "customModelInput"].forEach(id => showIf(groupOf(id), useAi || gem));
         showIf(groupOf("geminiStrongModel"), useAi && (!costModeSel || costModeSel.value === "premium"));
-        const budgetCard = document.getElementById("budgetDailyUsd");
-        showIf(budgetCard && budgetCard.closest(".card"), useAi || gem);
+        // Historical spend stays visible while AI is off.
+        showIf(document.getElementById("budgetFields"), useAi || gem);
         showIf(document.getElementById("glossaryDetails"), !enabledBox || enabledBox.checked);
     }
     [providerSel, optUseAiBox, costModeSel, speakersSel, enabledBox].forEach(el => el && el.addEventListener("change", capNhatHienThi));
@@ -1645,6 +1823,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         const before = JSON.parse(lastSaved || "{}");
         const form = collectSettings();
+        const styleBeforeSync = previousStyle && JSON.stringify(currentStyle);
         const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         const controls = {
             useAi: optUseAiBox, geminiApiKey: geminiKeyInput, geminiStrongModel: strongSel,
@@ -1697,6 +1876,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             } else applied = false;
             if (applied) before[key] = value;
         }
+        if (previousStyle && JSON.stringify(currentStyle) !== styleBeforeSync) clearStyleUndo();
         lastSaved = JSON.stringify(before);
         populateStyleInputs();
         renderMoneyControls();
@@ -1711,8 +1891,90 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (volValue && volSlider) volValue.textContent = `${volSlider.value}%`;
     }
     chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === "sync") syncExternalSettings(changes);
+        if (area !== "sync") return;
+        if (changes.uiTheme) veTheme();
+        if ((changes.geminiApiKey && changes.geminiApiKey.newValue !== geminiKeyInput?.value) ||
+            (changes.geminiModel && changes.geminiModel.newValue !== getEffectiveModel())) clearKeyResult();
+        syncExternalSettings(changes);
     });
+
+    function goToSetting({ panel, target }) {
+        selectPanel(panel, false);
+        let control = $(target);
+        const inGlossary = ["glossaryFilter", "userKeep", "userNormalize"].includes(target);
+        // Never turn on a provider, a paid feature or a glossary just to reveal a field.
+        if (inGlossary && !enabledBox?.checked) control = enabledBox;
+        if (control?.closest(".is-off")) {
+            control = optUseAiBox;
+            selectPanel("tab-gemini", false);
+        }
+        if (target === "shortcutList") control = control?.querySelector("button") || $("shortcutDesc");
+        if (control?.disabled || control === $("shortcutDesc")) {
+            control = control.closest(".card")?.querySelector(".card-title") || control;
+            control.tabIndex = -1;
+        }
+        const fold = control?.closest("details");
+        if (fold) fold.open = true;
+        control?.focus({ preventScroll: true });
+        control?.scrollIntoView?.({ block: "center", inline: "nearest" });
+    }
+    const finder = $("settingsFinder"), field = $("finderInput"), resultList = $("finderList");
+    function renderFinder() {
+        const terms = foldText(field.value).split(/\s+/);
+        const matches = destinations.filter(entry => terms.every(term => entry.index.includes(term)));
+        resultList.replaceChildren();
+        $("finderCount").textContent = matches.length
+            ? matches.length + " cài đặt" : "Không tìm thấy. Thử một từ ngắn hơn, như “giọng”.";
+        for (const entry of matches) {
+            const button = document.createElement("button"), section = document.createElement("span");
+            button.type = "button";
+            button.textContent = entry.name;
+            section.textContent = panelLabels[entry.panel];
+            button.appendChild(section);
+            button.addEventListener("click", () => {
+                finder.close();
+                goToSetting(entry);
+            });
+            resultList.appendChild(button);
+        }
+        resultList.scrollTop = 0;
+    }
+    function openFinder() {
+        if (finder.open) return;
+        field.value = "";
+        renderFinder();
+        finder.showModal();
+        field.focus();
+    }
+    $("openFinder").addEventListener("click", openFinder);
+    $("closeFinder").addEventListener("click", () => finder.close());
+    field.addEventListener("input", renderFinder);
+    finder.addEventListener("keydown", event => {
+        if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+        const buttons = [...resultList.children], index = buttons.indexOf(event.target);
+        if (event.target !== field && index < 0) return;
+        if (event.key === "Enter" && event.target === field) {
+            event.preventDefault();
+            buttons[0]?.click();
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const to = index + (event.key === "ArrowDown" ? 1 : -1);
+            (buttons[to] || field).focus();
+        }
+    });
+    if (/mac/i.test(navigator.platform)) $("finderKey").textContent = "⌘ K";
+    document.addEventListener("keydown", event => {
+        if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+            document.querySelector(".sc-keys.recording") || event.target?.isContentEditable ||
+            event.target?.closest?.("input,textarea,select,dialog")) return;
+        if ((!event.ctrlKey && !event.metaKey && event.key === "/") || ((event.metaKey || event.ctrlKey) && event.code === "KeyK")) {
+            event.preventDefault();
+            openFinder();
+        }
+    });
+    const shortcutTarget = destinations.find(entry => entry.target === "shortcutList");
+    $("shortcutJump").addEventListener("click", () => goToSetting(shortcutTarget));
+    if (requestedTab === "shortcutList") goToSetting(shortcutTarget);
 
     // ---- Backup / restore (settings-backup.js) ----
     const BK = window.CST_BACKUP;

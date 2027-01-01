@@ -162,17 +162,73 @@ test("onboarding: text and button colours reach 4.5:1 in light and dark", () => 
     };
     const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
     const tokens = block => Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9A-Fa-f]{6})/g)].map(m => [m[1], m[2]]));
-    const lightStart = html.indexOf(":root {");
-    const light = tokens(html.slice(lightStart, html.indexOf("@media", lightStart)));
-    const darkStart = html.indexOf(':root[data-theme="dark"]');
-    const dark = tokens(html.slice(darkStart, html.indexOf("* {", darkStart)));
-    const darkMedia = tokens(html.slice(html.indexOf("@media (prefers-color-scheme: dark)"), darkStart));
+    const css = R("theme-colors.css");
+    assert.ok(html.includes('href="theme-colors.css"'));
+    const light = tokens(css.slice(0, css.indexOf("@media")));
+    const darkStart = css.indexOf(':root[data-theme="dark"]');
+    const dark = tokens(css.slice(darkStart));
+    const darkMedia = tokens(css.slice(css.indexOf("@media (prefers-color-scheme: dark)"), darkStart));
     assert.deepEqual(dark, darkMedia, "forced dark and system dark must agree");
     for (const [name, t] of [["light", light], ["dark", dark]]) {
-        for (const fg of ["text", "text-2", "link"]) for (const bg of ["bg", "card", "subtle"]) assert.ok(ratio(t[fg], t[bg]) >= 4.5, `${name}: ${fg} on ${bg}`);
-        assert.ok(ratio("#FFFFFF", t["accent-fill"]) >= 4.5 && ratio("#FFFFFF", t["accent-fill-hover"]) >= 4.5, `${name}: white on primary button`);
-        assert.ok(ratio(t.ok, t["ok-bg"]) >= 4.5, `${name}: ok status`);
-        assert.ok(ratio(t.err, t["err-bg"]) >= 4.5, `${name}: error status`);
-        assert.ok(ratio(t["on-ok"], t.ok) >= 4.5, `${name}: text on the done check`);
+        for (const fg of ["ui-ink", "ui-muted", "ui-accent"]) for (const bg of ["ui-canvas", "ui-surface", "ui-soft"]) {
+            assert.ok(ratio(t[fg], t[bg]) >= 4.5, name + " " + fg + " on " + bg);
+        }
+        for (const bg of ["ui-accent", "ui-hover"]) {
+            assert.ok(ratio(t["ui-on-accent"], t[bg]) >= 4.5, name + " primary on " + bg);
+        }
+        for (const fg of ["tc-success", "tc-danger"]) {
+            assert.ok(ratio(t[fg], t[fg + "-bg"]) >= 4.5, name + " " + fg + " status");
+        }
+        assert.ok(ratio(t["tc-success"], t["ui-canvas"]) >= 3, name + " done icon");
+        for (const bg of ["ui-canvas", "ui-surface"]) {
+            assert.ok(ratio(t["ui-focus"], t[bg]) >= 3, name + " focus on " + bg);
+            assert.ok(ratio(t["ui-control"], t[bg]) >= 3, name + " control edge on " + bg);
+        }
     }
+});
+
+test("onboarding: sample precedes both optional settings and the key has a visible label", () => {
+    const html = R("onboarding.html");
+    const sample = html.indexOf('id="sampleLink"');
+    assert.ok(sample > 0 && sample < html.indexOf('id="apiKey"') && sample < html.indexOf('id="stepVoice"'));
+    assert.match(html, /<label for="apiKey">Khóa API Gemini<\/label>/);
+    assert.match(html, /aria-describedby="keyHelp keyPrivacy keyStatus"/);
+    assert.match(html, /href="options.html#tab-dubbing"/);
+});
+
+test("onboarding: billing and quota are distinct from authentication, errors never echo raw requests", async () => {
+    for (const [errorType, expected] of [["payment", /thanh toán/], ["quota", /hôm nay/], ["rate_limit", /Chờ một lát/], ["unknown", /thử lại/]]) {
+        const { els, saved } = run({ reply: () => ({ ok: false, errorType, error: "private-key" }) });
+        els.apiKey.value = "private-key";
+        await els.btnTest.listeners.click();
+        assert.match(els.keyStatus.textContent, expected);
+        assert.doesNotMatch(els.keyStatus.textContent, /private-key/);
+        assert.equal(els.apiKey.ariaInvalid, "false");
+        assert.equal(saved.geminiApiKey, undefined);
+    }
+});
+
+test("onboarding: the key remains focusable, duplicate validation is suppressed and corrections clear errors", async () => {
+    let finish, calls = 0;
+    const { els } = run({ reply: m => {
+        if (m.action !== "testKey") return { running: false };
+        calls++;
+        return new Promise(resolve => { finish = resolve; });
+    } });
+    els.apiKey.value = "bad";
+    els.apiKey.listeners.keydown({ key: "Enter", isComposing: true });
+    assert.equal(calls, 0);
+    const pending = els.btnTest.listeners.click();
+    els.apiKey.listeners.keydown({ key: "Enter" });
+    assert.equal(calls, 1);
+    assert.equal(els.apiKey.readOnly, true);
+    assert.equal(els.btnTest.ariaBusy, "true");
+    finish({ ok: false, errorType: "auth" });
+    await pending;
+    assert.equal(els.apiKey.readOnly, false);
+    assert.equal(els.apiKey.ariaInvalid, "true");
+    assert.equal(els.btnTest.ariaBusy, "false");
+    els.apiKey.listeners.input();
+    assert.equal(els.apiKey.ariaInvalid, "false");
+    assert.equal(els.keyStatus.textContent, "");
 });

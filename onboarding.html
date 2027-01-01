@@ -7,132 +7,187 @@
     <script src="chrome-shim.js"></script>
     <script src="theme.js"></script>
     <link href="ui-tokens.css" rel="stylesheet">
+    <link href="theme-colors.css" rel="stylesheet">
     <style>
-        :root {
-            --bg: #FAF9F5; --card: #FFFFFF; --subtle: #F6F4EE; --text: #262420; --text-2: #57524A;
-            --border: #E8E4DC; --accent-fill: #B4573A; --accent-fill-hover: #A24C31; --link: #A24C31;
-            --ok: #2E7D32; --ok-bg: #E8F5E9; --err: #B3261E; --err-bg: #FDF2F2; --focus: #B4573A; --on-ok: #FFFFFF;
-        }
-        @media (prefers-color-scheme: dark) {
-            :root:not([data-theme="light"]) {
-                --bg: #1F1E1B; --card: #282622; --subtle: #23211E; --text: #ECE8E1; --text-2: #A8A39A;
-                --border: #3A3732; --accent-fill: #B4573A; --accent-fill-hover: #A24C31; --link: #E8A590;
-                --ok: #81C784; --ok-bg: #1B2E1D; --err: #F2A6A0; --err-bg: #3A1F1D; --focus: #E8A590; --on-ok: #10200F;
-            }
-        }
-        :root[data-theme="dark"] {
-            --bg: #1F1E1B; --card: #282622; --subtle: #23211E; --text: #ECE8E1; --text-2: #A8A39A;
-            --border: #3A3732; --accent-fill: #B4573A; --accent-fill-hover: #A24C31; --link: #E8A590;
-            --ok: #81C784; --ok-bg: #1B2E1D; --err: #F2A6A0; --err-bg: #3A1F1D; --focus: #E8A590; --on-ok: #10200F;
-        }
         * { box-sizing: border-box; }
-        body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-        main { max-width: 680px; margin: 0 auto; padding: 48px 20px 64px; }
-        h1 { font: 600 30px/1.25 Georgia, "Iowan Old Style", serif; margin: 0 0 8px; }
-        .lead { color: var(--text-2); margin: 0 0 32px; }
-        ol { list-style: none; margin: 0; padding: 0; counter-reset: step; }
-        li.step { counter-increment: step; background: var(--card); border: 1px solid var(--border); border-radius: var(--cst-radius-md); padding: 20px 20px 20px 64px; margin-bottom: 14px; position: relative; animation: rise var(--cst-dur-slow) var(--cst-ease-out) both; }
-        li.step:nth-child(2) { animation-delay: .08s; }
-        li.step:nth-child(3) { animation-delay: .16s; }
-        li.step::before { content: counter(step); position: absolute; left: 20px; top: 20px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-fill); color: #fff; font-weight: 600; text-align: center; line-height: 28px; font-size: 14px; transition: background-color var(--cst-dur-base); }
-        li.step.done::before { content: "\2713"; background: var(--ok); color: var(--on-ok); animation: pop var(--cst-dur-slow) var(--cst-ease-spring); }
-        h2 { font-size: 17px; margin: 0 0 6px; }
-        p { margin: 0 0 10px; }
-        .muted { color: var(--text-2); font-size: 14px; }
-        a { color: var(--link); }
-        .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-        input[type="password"], input[type="text"] { flex: 1 1 240px; min-width: 0; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--cst-radius-sm); background: var(--subtle); color: var(--text); font: inherit; transition: border-color var(--cst-dur-fast); }
-        input[type="password"]:focus, input[type="text"]:focus { border-color: var(--focus); }
-        .btn { padding: 9px 16px; border: 1px solid var(--border); border-radius: var(--cst-radius-sm); background: var(--card); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-block; transition: background-color var(--cst-dur-fast), transform var(--cst-dur-fast); }
-        .btn:hover { background: var(--subtle); }
-        .btn:active { transform: scale(.98); }
-        .btn-primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
-        .btn-primary:hover { background: var(--accent-fill-hover); }
-        .btn[disabled] { opacity: .6; cursor: default; }
-        input:focus-visible, .btn:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-        .status { margin-top: 10px; padding: 8px 12px; border-radius: var(--cst-radius-sm); font-size: 14px; background: var(--subtle); color: var(--text); }
-        .status:empty { display: none; }
-        .status.ok { background: var(--ok-bg); color: var(--ok); }
-        .status.err { background: var(--err-bg); color: var(--err); }
-        details { margin-top: 8px; }
-        summary { cursor: pointer; color: var(--link); }
-        code { background: var(--subtle); padding: 1px 6px; border-radius: 4px; font-size: 13px; }
-        footer { margin-top: 24px; display: flex; gap: 16px; flex-wrap: wrap; }
-
-        /* Progress: three stops, the line fills to the stop the user has reached */
-        .stepper { position: relative; display: flex; justify-content: space-between; margin: 0 0 40px; padding-bottom: 30px; animation: rise var(--cst-dur-slow) var(--cst-ease-out) both; }
-        .stepper::before, .stepper-fill { content: ""; position: absolute; left: 14px; top: 13px; height: 2px; border-radius: 2px; }
-        .stepper::before { right: 14px; background: var(--border); }
-        .stepper-fill { width: 0; background: var(--ok); transition: width var(--cst-dur-slow) var(--cst-ease-out); }
-        .stepper[data-done="1"] .stepper-fill { width: calc((100% - 28px) / 2); }
-        .stepper[data-done="2"] .stepper-fill { width: calc(100% - 28px); }
-        .stepper-node { position: relative; width: 28px; }
-        .dot { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--border); background: var(--card); color: var(--text-2); font-size: 13px; font-weight: 600; transition: background-color var(--cst-dur-base), border-color var(--cst-dur-base), color var(--cst-dur-base); }
-        .dot.done { background: var(--ok); border-color: var(--ok); color: var(--on-ok); font-size: 0; }
-        .dot.done::after { content: "\2713"; font-size: 13px; animation: pop var(--cst-dur-slow) var(--cst-ease-spring); }
-        .stepper-label { position: absolute; top: 36px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 13px; color: var(--text-2); }
-        .stepper-node:first-child .stepper-label { left: 0; transform: none; }
-        .stepper-node:last-child .stepper-label { left: auto; right: 0; transform: none; }
-
-        @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
-        @keyframes pop { 0% { transform: scale(.5); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
-        @media (max-width: 480px) {
-            main { padding: 32px 16px 48px; }
-            h1 { font-size: 26px; }
+        body {
+            background: var(--ui-canvas); color: var(--ui-ink);
+            margin: 0; font: 15px/1.55 var(--ui-font); overflow-wrap: anywhere;
         }
-        @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+        main { width: min(100%, 800px); padding: 32px 24px 48px; margin-inline: auto; }
+        header, .brand, .action, .actions, .field, .panel-heading { display: flex; align-items: center; gap: 8px; }
+        header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; }
+        .brand { font-size: 17px; font-weight: 650; letter-spacing: -.02em; }
+        .mark { color: var(--ui-accent); flex: none; }
+        a, summary { color: var(--ui-accent); text-underline-offset: 3px; }
+        a:hover, summary:hover { text-decoration: underline; }
+        :focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+        .action, input {
+            min-height: 40px; padding: 8px 16px; background: var(--ui-surface); color: var(--ui-ink);
+            border-radius: var(--cst-radius-sm); border: 1px solid var(--ui-control); font: inherit;
+            transition: background-color var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
+        }
+        .action { cursor: pointer; justify-content: center; text-decoration: none; font-weight: 600; font-size: 14px; }
+        .action:hover { background: var(--ui-soft); text-decoration: none; }
+        .action:active { background: var(--ui-tint); }
+        .action svg { flex: none; }
+        .link { border: 0; padding: 8px; background: transparent; color: var(--ui-muted); }
+        .link:hover { color: var(--ui-ink); background: var(--ui-surface); }
+        .primary, .field:has(input:not(:placeholder-shown)) .action {
+            background: var(--ui-accent); border-color: transparent; color: var(--ui-on-accent);
+        }
+        .primary:hover, .field:has(input:not(:placeholder-shown)) .action:hover { background: var(--ui-hover); }
+        .action[aria-busy=true] { cursor: progress; }
+        h1, h2, p { margin: 0; }
+        h1 { font-size: clamp(23px, 4vw, 28px); font-weight: 650; letter-spacing: -.025em; line-height: 1.25; }
+        h2 { font-size: 17px; line-height: 1.4; letter-spacing: -.01em; font-weight: 620; }
+        p { color: var(--ui-muted); }
+        strong { font-weight: 600; color: var(--ui-ink); }
+        .welcome {
+            display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) 216px; gap: 32px;
+            padding: 28px 32px; border-radius: var(--cst-radius-md);
+            background: var(--ui-surface); border: 1px solid var(--ui-line); box-shadow: var(--cst-elev-1);
+        }
+        .welcome p { margin: 8px 0 16px; }
+        .welcome .mark { vertical-align: -.27em; }
+        .primary { display: inline-flex; min-height: 44px; }
+        .guide { width: 100%; height: auto; display: block; }
+        .optional { margin: 28px 0 12px; font-size: 14px; }
+        .setup { border-block: 1px solid var(--ui-line); }
+        .step { padding: 20px 0 20px 36px; font-size: 14px; }
+        .step + .step { border-top: 1px solid var(--ui-line); }
+        .panel-heading { gap: 12px; margin: 0 0 4px -36px; }
+        .symbol { flex: none; width: 24px; height: 24px; color: var(--ui-muted); }
+        .symbol.done { color: var(--tc-success); }
+        .symbol:not(.done) .check, .symbol.done .feature { display: none; }
+        .field { margin-top: 12px; align-items: stretch; }
+        .field .action { min-width: 148px; }
+        input { width: 100%; min-width: 0; padding-inline: 12px; flex: 1; font-size: 16px; }
+        input::placeholder { color: var(--ui-muted); opacity: 1; font-size: 14px; }
+        input:focus { border-color: var(--ui-focus); }
+        input[aria-invalid=true] { border-color: var(--tc-danger); }
+        .status { color: var(--ui-muted); }
+        .status:not(:empty) { margin-top: 8px; }
+        .status.ok, .status.err { padding: 8px 12px; border-radius: var(--cst-radius-sm); }
+        .status.ok { background: var(--tc-success-bg); color: var(--tc-success); }
+        .status.err { background: var(--tc-danger-bg); color: var(--tc-danger); }
+        .privacy, footer { font-size: 13px; line-height: 1.6; }
+        .privacy { margin-top: 8px; }
+        details { margin-top: 4px; }
+        summary { cursor: pointer; min-height: 32px; padding-block: 6px; width: fit-content; }
+        details p { padding-block: 4px; }
+        code { font-size: .95em; color: var(--ui-ink); }
+        .actions { flex-wrap: wrap; margin-top: 12px; gap: 8px 16px; }
+        .actions a { padding-block: 8px; }
+        footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; margin-top: 16px; }
+        footer a { min-height: 28px; }
+        @media (max-width: 660px) {
+            main { padding: 16px 16px 32px; }
+            header { margin-bottom: 12px; }
+            .welcome { grid-template-columns: 1fr; padding: 20px; }
+            .guide { display: none; }
+            .optional { margin-top: 20px; }
+            .step { padding-left: 0; }
+            .panel-heading { margin-left: 0; gap: 8px; }
+        }
+        @media (max-width: 460px) {
+            .field { flex-direction: column; }
+            .field .action { min-width: 0; }
+            input { flex: auto; }
+            .primary { width: 100%; }
+            .brand { font-size: 16px; }
+        }
+        @media (forced-colors: active) { .guide { display: none; } .welcome { grid-template-columns: 1fr; } }
     </style>
 </head>
 <body>
 <main>
-    <h1>Cài xong rồi, còn ba bước nhỏ</h1>
-    <p class="lead">Bạn có thể thử dịch ngay ở bước 3. Hai bước đầu dành cho dịch bằng Gemini và lồng tiếng trên máy.</p>
-
-    <div class="stepper" id="stepper" data-done="0" aria-hidden="true">
-        <div class="stepper-fill"></div>
-        <div class="stepper-node"><span class="dot" id="dotKey">1</span><span class="stepper-label">Khóa</span></div>
-        <div class="stepper-node"><span class="dot" id="dotVoice">2</span><span class="stepper-label">Lồng tiếng</span></div>
-        <div class="stepper-node"><span class="dot">3</span><span class="stepper-label">Thử</span></div>
-    </div>
-
-    <ol>
-        <li class="step" id="stepKey">
-            <h2>Nhập khóa Gemini để dịch tự nhiên hơn</h2>
-            <p class="muted">Gemini có thể tính phí theo mức sử dụng. Khi Gemini tắt hoặc không khả dụng, phụ đề có thể được gửi tới Google Dịch, sau đó tới MyMemory nếu Google Dịch gặp lỗi.</p>
-            <ol class="muted" style="list-style: decimal; padding-left: 20px; margin: 0 0 8px;">
-                <li>Mở <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> và đăng nhập.</li>
-                <li>Bấm "Create API key", rồi sao chép chuỗi bắt đầu bằng <code>AIza</code>.</li>
-                <li>Dán vào ô bên dưới và bấm "Kiểm tra và lưu".</li>
-            </ol>
-            <div class="row">
-                <label for="apiKey" hidden>Khóa Gemini</label>
-                <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Dán khóa Gemini (AIza...)">
-                <button type="button" class="btn btn-primary" id="btnTest">Kiểm tra và lưu</button>
+    <header>
+        <div class="brand">
+            <svg class="mark" width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <defs><g id="checkMark"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></g></defs>
+                <g id="charlieMark">
+                    <path d="M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2c-.62.46-1.5.02-1.5-.75V18.1H4.2c-1.55 0-2.8-1.25-2.8-2.8V7.4c0-1.55 1.25-2.8 2.8-2.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                    <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" transform="translate(12 11.35) scale(.42) translate(-12 -12)" fill="currentColor"/>
+                </g>
+            </svg>
+            Charlie Vietsub
+        </div>
+        <a href="options.html" class="action link">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg>
+            Cài đặt
+        </a>
+    </header>
+    <section class="welcome" id="stepTry">
+        <div>
+            <h1>Thử phụ đề tiếng Việt</h1>
+            <p>Trên thanh điều khiển video, chọn biểu tượng Charlie <svg class="mark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="#charlieMark"/></svg> rồi bật <strong>Phụ đề tiếng Việt</strong>.</p>
+            <a class="action primary" id="sampleLink" href="https://www.youtube.com/watch?v=jNQXAC9IVRw" target="_blank" rel="noopener noreferrer" aria-label="Mở video mẫu trên YouTube trong thẻ mới">
+                Mở video mẫu
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
+            </a>
+        </div>
+        <!-- Static locator for the actual control-bar icon, not a second player. -->
+        <svg class="guide" viewBox="0 0 216 124" fill="none" aria-hidden="true">
+            <rect width="216" height="124" rx="10" fill="#292723"/>
+            <g stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 73h184" stroke="#85827C" stroke-width="3"/>
+                <path d="M16 73h61" stroke="#F6AA8F" stroke-width="3"/>
+                <circle cx="77" cy="73" r="4" fill="#F6AA8F"/>
+                <path d="m18 91 14 8-14 8Z" fill="#F6F2EB"/>
+                <path d="M45 96h4l5-4v14l-5-4h-4zm14-1q4 4 0 8M184 96v-5h5m6 0h5v5m0 6v5h-5m-6 0h-5v-5" stroke="#F6F2EB" stroke-width="1.8"/>
+                <rect x="131" y="83" width="36" height="32" rx="6" stroke="#F6AA8F" stroke-width="2"/>
+                <use href="#charlieMark" x="137" y="87" color="#F6F2EB"/>
+                <path d="M106 29q43 0 43 27m-7-7 7 8 7-8" stroke="#F6AA8F" stroke-width="2"/>
+            </g>
+            <text x="24" y="35" fill="#F6F2EB" font-size="16" font-family="system-ui, sans-serif" font-weight="600">Charlie</text>
+        </svg>
+    </section>
+    <p class="optional">Bạn có thể thử ngay, không cần khóa Gemini hay giọng đọc. Khi Gemini tắt hoặc gặp lỗi, tiện ích có thể gửi phụ đề tới Google Dịch, rồi tới MyMemory nếu cần.</p>
+    <div class="setup" id="stepper" data-done="0">
+        <section class="step" id="stepKey">
+            <div class="panel-heading">
+                <svg class="symbol" id="dotKey" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
+                    <g class="feature"><circle cx="8" cy="15" r="5"/><path d="M11.5 11.5 20 3l2 2m-6 2 3 3"/></g>
+                    <use class="check" href="#checkMark"/>
+                </svg>
+                <h2><label for="apiKey">Khóa API Gemini</label></h2>
             </div>
-            <div class="status" id="keyStatus" role="status" aria-live="polite"></div>
-            <p class="muted" style="margin-top:10px">Tiện ích gửi khóa tới Google để kiểm tra và gọi Gemini. Chrome lưu khóa cùng cài đặt và có thể đồng bộ sang thiết bị khác nếu bạn bật đồng bộ tiện ích. <a href="https://github.com/mrthanhduy2000/Charlie-Vietsub/blob/main/docs/PRIVACY.md" target="_blank" rel="noopener">Xem dữ liệu nào rời khỏi máy</a>.</p>
-        </li>
-
-        <li class="step" id="stepVoice">
-            <h2>Muốn nghe lồng tiếng? Bật giọng VieNeu</h2>
-            <p class="muted">Giọng tiếng Việt chạy ngay trên máy bạn, miễn phí. Bỏ qua nếu chỉ cần phụ đề.</p>
-            <div class="status" id="voiceStatus" role="status" aria-live="polite">Đang kiểm tra...</div>
-            <details id="voiceHelp" hidden>
-                <summary>Cách bật</summary>
-                <p class="muted" style="margin-top:8px">Bộ cài một lệnh sẽ tự bật máy chủ mỗi khi mở máy. Chạy tay: <code id="voiceCmd">mở ~/VieNeu-TTS/cst-start.command</code>. Sau đó bấm kiểm tra lại.</p>
+            <p id="keyHelp">Thêm khóa để dịch theo ngữ cảnh. Google có thể tính phí khi kiểm tra khóa và dịch.</p>
+            <div class="field">
+                <input id="apiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Dán khóa Gemini" aria-describedby="keyHelp keyPrivacy keyStatus">
+                <button type="button" class="action" id="btnTest">Kiểm tra và lưu</button>
+            </div>
+            <div class="status" id="keyStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+            <p class="privacy" id="keyPrivacy">Tiện ích gửi khóa đến Google. Chrome lưu khóa và có thể đồng bộ sang thiết bị khác nếu bạn bật đồng bộ tiện ích.</p>
+            <details>
+                <summary>Cách lấy khóa Gemini</summary>
+                <p>Đăng nhập <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>, chọn <strong>Create API key</strong> rồi sao chép khóa. Dán vào ô trên và nhấn Enter để kiểm tra và lưu.</p>
             </details>
-            <div class="row"><button type="button" class="btn" id="btnVoice">Kiểm tra lại</button></div>
-        </li>
-
-        <li class="step" id="stepTry">
-            <h2>Thử với một video mẫu</h2>
-            <p class="muted">Mở video có phụ đề tiếng Anh, rồi bấm nút phụ đề Việt trên thanh điều khiển. Ghim tiện ích lên thanh công cụ để mở menu nhanh.</p>
-            <div class="row"><a class="btn btn-primary" id="sampleLink" href="https://www.youtube.com/watch?v=jNQXAC9IVRw" target="_blank" rel="noopener">Mở video mẫu</a></div>
-        </li>
-    </ol>
-
+        </section>
+        <section class="step" id="stepVoice">
+            <div class="panel-heading">
+                <svg class="symbol" id="dotVoice" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path class="feature" d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"/>
+                    <use class="check" href="#checkMark"/>
+                </svg>
+                <h2>Lồng tiếng với VieNeu</h2>
+            </div>
+            <p>Giọng tiếng Việt miễn phí, chạy trên máy của bạn.</p>
+            <div class="status" id="voiceStatus" role="status" aria-live="polite" aria-atomic="true">Đang kiểm tra giọng đọc…</div>
+            <details id="voiceHelp" hidden>
+                <summary>Cách bật VieNeu</summary>
+                <p>Nếu đã cài bộ giọng, hãy <code id="voiceCmd">mở ~/VieNeu-TTS/cst-start.command</code> rồi chọn <strong>Kiểm tra lại</strong>.</p>
+            </details>
+            <div class="actions">
+                <button type="button" class="action" id="btnVoice">Kiểm tra lại</button>
+                <a href="options.html#tab-dubbing">Cài đặt lồng tiếng</a>
+            </div>
+        </section>
+    </div>
     <footer>
-        <a href="options.html">Mở trang Cài đặt đầy đủ</a>
+        <p>Ghim Charlie Vietsub trên thanh công cụ Chrome để mở nhanh.</p>
+        <a href="https://github.com/mrthanhduy2000/Charlie-Vietsub/blob/main/docs/PRIVACY.md" target="_blank" rel="noopener noreferrer">Dữ liệu nào rời khỏi máy?</a>
     </footer>
 </main>
 <script src="cost-policy.js"></script>

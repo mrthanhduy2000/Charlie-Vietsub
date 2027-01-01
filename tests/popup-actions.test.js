@@ -363,3 +363,39 @@ test("popup readiness distinguishes stored keys, system speech, possible fallbac
         if (mode === "subtitles") assert.doesNotMatch(labels, /VieNeu/);
     }
 });
+
+
+test("unsupported tabs explain how to start and leave settings accessible", async () => {
+    for (const url of ["chrome://settings", "chrome-extension://x/options.html", "https://chromewebstore.google.com/detail/item", "file:///tmp/sample.pdf"]) {
+        const view = popup({ url });
+        await view.run();
+        assert.equal(view.el("translateBtn").disabled, true);
+        assert.equal(view.el("tabHint").hidden, false);
+        assert.match(view.el("liveStatusText").textContent, /không hỗ trợ/);
+        assert.equal(view.el("headerSettingsBtn").disabled, false);
+    }
+});
+
+test("popup separates offline status, retry cost and shortcuts and returns focus after Escape", async () => {
+    const callbacks = {};
+    const view = popup({ url: "https://example.com/course?source=coursera.org",
+        tabMessage: async () => ({ active: true, busy: false, tong: 7, xong: 7 }) });
+    view.sandbox.navigator = { onLine: false };
+    view.sandbox.addEventListener = (name, handler) => { callbacks[name] = handler; };
+    await view.run();
+    assert.equal(view.el("btnLabel").textContent, "Dịch lại video");
+    assert.equal(view.el("translateBtn").disabled, false);
+    assert.equal(view.el("connectionHint").hidden, false);
+    view.sandbox.navigator.onLine = true;
+    callbacks.online();
+    assert.equal(view.el("connectionHint").hidden, true);
+    assert.equal(view.el("retryHint").hidden, false);
+    view.el("shortcutHint").kids[1].handlers.click();
+    assert.equal(view.created[0].url, "chrome-extension://x/options.html#shortcutList");
+    let prevented = false, focused = false;
+    const tools = view.el("supportTools");
+    tools.querySelector = () => ({ focus() { focused = true; } });
+    tools.open = true;
+    tools.handlers.keydown({ key: "Escape", preventDefault() { prevented = true; } });
+    assert.ok(prevented && focused && !tools.open);
+});

@@ -121,11 +121,24 @@
     }
 
     // Match the current revision, not just the row count and final timestamp.
+    // Search folds Vietnamese accents without changing displayed, copied or exported text.
+    function searchKey(text) {
+        return text.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+    }
+
+    // One tab stop per result list. Arrow keys move without seeking or copying.
+    function markStop(list, row) {
+        if (list.cstStop === row) return;
+        list.cstStop?.setAttribute("tabindex", "-1");
+        row?.setAttribute("tabindex", "0");
+        list.cstStop = row;
+    }
+
     function buildRows(panel, adapter) {
         if (!open || open.panel !== panel) return;
         const lines = adapter.lines() || [];
         const search = panel.querySelector(".cst-tr-search");
-        const needle = ((search && search.value) || "").trim().toLowerCase();
+        const needle = searchKey(search?.value || "");
         if (lines === open.lines && needle === open.needle) return;
         const list = panel.querySelector(".cst-tr-list");
         const keepPosition = needle === open.needle;
@@ -138,10 +151,10 @@
         for (const l of lines) {
             const vi = (l.vi || "").trim();
             const en = (l.en || "").trim();
-            if (needle && !(vi.toLowerCase().includes(needle) || en.toLowerCase().includes(needle))) continue;
+            if (needle && !searchKey(vi).includes(needle) && !searchKey(en).includes(needle)) continue;
             const row = el("div", "cst-tr-row");
             row.setAttribute("role", "button");
-            row.setAttribute("tabindex", "0");
+            row.setAttribute("tabindex", "-1");
             row.setAttribute("aria-current", "false");   // a screen reader should hear "not this one" too
             const time = el("span", "cst-tr-time", shortClock(l.start));
             row.appendChild(time);
@@ -157,7 +170,7 @@
             };
             row.addEventListener("click", seek);
             row.addEventListener("keydown", e => {
-                if (e.key === "Enter" || e.key === " ") { if (e.preventDefault) e.preventDefault(); seek(); }
+                if (e.key === "Enter" || e.key === " ") { e.preventDefault?.(); e.stopPropagation?.(); seek(); }
             });
             row.cstStart = l.start;
             row.cstEnd = l.end;
@@ -165,9 +178,12 @@
             rows.push(row);
         }
         open.rows = rows;
-        open.lastRow = null;
+        open.lastRow = open.currentRow = null;
+        open.until = -Infinity;
+        const restored = focused === null ? null : rows.find(r => r.cstStart === focused);
+        markStop(list, restored || rows[0]);
         if (keepPosition) {
-            if (focused !== null) rows.find(r => r.cstStart === focused)?.focus({ preventScroll: true });
+            restored?.focus({ preventScroll: true });
             list.scrollTop = oldTop;
         } else list.scrollTop = 0;
         const meta = panel.querySelector(".cst-tr-meta");
@@ -175,13 +191,14 @@
             const v = adapter.videoEl && adapter.videoEl();
             const secs = v && isFinite(v.duration) && v.duration > 0 ? v.duration : (lines.length ? lines[lines.length - 1].end : 0);
             const mins = Math.max(1, Math.round(secs / 60));
-            meta.textContent = lines.length
+            const summary = lines.length
                 ? [`${lines.length} dòng`, `${mins} phút`, needle ? `${rows.length} dòng khớp` : ""].filter(Boolean).join(" · ")
                 : "";
+            if (meta.textContent !== summary) meta.textContent = summary;
         }
         if (!rows.length) {
             list.appendChild(el("div", "cst-tr-empty", needle
-                ? "Không có dòng nào khớp."
+                ? "Không tìm thấy câu nào. Thử từ khác hoặc nhấn Esc để xóa tìm kiếm."
                 : "Chưa có lời thoại. Bật phụ đề tiếng Việt rồi chờ dịch."));
         }
     }
@@ -199,21 +216,37 @@
         const v = adapter.videoEl && adapter.videoEl();
         if (!v || !open.rows) return;
         const t = v.currentTime;
-        let now = null;
-        for (const r of open.rows) {
-            const on = t >= r.cstStart && t < r.cstEnd;
-            if (on !== (r.dataset.cstNow === "1")) {
-                r.dataset.cstNow = on ? "1" : "0";
-                r.setAttribute("aria-current", on ? "true" : "false");
+        // Only a cue boundary can change the set of highlighted rows. Cache the
+        // whole interval, including silent gaps and overlaps, in both seek directions.
+        if (!(t >= open.since && t < open.until)) {
+            let since = -Infinity, until = Infinity;
+            open.currentRow = null;
+            for (const r of open.rows) {
+                const on = t >= r.cstStart && t < r.cstEnd;
+                if (on !== (r.dataset.cstNow === "1")) {
+                    r.dataset.cstNow = on ? "1" : "0";
+                    r.setAttribute("aria-current", on ? "true" : "false");
+                }
+                if (on) open.currentRow = r;
+                if (t < r.cstStart) until = Math.min(until, r.cstStart);
+                else if (t >= r.cstEnd) since = Math.max(since, r.cstEnd);
+                else if (on) {
+                    since = Math.max(since, r.cstStart);
+                    until = Math.min(until, r.cstEnd);
+                }
             }
-            if (on) now = r;
+            open.since = since;
+            open.until = until;
         }
+        const now = open.currentRow;
         // Follow the video, but stop following the moment the reader scrolls by hand. Checked on every
         // tick, not only when the line changes: measured on a real page, a smooth scroll interrupted
         // halfway (the tab went to the background) left the list stuck at the top for good.
         // offsetTop is relative to the panel, so the list's own offset is taken off.
         const list = panel.querySelector(".cst-tr-list");
-        if (now && open.follow && list && list.scrollTo) {
+        if (now && open.follow && !open.needle && list && list.scrollTo) {
+            if (list.contains(document.activeElement) && document.activeElement.matches?.(":focus-visible")) return;
+            markStop(list, now);
             const rowTop = (now.offsetTop || 0) - (list.offsetTop || 0);
             const rowH = now.clientHeight || 0;
             const viewH = list.clientHeight || 0;
@@ -222,7 +255,8 @@
                 open.lastRow = now;
                 const top = Math.max(0, rowTop - viewH / 2 + rowH / 2);
                 const far = Math.abs(top - (list.scrollTop || 0)) > viewH * 3;
-                list.scrollTo({ top, behavior: far ? "auto" : "smooth" });
+                const still = root.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+                list.scrollTo({ top, behavior: still || far ? "instant" : "smooth" });
             }
         }
     }
@@ -230,11 +264,13 @@
     function close() {
         if (!open) return;
         clearInterval(open.timer);
-        const adapter = open.adapter;
+        const { adapter, panel, opener } = open;
+        const restore = panel.contains(document.activeElement);
         const kit = root.CST_PLAYER_UI;
         if (kit && kit.dismiss) kit.dismiss(open.panel); else open.panel.remove();
         open = null;
         memo = null;
+        if (restore && opener?.isConnected !== false) opener?.focus?.({ preventScroll: true });
         // the subtitles get the full width back
         if (adapter && adapter.onPanel) { try { adapter.onPanel(false); } catch (e) { /* bỏ qua */ } }
     }
@@ -250,13 +286,16 @@
 
     // A snapshot, obtained on demand only. Filter locally without fetching new translations.
     function renderTerms(list, terms, search, meta) {
-        const needle = search.value.trim().toLowerCase();
+        const needle = searchKey(search.value);
         list.replaceChildren();
         let count = 0;
+        markStop(list, null);
         for (const { en, vi, agreed } of terms) {
-            if (!en || !vi || (needle && !en.toLowerCase().includes(needle) && !vi.toLowerCase().includes(needle))) continue;
+            if (!en || !vi || (needle && !searchKey(en).includes(needle) && !searchKey(vi).includes(needle))) continue;
             const row = el("button", "cst-tr-row cst-tr-term");
             row.type = "button";
+            row.setAttribute("tabindex", "-1");
+            if (!count) markStop(list, row);
             row.title = "Sao chép cặp thuật ngữ";
             const body = el("span", "cst-tr-text");
             body.appendChild(el("span", "cst-tr-vi", vi));
@@ -303,6 +342,7 @@
 
         // One line of front matter under the title: how long the talk is
         const meta = el("div", "cst-tr-meta", "");
+        meta.setAttribute("role", "status");
         panel.appendChild(meta);
 
         const search = el("input", "cst-tr-search");
@@ -312,6 +352,7 @@
         keepKeys(search);
         panel.appendChild(search);
 
+        search.title = "Có thể gõ không dấu. Nhấn ↓ để chọn kết quả.";
         const actions = el("div", "cst-tr-actions");
         const copy = el("button", "cst-tr-act cst-tr-copy", "Chép câu");
         copy.type = "button";
@@ -331,7 +372,7 @@
 
         const list = el("div", "cst-tr-list");
         panel.appendChild(list);
-        const help = el("div", "cst-tr-meta cst-tr-help", "Nhất quán nghĩa là ít nhất hai đoạn khác nhau cùng dùng một cách dịch. Các cặp còn lại chỉ để tham khảo. Hãy kiểm tra nghĩa theo ngữ cảnh.");
+        const help = el("div", "cst-tr-meta cst-tr-help", "“Nhất quán” nghĩa là ít nhất hai đoạn dùng cùng cách dịch. Hãy kiểm tra lại theo ngữ cảnh.");
         const termList = el("div", "cst-tr-list cst-tr-terms");
         help.hidden = termList.hidden = true;
         if (adapter.terms) {
@@ -340,8 +381,14 @@
         }
         box.appendChild(panel);
 
-        open = { panel, adapter, rows: [], lines: null, needle: "", follow: true, lastRow: null, timer: 0 };
+        open = { panel, adapter, opener: document.activeElement, rows: [], lines: null, needle: "", follow: true, lastRow: null, timer: 0 };
         buildRows(panel, adapter);
+        // Both quick menus restore their launcher synchronously after opening this panel.
+        Promise.resolve().then(() => {
+            if (open?.panel !== panel || panel.contains(document.activeElement)) return;
+            open.opener = document.activeElement;
+            search.focus({ preventScroll: true });
+        });
 
         copy.addEventListener("click", async () => {
             const t = adapter.videoEl?.()?.currentTime;
@@ -364,11 +411,13 @@
             } else {
                 search.value = glossaryView.search;
                 meta.textContent = glossaryView.meta;
+                markStop(termList, null);
                 termList.replaceChildren();
             }
             btnSrt.hidden = copy.hidden = follow.hidden = list.hidden = on;
             help.hidden = termList.hidden = !on;
             title.textContent = on ? "Thuật ngữ" : "Bản chép lời";
+            panel.setAttribute("aria-label", title.textContent);
             glossary.textContent = on ? "Trở lại bản chép lời" : "Thuật ngữ";
             glossary.title = on ? "Trở lại bản chép lời" : "Xem các cặp thuật ngữ trong video này";
             search.placeholder = on ? "Tìm thuật ngữ…" : "Tìm trong lời thoại…";
@@ -380,9 +429,10 @@
             }
         };
         glossary.addEventListener("click", () => showGlossary(!glossaryView));
-        search.addEventListener("input", () => glossaryView
+        const filter = () => glossaryView
             ? renderTerms(termList, glossaryView.terms, search, meta)
-            : buildRows(panel, adapter));
+            : buildRows(panel, adapter);
+        search.addEventListener("input", filter);
         btnClose.addEventListener("click", close);
         btnSrt.addEventListener("click", () => {
             const lines = adapter.lines() || [];
@@ -405,7 +455,55 @@
         follow.addEventListener("click", () => setFollow(!open?.follow));
         list.addEventListener("wheel", () => setFollow(false), { passive: true });
         list.addEventListener("touchmove", () => setFollow(false), { passive: true });
-        panel.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+        function moveTo(results, row) {
+            if (!row) return;
+            if (results === list) setFollow(false);
+            markStop(results, row);
+            row.focus();
+        }
+        // The search input stops propagation to avoid activating YouTube shortcuts.
+        search.addEventListener("keydown", e => {
+            if (e.isComposing) return;
+            if (e.key === "Escape") {
+                e.preventDefault();
+                if (!search.value) { close(); return; }
+                search.value = "";
+                filter();
+            } else if (e.key === "ArrowDown" || e.key === "Enter") {
+                e.preventDefault();
+                const results = glossaryView ? termList : list;
+                moveTo(results, results.cstStop);
+            }
+        });
+        panel.addEventListener("keydown", e => {
+            if (e.isComposing) return;
+            if (e.key === "Escape") {
+                e.stopPropagation();
+                e.preventDefault();
+                close();
+                return;
+            }
+            const results = glossaryView ? termList : list;
+            if (!results.contains(e.target)) return;
+            const row = e.target;
+            let next;
+            switch (e.key) {
+                case "ArrowDown": next = row.nextElementSibling; break;
+                case "ArrowUp": next = row.previousElementSibling; break;
+                case "Home": next = results.firstElementChild; break;
+                case "End": next = results.lastElementChild; break;
+                case " ": case "Enter": e.stopPropagation(); return;
+                default: return;
+            }
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.key === "ArrowUp" && !next) search.focus();
+            else moveTo(results, next);
+        });
+        panel.addEventListener("focusin", e => {
+            const results = glossaryView ? termList : list;
+            if (e.target.classList.contains("cst-tr-row")) markStop(results, e.target);
+        });
 
         // the subtitle overlay has to step aside, or it runs underneath the panel
         if (adapter.onPanel) { try { adapter.onPanel(true); } catch (e) { /* bỏ qua */ } }

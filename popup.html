@@ -12,11 +12,8 @@
 </head>
 <body>
     <div class="container" id="appContainer">
-        <!-- 1. Claude Header -->
-        <header class="header anim-entry" style="--delay: 0.02s;">
+        <header class="header">
             <div class="brand-wrap">
-                <!-- The product mark: a speech bubble with the spark inside, the same one the
-                     toolbar icon and the YouTube button wear -->
                 <div class="sparkle-wrap" id="sparkleWrap" title="Dịch phụ đề & lồng tiếng AI">
                     <svg class="claude-sparkle" viewBox="0 0 24 24" width="100%" height="100%" fill="none" aria-hidden="true">
                         <path d="M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2c-.62.46-1.5.02-1.5-.75V18.1H4.2c-1.55 0-2.8-1.25-2.8-2.8V7.4c0-1.55 1.25-2.8 2.8-2.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
@@ -26,30 +23,24 @@
                     </svg>
                 </div>
                 <div class="brand-text-block">
-                    <h1 class="brand-title">Charlie Vietsub</h1>
-                    <!-- Live connection radar pill -->
-                    <div class="live-pill" id="livePill">
-                        <span class="live-dot">
-                            <span class="live-ping"></span>
-                        </span>
-                        <span class="live-text" id="liveStatusText">Coursera & YouTube</span>
+                    <div class="brand-line">
+                        <h1 class="brand-title">Charlie Vietsub</h1>
+                        <span class="brand-badge" title="Cập nhật lúc 01:52 02/01/2027">v3.5.3</span>
                     </div>
+                    <span class="live-text" id="liveStatusText">Đang kiểm tra trang…</span>
                 </div>
             </div>
-            <div class="header-actions">
-                <button id="headerSettingsBtn" class="header-settings-btn" type="button" title="Mở cài đặt & API Key">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="3"></circle>
-                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-                    </svg>
-                    Cài đặt
-                </button>
-                <span class="brand-badge" title="Cập nhật lúc 01:22 02/01/2027">v3.5.2</span>
-            </div>
+            <button id="headerSettingsBtn" class="header-settings-btn" type="button" title="Mở cài đặt Charlie Vietsub">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+                Cài đặt
+            </button>
         </header>
 
-        <!-- What the page in front of you is doing right now: filled from the page's getStatus reply -->
-        <section class="now-card anim-entry" id="nowCard" style="--delay: 0.05s;" aria-label="Trạng thái video" hidden>
+        <p class="notice" id="connectionHint" role="status" hidden>Đang ngoại tuyến. Bạn vẫn có thể xem bản dịch đã lưu.</p>
+        <section class="now-card" id="nowCard" aria-label="Tiến độ và giọng đọc" hidden>
             <div class="now-kicker"><span id="nowState" role="status">Đang xem</span><span class="now-site" id="nowSite"></span></div>
             <p class="now-title" id="nowTitle"></p>
             <div class="now-progress" id="nowProgress" hidden>
@@ -59,115 +50,120 @@
             <p class="now-voice" id="nowVoice" hidden></p>
         </section>
 
-        <!-- Chi phí ước tính hôm nay (chỉ lưu trên máy) -->
-        <button type="button" class="cost-today anim-entry" id="costToday" style="--delay: 0.08s;" title="Xem chi tiết và đặt ngân sách trong Cài đặt" hidden></button>
+        <section class="actions-wrap" aria-label="Điều khiển bản dịch">
+            <p class="notice" id="tabHint" role="status" hidden>Mở video hoặc bài đọc Coursera rồi bấm lại biểu tượng Charlie Vietsub.</p>
+            <div class="command-row">
+                <button id="stopBtn" class="button-secondary" type="button" hidden>Tắt phụ đề tiếng Việt</button>
+                <button id="translateBtn" class="button-primary" type="button" disabled>
+                    <span class="btn-content">
+                        <svg class="btn-icon" viewBox="0 0 24 24" width="100%" height="100%" fill="none" aria-hidden="true">
+                            <path d="M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2c-.62.46-1.5.02-1.5-.75V18.1H4.2c-1.55 0-2.8-1.25-2.8-2.8V7.4c0-1.55 1.25-2.8 2.8-2.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                            <g transform="translate(12 11.35) scale(0.42) translate(-12 -12)">
+                                <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" fill="currentColor"></path>
+                            </g>
+                        </svg>
+                        <span class="btn-label" id="btnLabel">Bắt đầu dịch</span>
+                    </span>
+                </button>
+            </div>
+            <p class="cost-notice" id="retryHint" hidden>Dịch lại có thể phát sinh thêm chi phí Gemini.</p>
+            <div id="statusContainer" class="status-container" role="status" aria-live="polite" aria-atomic="true">
+                <div id="statusIconWrap" class="status-icon-wrap" aria-hidden="true"></div>
+                <p id="status" class="status-text"></p>
+            </div>
+            <p class="page-status" id="pageStatus" role="status" aria-live="polite" hidden></p>
+        </section>
 
-        <!-- 3. Settings Group Card -->
-        <div class="settings-group anim-entry" style="--delay: 0.10s;">
+        <div class="settings-group" role="group" aria-label="Phụ đề và giọng đọc">
             <!-- Dual Subtitles Toggle -->
             <label class="setting-row" for="dualMode">
-                <div class="setting-icon-box">
+                <span class="setting-icon-box">
                     <!-- Bilingual Subtitles Icon SVG -->
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                         <rect x="2" y="4" width="20" height="16" rx="3"></rect>
                         <line x1="6" y1="10" x2="14" y2="10"></line>
                         <line x1="6" y1="14" x2="18" y2="14"></line>
                     </svg>
-                </div>
-                <div class="setting-label-wrap">
-                    <span class="setting-title">Song ngữ</span>
-                    <span class="setting-desc">Thêm câu gốc để đối chiếu</span>
-                </div>
-                <div class="switch-box">
-                    <input type="checkbox" id="dualMode" aria-controls="subOptionsWrapper">
+                </span>
+                <span class="setting-label-wrap">
+                    <span class="setting-title">Phụ đề song ngữ</span>
+                    <span class="setting-desc">Hiện cả câu gốc và bản dịch</span>
+                </span>
+                <span class="switch-box">
+                    <input type="checkbox" role="switch" disabled id="dualMode" aria-controls="subOptionsWrapper">
                     <span class="switch-track"></span>
-                </div>
+                </span>
             </label>
 
             <!-- Sub Options Accordion Container -->
             <div class="sub-options-wrapper" id="subOptionsWrapper">
                 <!-- Sub Option: Original First -->
                 <label class="setting-row sub-option" for="originalFirst">
-                    <div class="sub-tree-indicator" aria-hidden="true"></div>
-                    <div class="setting-icon-box sub-icon">
+                    <span class="setting-icon-box sub-icon">
                         <!-- Reorder / Swap Icon SVG -->
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                             <polyline points="17 11 12 6 7 11"></polyline>
                             <polyline points="7 13 12 18 17 13"></polyline>
                         </svg>
-                    </div>
-                    <div class="setting-label-wrap">
+                    </span>
+                    <span class="setting-label-wrap">
                         <span class="setting-title">Câu gốc ở trên</span>
-                        <span class="setting-desc">Đặt tiếng Việt ở dòng dưới</span>
-                    </div>
-                    <div class="switch-box">
-                        <input type="checkbox" id="originalFirst">
+                        <span class="setting-desc">Tiếng Việt ở dòng dưới</span>
+                    </span>
+                    <span class="switch-box">
+                        <input type="checkbox" role="switch" disabled id="originalFirst">
                         <span class="switch-track"></span>
-                    </div>
+                    </span>
                 </label>
             </div>
 
             <!-- TTS Dubbing Toggle -->
             <label class="setting-row" for="dubbingMode">
-                <div class="setting-icon-box">
+                <span class="setting-icon-box">
                     <!-- Speaker / Sound Wave Icon SVG -->
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                         <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                         <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                     </svg>
-                </div>
-                <div class="setting-label-wrap">
+                </span>
+                <span class="setting-label-wrap">
                     <span class="setting-title">Lồng tiếng Việt</span>
-                    <span class="setting-desc" id="dubModeHint">Đọc bản dịch, hạ nhỏ tiếng gốc</span>
-                </div>
-                <div class="switch-box">
-                    <input type="checkbox" id="dubbingMode">
+                    <span class="setting-desc" id="dubModeHint">Đọc bản dịch, giảm âm gốc</span>
+                </span>
+                <span class="switch-box">
+                    <input type="checkbox" role="switch" disabled id="dubbingMode">
                     <span class="switch-track"></span>
-                </div>
+                </span>
             </label>
         </div>
 
-        <!-- 4. Action Section -->
-        <div class="actions-wrap anim-entry" style="--delay: 0.14s;">
-            <!-- Primary Translation Button with dynamic states -->
-            <button id="translateBtn" class="button-primary" type="button">
-                <span class="btn-ripple-container"></span>
-                <span class="btn-shimmer"></span>
-                <div class="btn-content" id="btnContent">
-                    <svg class="btn-icon" viewBox="0 0 24 24" width="100%" height="100%" fill="none" aria-hidden="true">
-                        <path d="M4.2 4.6h15.6c1.55 0 2.8 1.25 2.8 2.8v7.9c0 1.55-1.25 2.8-2.8 2.8h-6.6l-4.3 3.2c-.62.46-1.5.02-1.5-.75V18.1H4.2c-1.55 0-2.8-1.25-2.8-2.8V7.4c0-1.55 1.25-2.8 2.8-2.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                        <g transform="translate(12 11.35) scale(0.42) translate(-12 -12)">
-                            <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z" fill="currentColor"></path>
-                        </g>
-                    </svg>
-                    <span class="btn-label" id="btnLabel">Bắt đầu dịch</span>
-                </div>
-            </button>
-
-            <!-- Turn the translation off again (was only possible from the player menu or a shortcut) -->
-            <button id="stopBtn" class="button-secondary" type="button" hidden>Tắt phụ đề tiếng Việt</button>
-
-            <!-- Animated Status Feedback Box -->
-            <div id="statusContainer" class="status-container" role="status" aria-live="polite" aria-atomic="true">
-                <div id="statusIconWrap" class="status-icon-wrap">
-                    <!-- Status Icon injected by JS -->
-                </div>
-                <p id="status" class="status-text"></p>
-            </div>
-
-            <!-- What is missing before the first click: no Gemini key, or no VieNeu voice server -->
-            <div class="ready-steps" id="readySteps" role="status" aria-label="Việc cần có trước khi dịch" hidden></div>
+        <div class="service">
+            <div class="ready-steps" id="readySteps" role="status" aria-label="Dịch vụ đang dùng" hidden></div>
             <p class="ready-hint" id="readyHint" role="status" hidden>
                 <span id="readyText"></span> <button type="button" class="link-btn" id="readyFix"></button>
             </p>
-
-            <p class="page-status" id="pageStatus" role="status" aria-live="polite" hidden></p>
-            <p class="hint-row" id="shortcutHint"></p>
-            <button id="forgetAudio" class="link-btn" type="button" hidden title="Xóa giọng đọc đã lưu của video đang mở rồi đọc lại, miễn phí">Tạo lại giọng đọc cho video này</button>
-            <button id="copyDiagnostics" class="link-btn" type="button" hidden title="Chỉ chép phiên bản, loại trang, tiến độ và trạng thái lồng tiếng. Không kèm khóa, liên kết hay nội dung video.">Chép thông tin chẩn đoán</button>
         </div>
 
+        <button type="button" class="cost-today" id="costToday" title="Xem chi tiết và đặt ngân sách trong Cài đặt" hidden></button>
+
+        <footer class="footer">
+            <p class="hint-row" id="shortcutHint">
+                <span id="keyboardMark" aria-hidden="true" hidden>
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                        <rect x="2" y="5" width="20" height="14" rx="3"></rect>
+                        <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 12h.01M10 12h.01M14 12h.01M18 12h.01M8 15h8"></path>
+                    </svg>
+                </span>
+            </p>
+            <details class="utilities" id="supportTools">
+                <summary>Công cụ</summary>
+                <div class="tools">
+                    <button id="forgetAudio" class="link-btn" type="button" hidden title="Xóa giọng đọc đã lưu và tạo lại cho video đang mở">Tạo lại giọng đọc cho video này</button>
+                    <button id="copyDiagnostics" class="link-btn" type="button" hidden title="Chỉ chép phiên bản, loại trang, tiến độ và trạng thái lồng tiếng. Không kèm khóa, liên kết hay nội dung video.">Chép thông tin chẩn đoán</button>
+                </div>
+            </details>
+        </footer>
     </div>
 
     <script src="build-stamp.js"></script>

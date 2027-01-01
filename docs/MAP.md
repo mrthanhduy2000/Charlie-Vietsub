@@ -32,12 +32,12 @@ under `tests/harness/` and the vm file lists in `cost`, `hardening` and `ui` tes
 |---|---|---|---|
 | `youtube.js` | 2703 | YouTube engine: bridge handshake, track pick, timedtext parse, self-drawn overlay, prefetch pool, controls + quick menu | none (same-world sibling of `content.js`, reads its `state`) |
 | `content.js` | 3546 | Coursera engine, also serving any other video page on demand ("generic", see `SUBTITLE.md`), **plus** the shared toast/messaging layer | `window.CST_UI`, `window.CST_LAST_AI_INFO` |
-| `options.html` | 1620 | Settings page, 5 tabs (2.5.5): Phụ đề, Lồng tiếng, Dịch & AI (with the glossary), Chi phí & dữ liệu (cost with the top videos by period, cache, backup), Phiên bản (folded, 15 at first). Switches, one-line hints, seldom-changed fields under a `details.more` fold. ~900 lines are inline `<style>`; markup is only the rest | n/a |
+| `options.html` | 1058 | Four work tabs plus History. Subtitle editor with live preview, a local settings finder, readiness buttons and a link to shortcuts. Advanced fields use native disclosures. | n/a |
 | `dub-session.js` | 148 | Shared pure speech-session lifecycle, FIFO cursor, EOF clock, ad resume, async leases and diagnostics | `CST_DUB_SESSION` |
 | `dub-engine.js` | 3358 | TTS providers + scheduler + video-clock sync + audio ducking | `CST_DUB_ENGINE` |
 | `background.js` | 2602 | Service worker: the only place that talks to Gemini, does TTS, owns cache + cost ledger + per-key model access; reads who speaks (`analyzeSpeakers`, 2.5.2); opens Settings at `#welcome` after a first install | n/a (message router) |
-| `popup.css` | 884 | Popup styling only | n/a |
-| `options.js` | 1976 | Settings logic. No Save button: debounced autosave every 350ms, flushed on `pagehide` | n/a |
+| `popup.css` | 321 | Popup styling only | n/a |
+| `options.js` | 2241 | Local label search, #shortcutList routing, lazy history, one-step style undo. Debounced autosave at 350 ms, flush on pagehide and retry on failure | n/a |
 | `settings-backup.js` | 102 | Pure build/parse of the settings backup file (all of `storage.sync`, key optional) | `CST_BACKUP` (options page only) |
 | `vi-segmenter.js` | 906 | Vietnamese cue segmentation + line breaking, two-stage dynamic programming over syllable gaps | `CST_VI_SEG` |
 | `dub-planner.js` | 1717 | Pure function: text -> speech script -> prosody and timing. No I/O | `CST_DUB_PLAN` |
@@ -52,14 +52,14 @@ under `tests/harness/` and the vm file lists in `cost`, `hardening` and `ui` tes
 | `dub-prosody.js` | 1026 | Pure prosody model (1.7.6): boundary value of every gap between words, pause roles and lengths, which of a take's stops to keep (dynamic program), breathing commas, the value of a segment cut; 1.8.0 clause frames (`constituents`), gap tiers, `signature` (VieNeu cache key), `tokenMap`. See `DUBBING.md` "Prosody model" | `CST_DUB_PROSODY` |
 | `dub-speech.js` | 4257 | Pure (1.7.8): English spans inside Vietnamese speech (lexicon, token shapes, evidence; 1.8.0 a three-state confidence score, 5+ letter codes) and the text VieNeu is sent for them (`render`: `<en>` tags, respellings, model numbers, at most 8 tags); `spanGaps` for the prosody model. Holds a generated block (`tools/build-speech-tables.js`). See `DUBBING.md` "English inside Vietnamese speech" | `CST_DUB_SPEECH` |
 | `cost-policy.js` | 397 | **Single source of truth** for the model catalog, cost modes, budgets, difficulty routing, local-TTS config | `CST_COST` |
-| `popup.js` | 613 | Popup logic; re-injects content scripts if they are missing | n/a |
+| `popup.js` | 663 | Popup logic; re-injects content scripts if they are missing | n/a |
 | `yt-bridge.js` | 323 | MAIN-world page bridge: reads YouTube's internal player response, fetches timedtext with the player's `pot` token | none (postMessage protocol only) |
 | `subtitle-style.js` | 391 | Shared subtitle font/stroke/position styling and its defaults | `CST_STYLE` |
-| `player-ui.js` | 431 | The product mark, the control-bar button and the quick-menu stylesheet, shared by both players | `CST_PLAYER_UI` |
+| `player-ui.js` | 420 | The product mark, the control-bar button and the quick-menu stylesheet, shared by both players | `CST_PLAYER_UI` |
 | `shortcuts.js` | 110 | The viewer's own keyboard shortcuts (none by default): record, validate, show the Mac or Windows way, match a keydown | `CST_SHORTCUTS` |
-| `transcript.js` | 430 | Transcript panel with seeking, follow mode, bilingual copying, term pairs, search and SRT export | `CST_TRANSCRIPT` |
+| `transcript.js` | 528 | Transcript panel with seeking, follow mode, bilingual copying, term pairs, search and SRT export | `CST_TRANSCRIPT` |
 | `chrome-shim.js` | 199 | Fakes `chrome.*` so `popup.html` / `options.html` open outside the extension. Self-disables inside it | `window.chrome` |
-| `popup.html` | 179 | Popup markup | n/a |
+| `popup.html` | 175 | Popup markup | n/a |
 | `vi-quality.js` | 1013 | Conservation anchors, window alignment and refinement acceptance before fluency scoring; uncertain semantics are not certified | `CST_QUALITY` |
 | `site-adapters.js` | 193 | Caption sources for sites with no `<track>`: WebVTT and HLS subtitle parsing, adds TextTracks to the `<video>` | `CST_SITES` |
 | `site-ted.js` | 47 | TED adapter (HLS subtitles from `__NEXT_DATA__` playerData) | registers on `CST_SITES` |
@@ -67,8 +67,15 @@ under `tests/harness/` and the vm file lists in `cost`, `hardening` and `ui` tes
 | `lang-detect.js` | 286 | Source language, structural reliability, comparable-track evidence and source notices without AI calls | `CST_LANG` |
 | `version-history.js` | 2468 | Release history data (one entry per version, Vietnamese) for the Settings > Lịch sử phiên bản tab. Single source; `ui.test.js` pins entry 0 to `manifest.version` | `CST_HISTORY` |
 | `version-check.js` | 157 | Warns when the loaded extension version differs from the version on disk | `CST_VERSION_CHECK` |
-| `theme.js` | 42 | Light/Dark theme for the popup and settings page. Applies instantly from `localStorage` to avoid a flash, then syncs from `storage.sync`. Loaded by `popup.html` and `options.html` only, not a content script | `window.CST_THEME` |
+| `theme.js` | 42 | Light and dark modes for all three extension pages. Apply from `localStorage` before syncing from `storage.sync` | `window.CST_THEME` |
 | `build-info.js` | 6 | **Generated** by `tools/bump-version.js`. Never edit | `CST_BUILD` |
+
+## Interface boundaries
+
+- `theme-colors.css` defines surfaces, foregrounds, focus and status pairs. `ui-tokens.css` defines type, spacing, radius, motion and elevation. Both are packaged with the extension.
+- `onboarding.html` and `onboarding.js` let users try a sample first and independently check Gemini and local voice readiness.
+- `player-ui.js` styles the shared quick menu and transcript. `transcript.js` keeps one tab stop per results list, folds accents for search and caches the active interval between cue boundaries.
+- `reading.js` scopes the Coursera reader to a shadow root and follows the saved theme.
 
 ## Who consumes what
 

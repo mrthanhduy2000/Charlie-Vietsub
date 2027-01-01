@@ -13,7 +13,7 @@ test("the settings page shows Gemini and VieNeu readiness as chips that jump to 
 
 test("a Gemini chip turns green only for the key that passed the last check", () => {
     const js = R("options.js");
-    assert.match(js, /geminiTest = \{ key, ok: !!\(r && r\.ok\) \};/);
+    assert.match(js, /geminiTest = \{ key, model, ok: !!\(r && r\.ok\) \};/);
     assert.match(js, /geminiTest\.key === key/, "a changed key falls back to 'chưa kiểm tra'");
     assert.match(js, /geminiKeyInput\?\.addEventListener\("input", renderReadiness\)/);
 });
@@ -28,7 +28,7 @@ test("the readiness state is in the text, and motion respects reduced-motion", (
     const html = R("options.html");
     assert.match(html, /\.ready-chip\[data-state="pending"\] \.ready-dot \{ animation: ready-pulse/);
     assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation-duration: \.001ms/);
-    assert.match(html, /\.ready-chip\[data-state="err"\] \.ready-dot \{ background: #b3281a/, "the error dot is the only fixed colour");
+    assert.match(html, /\.ready-chip\[data-state="err"\] \.ready-dot \{ background: var\(--tc-danger\)/, "the error dot uses the per-theme danger colour");
 });
 
 function runOptionsPage(syncInit = {}, { failWrite = false, realGroups = false } = {}) {
@@ -378,4 +378,146 @@ test("glossary UI filters domains, bulk-toggles only visible rows, dims when dis
     page.byId.get("glossaryEnabled").fire("change");
     assert.equal(page.byId.get("glossaryDetails").classList.contains("is-off"), true);
     assert.match(page.byId.get("glossarySummary").textContent, /Đang tắt/);
+});
+
+
+test("settings search matches unaccented words, draws only public labels and never writes", async t => {
+    const page = runOptionsPage({ geminiApiKey: "private-credential", userKeep: "private-term" });
+    t.after(page.close);
+    await page.ready();
+    const get = id => page.sandbox.document.getElementById(id);
+    const modal = get("settingsFinder"), input = get("finderInput"), list = get("finderList");
+    modal.showModal = () => { modal.open = true; };
+    modal.close = () => { modal.open = false; };
+    get("openFinder").fire("click");
+    assert.ok(modal.open);
+    assert.equal(page.sandbox.document.activeElement, input);
+    assert.ok(list.children.length >= 30);
+    const search = text => { input.value = text; input.fire("input"); };
+    search("giong doc");
+    assert.equal(list.children[0].textContent, "Giọng đọc");
+    search("private");
+    assert.equal(list.children.length, 0);
+    assert.match(get("finderCount").textContent, /Không tìm thấy/);
+    search("ngan sach ngay");
+    assert.equal(list.children.length, 1);
+    list.children[0].fire("click");
+    assert.equal(modal.open, false);
+    assert.ok(get("tab-data").classList.contains("active"));
+    assert.equal(page.sandbox.document.activeElement, get("budgetDailyUsd"));
+    await settled();
+    assert.equal(page.patches.length, 0);
+});
+
+test("shortcut links land in the correct work tab and unexpected fragments are ignored", async t => {
+    for (const [hash, expected] of [["#shortcutList", "tab-gemini"], ["#tab-history", "tab-history"],
+        ["#constructor", "tab-subtitle"], ["#geminiApiKeyInput", "tab-subtitle"]]) {
+        const page = runOptionsPage();
+        t.after(page.close);
+        page.sandbox.location = { hash };
+        await page.ready();
+        assert.ok(page.byId.get(expected).classList.contains("active"), hash);
+        if (hash === "#shortcutList") {
+            assert.equal(page.sandbox.document.activeElement, page.byId.get("shortcutDesc"));
+        }
+        assert.equal(page.patches.length, 0);
+    }
+});
+
+test("subtitle reset supports one undo and preserves unrelated user data", async t => {
+    const page = runOptionsPage({ subStyle: { fontSize: 140, fontColor: "#ff9800" }, dualMode: true, userKeep: "Charlie" });
+    t.after(page.close);
+    await page.ready();
+    const get = id => page.sandbox.document.getElementById(id);
+    assert.equal(get("subModeDual").getAttribute("aria-pressed"), "true");
+    get("resetDefaultBtn").fire("click");
+    await settled();
+    assert.equal(get("undoStyle").hidden, false);
+    assert.equal(get("subFontSize").value, "100");
+    get("undoStyle").fire("click");
+    await settled();
+    assert.equal(get("undoStyle").hidden, true);
+    assert.equal(get("subFontSize").value, "140");
+    assert.equal(get("subModeDual").getAttribute("aria-pressed"), "true");
+    assert.equal(page.syncStore.subStyle.fontSize, 140);
+    assert.equal(page.syncStore.userKeep, "Charlie");
+    assert.ok(page.patches.every(patch => Object.keys(patch).every(k => ["subStyle", "dualMode"].includes(k))));
+    get("resetDefaultBtn").fire("click");
+    get("tab-subtitle").fire("input");
+    assert.equal(get("undoStyle").hidden, true);
+});
+
+test("a save failure remains actionable until a retry succeeds", async t => {
+    const page = runOptionsPage({}, { failWrite: true });
+    t.after(page.close);
+    await page.ready();
+    const get = id => page.sandbox.document.getElementById(id);
+    get("saveStatus").parentElement = get("saveFeedback");
+    get("saveFeedback").querySelector = () => get("retrySave");
+    const input = get("autoDub");
+    input.checked = false;
+    page.body.fire("change", { target: input });
+    await settled();
+    assert.equal(get("saveFeedback").dataset.state, "error");
+    assert.equal(get("retrySave").hidden, false);
+    const runtime = page.sandbox.chrome.runtime;
+    let retry;
+    const dispatch = runtime.sendMessage;
+    runtime.sendMessage = (message, reply) => {
+        if (message.action !== "settingsPatch") return dispatch(message, reply);
+        retry = message;
+        reply({ ok: true });
+    };
+    get("retrySave").fire("click");
+    await settled();
+    assert.equal(retry.values.dubEnabled, false);
+    assert.equal(get("retrySave").hidden, true);
+});
+
+test("history renders on demand and bounds the number of search matches in the DOM", async t => {
+    const page = runOptionsPage();
+    t.after(page.close);
+    page.sandbox.CST_HISTORY = { HISTORY: Array.from({ length: 70 }, (_, i) =>
+        ({ ten: "Phụ đề", v: "1." + i, y: ["Cỡ chữ"] })) };
+    await page.ready();
+    const get = id => page.sandbox.document.getElementById(id);
+    assert.equal(get("historyList").children.length, 0);
+    get("navtab-tab-history").fire("click");
+    assert.equal(get("historyList").children.length, 16);
+    get("historyFilter").value = "phu de";
+    get("historyFilter").fire("input");
+    await settled();
+    assert.equal(get("historyList").children[0].textContent, "70 bản khớp");
+    assert.equal(get("historyList").children.length, 17);
+});
+
+test("Gemini readiness only covers the current key and selected model", async t => {
+    const page = runOptionsPage({ geminiApiKey: "test-credential", geminiModel: "auto" });
+    t.after(page.close);
+    await page.ready();
+    const get = id => page.byId.get(id);
+    const runtime = page.sandbox.chrome.runtime, send = runtime.sendMessage;
+    let finish, requests = 0;
+    runtime.sendMessage = (message, reply) => {
+        if (message.action !== "testKey") return send(message, reply);
+        requests++;
+        finish = reply;
+    };
+    get("testAiKeyBtn").fire("click");
+    get("testAiKeyBtn").fire("click");
+    assert.equal(requests, 1);
+    finish({ ok: true, model: "sample", sample: "Bản dịch" });
+    await settled();
+    assert.equal(get("readyGemini").dataset.state, "ok");
+    get("geminiModelSelect").value = "custom";
+    get("customModelInput").value = "another-model";
+    get("geminiModelSelect").fire("change");
+    assert.equal(get("readyGemini").dataset.state, "warn");
+    get("testAiKeyBtn").fire("click");
+    get("customModelInput").value = "newer-model";
+    get("customModelInput").fire("input");
+    finish({ ok: true, model: "another-model" });
+    await settled();
+    assert.equal(get("readyGemini").dataset.state, "warn");
+    assert.equal(get("testAiKeyBtn").getAttribute("aria-busy"), "false");
 });

@@ -1037,6 +1037,103 @@ test("transcript glossary is local, searchable on demand and discarded when the 
     assert.equal(reads, 2);
 });
 
+test("transcript filters Vietnamese without accents, navigates once per list and returns focus", async t => {
+    const dom = miniDom(), sb = loadYouTube(dom);
+    t.after(() => { sb.donTimers(); sb.CST_TRANSCRIPT.close(); });
+    const player = dom.doc.querySelector("#movie_player");
+    const launcher = player.appendChild(dom.doc.createElement("button"));
+    const video = { currentTime: 0 };
+    const lines = ["Đầu tư", "Học cách đầu tư", "Tiết kiệm"].map((vi, i) => ({ vi, start: i, end: i + 1 }));
+    const panel = sb.CST_TRANSCRIPT.toggle({
+        box: () => player, videoEl: () => video, lines: () => lines,
+        terms: () => [{ en: "road", vi: "Đường" }, { en: "desk", vi: "Bàn" }]
+    });
+    launcher.focus();
+    await Promise.resolve();
+    const search = panel.querySelector(".cst-tr-search"), list = panel.querySelector(".cst-tr-list");
+    const key = (control, key, target = control) => control.listeners.keydown.forEach(fn =>
+        fn({ key, target, stopPropagation() {}, preventDefault() {} }));
+    assert.equal(dom.doc.activeElement, search);
+    search.value = "dau TU";
+    search.fire("input");
+    const rows = list.querySelectorAll(".cst-tr-row");
+    assert.deepEqual(rows.map(row => row.attrs.tabindex), ["0", "-1"]);
+    key(search, "ArrowDown");
+    assert.equal(dom.doc.activeElement, rows[0]);
+    rows[0].nextElementSibling = rows[1];
+    key(panel, "ArrowDown", rows[0]);
+    assert.equal(dom.doc.activeElement, rows[1]);
+    assert.deepEqual(rows.map(row => row.attrs.tabindex), ["-1", "0"]);
+    assert.equal(video.currentTime, 0);
+    key(rows[1], "Enter");
+    assert.equal(video.currentTime, 1);
+    const glossary = panel.querySelector(".cst-tr-glossary");
+    glossary.fire("click");
+    search.value = "duong";
+    search.fire("input");
+    assert.equal(panel.querySelectorAll(".cst-tr-term").length, 1);
+    assert.match(panel.querySelector(".cst-tr-terms").textContent, /Đường/);
+    glossary.fire("click");
+    search.focus();
+    key(search, "Escape");
+    assert.equal(search.value, "");
+    assert.equal(list.querySelectorAll(".cst-tr-row").length, 3);
+    key(search, "Escape");
+    assert.equal(dom.doc.activeElement, launcher);
+    assert.equal(sb.CST_TRANSCRIPT.isOpen(), false);
+});
+
+test("transcript skips repeated row scans but handles overlaps, gaps and backward seeks", t => {
+    const dom = miniDom(), sb = loadYouTube(dom);
+    t.after(() => { sb.donTimers(); sb.CST_TRANSCRIPT.close(); });
+    const player = dom.doc.querySelector("#movie_player"), video = { currentTime: 0 };
+    let poll;
+    sb.setInterval = fn => { poll = fn; return 0; };
+    const lines = [{ start: 0, end: 3, vi: "Một" }, { start: 2, end: 4, vi: "Hai" }, { start: 6, end: 8, vi: "Ba" }];
+    const panel = sb.CST_TRANSCRIPT.toggle({ box: () => player, lines: () => lines, videoEl: () => video });
+    const rows = panel.querySelectorAll(".cst-tr-row");
+    let reads = 0;
+    Object.defineProperty(rows[2], "cstStart", { get() { reads++; return 6; } });
+    const at = time => {
+        video.currentTime = time;
+        poll();
+        return rows.map(r => Number(r.attrs["aria-current"] === "true")).join("");
+    };
+    assert.equal(at(0), "100");
+    const initial = reads;
+    assert.equal(at(1.5), "100");
+    assert.equal(reads, initial);
+    assert.equal(at(2), "110");
+    assert.equal(at(3), "010");
+    assert.equal(at(5), "000");
+    assert.equal(at(6), "001");
+    assert.equal(at(2.1), "110");
+    assert.equal(at(1.9), "100");
+});
+
+test("transcript respects reduced motion and lets the viewer read filtered results in place", t => {
+    const dom = miniDom(), sb = loadYouTube(dom);
+    t.after(() => { sb.donTimers(); sb.CST_TRANSCRIPT.close(); });
+    const player = dom.doc.querySelector("#movie_player");
+    let poll;
+    sb.setInterval = fn => { poll = fn; return 0; };
+    sb.matchMedia = query => ({ matches: query.includes("reduced-motion") });
+    const lines = [{ start: 0, end: 1, vi: "Thông tin" }];
+    const panel = sb.CST_TRANSCRIPT.toggle({ box: () => player, lines: () => lines, videoEl: () => ({ currentTime: .5 }) });
+    const list = panel.querySelector(".cst-tr-list"), search = panel.querySelector(".cst-tr-search");
+    const moves = [];
+    list.scrollTo = ({ behavior }) => moves.push(behavior);
+    list.clientHeight = 120;
+    search.value = "thong";
+    search.fire("input");
+    poll();
+    assert.deepEqual(moves, []);
+    search.value = "";
+    search.fire("input");
+    poll();
+    assert.deepEqual(moves, ["instant"]);
+});
+
 test("menu and transcript open and close with a short animation, and none for reduced motion", () => {
     const kit = R("player-ui.js");
     assert.ok(/\.cst-yt-menu \{ transform-origin:bottom right; animation:cst-pop-in/.test(kit));

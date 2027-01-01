@@ -4,6 +4,16 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.5.3", luc: "02/01/2027", ten: "Điều khiển video nhanh hơn, tìm cài đặt theo tên",
+            y: [
+                "Bảng điều khiển ưu tiên dịch, dừng và song ngữ. Khi dịch lại, bạn thấy trước cảnh báo chi phí. Mục Công cụ gom các thao tác ít dùng.",
+                "Tìm cài đặt bằng tên có dấu hoặc không dấu. Nhấn / khi không nhập văn bản, hoặc mở Phím tắt ngay từ bảng điều khiển.",
+                "Xem mẫu trong lúc chỉnh kiểu phụ đề, hoàn tác sau khi đặt lại và thử lưu lần nữa nếu Chrome báo lỗi.",
+                "Trang bắt đầu đưa video mẫu lên trước. Giao diện sáng và tối dùng chung màu chữ, màu nền và trạng thái.",
+                "Bản chép lời hỗ trợ tìm không dấu, di chuyển bằng phím mũi tên và giữ chỗ khi đọc. Thanh nghe bài đọc Coursera dùng giao diện đã chọn."
+            ]
+        },
+        {
             v: "3.5.2", luc: "02/01/2027", ten: "Đối chiếu token và chi phí Gemini",
             y: [
                 "Cập nhật giá Gemini 3.8 Flash từ ngày 01/01/2027. Giữ nguyên chi phí đã lưu.",
