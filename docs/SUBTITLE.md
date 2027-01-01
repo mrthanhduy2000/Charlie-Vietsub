@@ -489,6 +489,13 @@ repopulating the worker cache. Explicit clears and cache inspections propagate s
 `costReset` resets the displayed counters. The budget reads the larger of today's ledger and local
 daily history, so a reset does not restore today's spending allowance.
 
+The USD ledger uses Standard API prices at call time. Never reprice old entries.
+In usageOf, cached tokens belong to the prompt, tool prompts are extra input,
+and thinking belongs to output. Reconcile the total before estimating from text.
+Partial or inconsistent records count toward estCalls when the bill cannot be
+resolved reliably. Late answers replace estimates on the original day.
+The local estimate cannot account for credits, free tiers or invoice adjustments.
+
 `analyzeSpeakers` (2.5.2, `dubbing.js` `readSpeakers`): `{ lines: [string], roster: [{ id, label,
 gender }], last?: { id }, videoKey, videoSec, videoTitle, lab? }` -> `{ ok: true, speakers: [{ id,
 label, gender }], turns: [{ line, speaker, at }], confidence, model, v, upTo?, fromCache? }` or `{ ok:

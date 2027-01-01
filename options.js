@@ -735,16 +735,19 @@ document.addEventListener("DOMContentLoaded", async () => {
         const notes = [];
         // How much of today's amount rests on Google's own token counts rather than an estimate
         if (d.trUsd > 0 && d.inTok) {
-            const real = Math.max(0, Math.min(100, Math.round((1 - (d.estUsd || 0) / d.trUsd) * 100)));
-            notes.push(`Độ tin cậy: ${real}% số tiền hôm nay tính từ số token Google báo về${real < 100 ? `, ${100 - real}% là ước lượng` : ""}.`);
+            const share = Math.max(0, Math.min(1, (d.estUsd || 0) / d.trUsd));
+            const pct = share > 0 && share < 0.001 ? "dưới 0,1" : (share * 100).toFixed(1).replace(".", ",");
+            notes.push(d.estCalls
+                ? `Các lượt cần ước tính chiếm ${pct}% chi phí dịch hôm nay.`
+                : "Chi phí dịch hôm nay dựa trên số token Google trả về và đơn giá trong tiện ích.");
         }
-        if (d.estCalls) notes.push(`${d.estCalls} lượt hôm nay quá thời gian chờ mà Google chưa trả về: vẫn bị tính tiền. ${d.countedCalls ? `${d.countedCalls} lượt trong đó đã được Google đếm đúng số token vào; ` : ""}phần còn lại ước lượng theo độ dài câu.`);
+        if (d.estCalls) notes.push(`${d.estCalls} lượt thiếu hoặc có số liệu token không khớp, có thể do quá thời gian chờ. ${d.countedCalls ? `Google đã đếm riêng token vào cho ${Math.min(d.estCalls, d.countedCalls)} lượt. ` : ""}Chi phí thực tế có thể khác.`);
         // Models whose price is not in the catalog under their own name
         const unsure = Object.keys(d.byModel || {}).map(id => [id, COST.priceOf(id)]).filter(([id, p]) => p.how !== "exact" && !(m && id === m.id && p.how !== "unknown"));
         for (const [id, p] of unsure) notes.push(p.how === "unknown"
             ? `⚠ Chưa có giá của model ${esc(id)} trong tiện ích: số tiền của model này có thể thấp hơn thật. Xem bảng giá Google.`
             : `Model ${esc(id)} được tính theo giá của ${esc(nameOf(p.base))}.`);
-        if (d.lateCalls) notes.push(`${d.lateCalls} lượt quá thời gian chờ nhưng Google trả về muộn: đã thay số ước lượng bằng số token thật.`);
+        if (d.lateCalls) notes.push(`${d.lateCalls} lượt Google trả về muộn đã được đối chiếu lại, không cộng thêm lượt gọi.`);
         if (d.trCalls && !d.inTok) notes.push("Số token chỉ được đếm từ bản 2.1.0; các lượt trước đó của hôm nay bị đếm thiếu.");
         if (moneyO.extraPct) notes.push(`Mọi số tiền đã cộng ${String(moneyO.extraPct).replace(".", ",")}% thuế và phí.`);
         const price = m && m.how !== "unknown" && m.price;

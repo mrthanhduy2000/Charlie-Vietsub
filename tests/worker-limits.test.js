@@ -202,3 +202,77 @@ test("a cheaper late reply corrects the original charge across reset and midnigh
         assert.equal(stats.budget.spentDay, reset ? paid : 0);
     }
 });
+
+test("Standard pricing and tiny amounts preserve cache discounts and nonzero costs", () => {
+    const C = require("../cost-policy.js");
+    const model = "gemini-3.8-flash";
+    assert.deepEqual(C.priceOf(model).price, { in: 1.50, cache: 0.15, out: 7.50 });
+    assert.equal(C.estimateTextCost(model, 1000, 120, 400), 0.00186);
+    assert.equal(C.estimateTextCost(model, 1000, 120, -1), 0.0024);
+    assert.equal(C.estimateTextCost(model, NaN, -1), 0);
+    const tiny = C.money(C.estimateTextCost("gemini-2.5-flash-lite", 1, 0, 1));
+    assert.match(tiny.usd, /[1-9]/);
+    assert.match(tiny.vnd, /[1-9]/);
+    assert.equal(C.money(0).text, "0 đ (0 USD)");
+});
+
+const metered = { promptTokenCount: 1000, cachedContentTokenCount: 400, candidatesTokenCount: 100,
+    thoughtsTokenCount: 20, totalTokenCount: 1120 };
+test("missing Gemini counts are recovered once, including tool prompts and numeric strings", () => {
+    const { sandbox: s } = bgEnv();
+    for (const key of Object.keys(metered).filter(k => k !== "cachedContentTokenCount")) {
+        const usageMetadata = { ...metered };
+        delete usageMetadata[key];
+        const u = s.usageOf({ usageMetadata }, 600, 30);
+        assert.deepEqual([u.in, u.cached, u.out, u.thoughts, u.estimated], [1000, 400, 100, 20, false], key);
+        assert.equal(s.usagePatch("gemini-3.1-flash-lite", u).trUsd, 0.00034);
+    }
+    const usageMetadata = { ...metered, toolUsePromptTokenCount: 60, totalTokenCount: 1180,
+        candidatesTokenCount: "100", thoughtsTokenCount: "20" };
+    const u = s.usageOf({ usageMetadata }, 100, 20);
+    assert.deepEqual([u.in, u.out + u.thoughts, u.estimated], [1060, 120, false]);
+    const zero = s.usageOf({ usageMetadata: { promptTokenCount: 0, totalTokenCount: 0 } }, 600, 30);
+    assert.deepEqual([zero.in, zero.out, zero.estimated], [0, 0, false]);
+});
+
+test("unresolved or inconsistent counts stay estimated without training token ratios", () => {
+    const { sandbox: s } = bgEnv();
+    const ratios = () => vm.runInContext("JSON.stringify(tokenRatio)", s);
+    const before = ratios();
+    for (const usageMetadata of [{ promptTokenCount: 150 }, { ...metered, totalTokenCount: 2 },
+        { ...metered, cachedContentTokenCount: -3 }, { ...metered, cachedContentTokenCount: 1111 },
+        { ...metered, thoughtsTokenCount: Infinity }, { ...metered, candidatesTokenCount: -1 }]) {
+        const u = s.usageOf({ usageMetadata }, 900, 200);
+        assert.equal(u.estimated, true);
+        assert.ok(u.cached >= 0 && u.cached <= u.in);
+        assert.ok(Number.isFinite(s.usagePatch("gemini-3.1-flash-lite", u).trUsd));
+    }
+    assert.equal(ratios(), before);
+    assert.equal(s.usageOf({}, 300, 0, 520).in, 620);
+    assert.equal(s.usageOf({ usageMetadata: metered }, 300, 0, 520).in, 1000);
+    assert.equal(s.usageOf({}, 300, 0, 0, 700).in, 700);
+});
+
+test("partial replies expose the same estimate as the ledger and preserve earlier charges", async () => {
+    const day = "2026-11-15";
+    const local = { costHistoryTz: "local", costHistory: { [day]: { trUsd: 0.00014625 } } };
+    const E = bgEnv(async () => reply({ t: ["Kiểm tra bản dịch."] }), { geminiApiKey: "fixture" }, { local });
+    const answer = await E.send(REQ);
+    const stats = await E.send({ action: "costStats" });
+    assert.ok(answer.usage.in > 0);
+    assert.equal(stats.day.inTok, answer.usage.in);
+    assert.equal(stats.day.estCalls, 1);
+    assert.equal(stats.history[day].trUsd, 0.00014625);
+});
+
+test("late screen usage replaces its estimate only once, including image input", async () => {
+    const E = bgEnv();
+    const b = E.sandbox.textBilling({}, "gemini-3.1-flash-lite", 300, 0, 520, 120);
+    b.onBilled(null);
+    assert.equal((await E.send({ action: "costStats" })).day.inTok, 620);
+    b.onLate({ usageMetadata: metered });
+    b.onLate({ usageMetadata: metered });
+    const { day } = await E.send({ action: "costStats" });
+    assert.deepEqual([day.trCalls, day.inTok, day.outTok, day.estCalls, day.lateCalls], [1, 1000, 120, 0, 1]);
+    assert.ok(Math.abs(day.trUsd - 0.00034) < 1e-12);
+});

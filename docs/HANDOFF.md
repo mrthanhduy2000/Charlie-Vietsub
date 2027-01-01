@@ -1,4 +1,9 @@
-# Handoff for 3.5.1
+# Handoff for 3.5.2
+
+## Gemini billing
+- Standard Flash 3.8 prices changed Jan 1. Preserve stored historical USD.
+- Check Settings on a mixed-model day. See SUBTITLE.md and billing tests.
+- Match actual invoice totals separately. Timeouts can remain estimates.
 
 ## Coursera readings
 - reading.js owns article playback. See SUBTITLE.md for the position model.
