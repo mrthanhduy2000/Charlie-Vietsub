@@ -597,3 +597,15 @@ test("free modes and disabled actions do not announce a Gemini retranslation cha
         assert.equal(p.el("translateBtn").title, "");
     }
 });
+
+test("a partial video with an idle worker is retryable, a running job is not", async () => {
+    for (const busy of [true, false]) {
+        const p = popup({ sync: { geminiApiKey: "test-key" },
+            tabMessage: async () => ({ site: "youtube", active: true, busy, xong: 64, tong: 100 }) });
+        await p.run();
+        assert.equal(p.el("translateBtn").disabled, busy);
+        assert.equal(p.el("retryHint").hidden, busy);
+        assert.equal(p.el("nowState").textContent, busy ? "Đang dịch phụ đề" : "Phụ đề mới dịch một phần");
+        assert.equal(p.el("stopBtn").hidden, false);
+    }
+});

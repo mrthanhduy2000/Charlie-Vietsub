@@ -1,6 +1,9 @@
-# Handoff for 3.5.5
+# Handoff for 3.5.6
 
 ## UI and interaction
+- Keep the stage continuous at 646 and 756 CSS pixels of workspace width.
+  Verify the zoom toolbar at laptop height and check popup scroll reachability.
+  A stopped video job can have partial subtitles. Progress alone is not busy.
 - The studio uses container queries and one movable 16:9 stage. Player mode
   calls overlayFontPx. The design sample intentionally separates small sizes.
   The fit indicator is visual only. One local appearance excludes playback,

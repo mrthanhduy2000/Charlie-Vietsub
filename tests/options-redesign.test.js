@@ -134,7 +134,7 @@ test("interactive Chrome audit of settings, search and popup at actual viewport 
     const setSize = (width, height, deviceScaleFactor = 1) =>
         send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: false });
     const sizes = [[320,568],[376,600],[620,700],[621,700],[800,600],[801,600],[1024,768],[1080,720],[1081,720],
-        [672,700],[673,700],[787,700],[788,700],[999,700],[1000,700],[1160,760],[1280,800],[1440,900],[1470,956],[1920,1080]];
+        [677,700],[678,700],[672,700],[673,700],[787,700],[788,700],[999,700],[1000,700],[374,600],[375,600],[420,600],[421,600],[880,700],[881,700],[1160,760],[1280,800],[1440,900],[1470,956],[1920,1080]];
     const seed = () => {
         localStorage.setItem("cstUiTheme", "dark");
         localStorage.setItem("cst_extension_storage_v8", JSON.stringify({ uiTheme: "dark", subStyle: { fontFamily: "system" },
@@ -220,11 +220,19 @@ test("interactive Chrome audit of settings, search and popup at actual viewport 
             await evaluate('document.getElementById("quickAudio").open=true');
             await setSize(320,568);
             await capture("controls");
+            assert.ok(measurements.every(([w,h,spill,,height]) => spill <= 1 && height <= h + 1));
+            const accessible = await evaluate('(() => {const control=document.getElementById("quickDuck");control.focus();return control.getBoundingClientRect().bottom <= innerHeight})()');
+            assert.equal(accessible, true, "last audio control scrolls into view");
             continue;
         }
         await capture("options-light");
         await setSize(376,600);
         await capture("narrow");
+        await setSize(1470,956);
+        await capture("wide");
+        await evaluate('document.getElementById("navtab-tab-data").click()');
+        await capture("data");
+        await evaluate('document.getElementById("navtab-tab-subtitle").click()');
         await setSize(1280,800);
         const run = async () => {
             const byId = id => document.getElementById(id), sample = [], delay = [], hits = [];
@@ -257,10 +265,12 @@ test("interactive Chrome audit of settings, search and popup at actual viewport 
             const p95 = arr => +arr.sort((a,b) => a-b)[Math.ceil(arr.length * .95)-1].toFixed(2);
             return { search: p95(sample), change: p95(delay), hits, focus: document.activeElement.id };
         };
+        await send("HeapProfiler.collectGarbage");
+        const beforeCycles = await stats();
         const interaction = await evaluate("(" + run + ")()");
         await wait(350);
         await send("HeapProfiler.collectGarbage");
-        t.diagnostic("UI-TIMING " + JSON.stringify({ interaction, final: await stats() }));
+        t.diagnostic("UI-TIMING " + JSON.stringify({ interaction, beforeCycles, final: await stats() }));
         const verify = async () => {
             const get = id => document.getElementById(id), box = get("previewBox"), frame = get("previewContainer");
             const choose = (id, value) => {
@@ -299,6 +309,8 @@ test("interactive Chrome audit of settings, search and popup at actual viewport 
         await setSize(1280,800);
         await evaluate('document.getElementById("sceneLight").click();document.getElementById("studioSample").value="short";document.getElementById("subFontSize").value=100;document.getElementById("subFontSize").dispatchEvent(new Event("change"));document.getElementById("zoomPreview").click()');
         await capture("zoom");
+        const zoomFit = await evaluate('document.getElementById("zoomUndo").getBoundingClientRect().bottom <= document.getElementById("cinema").getBoundingClientRect().bottom');
+        assert.equal(zoomFit, true, "zoom toolbar visible without scrolling on laptop");
         for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
         await wait(100);
         const focus = await evaluate("[document.getElementById('cinema').open,document.activeElement.id]");
@@ -309,7 +321,12 @@ test("interactive Chrome audit of settings, search and popup at actual viewport 
         assert.deepEqual(focus, [false,"zoomPreview"]);
         assert.ok(check.every(sample => !sample.clipped), "subtitle overflow");
         assert.ok(reflow.every(row => row[1] <= 1));
-        assert.ok(Math.abs(measurements.find(row=>row[0]===1080)[3] - measurements.find(row=>row[0]===1081)[3]) <= 2);
+        for (const [w,,spill,width,height] of measurements) {
+            assert.ok(spill <= 1 && Math.abs(width * 9 / 16 - height) <= 1, "stage ratio at " + w);
+            const previous = measurements.find(row => row[0] === w - 1);
+            if (previous) assert.ok(Math.abs(previous[3] - width) <= 2, "stage jump at " + w);
+        }
+        assert.deepEqual(interaction.hits, ["subLineHeight", "styleWarm", "styleFocus", "subBorderRadius", "subFontWeight"]);
         assert.deepEqual(await evaluate("issues"), []);
 
     }

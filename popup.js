@@ -343,18 +343,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         const hasProgress = !st.lost && total > 0 && (st.active || st.busy || resumeReading(st));
         const listening = st.reading ? st.readingPlayback === "playing" || st.dub?.on : st.dub?.on;
         const phase = st.lost ? "lost" : state || (st.busy && !total ? "waiting" :
-            st.busy || (hasProgress && done < total) ? "translating" : "ready");
+            st.busy ? "translating" : hasProgress && done < total ? "incomplete" : "ready");
         const names = {
             waiting: st.reading ? "Đang chờ nội dung bài đọc" : "Đang lấy phụ đề",
             translating: st.reading ? "Đang dịch bài đọc" : "Đang dịch phụ đề",
-            incomplete: "Bài đọc mới dịch một phần",
+            incomplete: st.reading ? "Bài đọc mới dịch một phần" : "Phụ đề mới dịch một phần",
             error: "Chưa dịch được bài đọc",
             ready: st.reading ? "Đã dịch bài đọc" : st.active ? "Đang xem phụ đề" : "Đang lồng tiếng",
             original: "Đang xem bài gốc", lost: "Mất kết nối với trang"
         };
         const listenLabel = st.reading ? "Đang nghe" : "Lồng tiếng";
         const stateText = listening && phase === "ready" ? (st.reading ? "Đang nghe bài đọc" : "Đang lồng tiếng") :
-            listening && phase === "translating" ? names[phase] + " · " + listenLabel : names[phase];
+            listening && (phase === "translating" || phase === "incomplete") ? names[phase] + " · " + listenLabel : names[phase];
         setText("nowState", stateText);
         const tone = listening && phase === "ready" ? "listening" : phase;
         if (card.dataset.state !== tone) card.dataset.state = tone;
@@ -458,8 +458,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     let progressSeq = 0;
-    const isTranslating = x => !x.lost && (cannotStart(x) ||
-        (!x.reading && x.active && x.tong > 0 && x.xong < x.tong));
+    // Missing segments can outlive the worker. Only a running job warrants fast polling.
+    const isTranslating = x => cannotStart(x);
     // Cached subtitles can be ready before the first spoken word. Keep showing
     // fresh voice status while the popup is visible, even after translation ends.
     const isMoving = x => !!x && !x.lost && (isTranslating(x) ||

@@ -535,6 +535,8 @@
         .brand-sub { display: none; }
         .theme-btn { min-height: 28px; }
         .sidebar { top: 84px; }
+        .sidebar .ready-chip { padding-inline: 8px; column-gap: 7px; }
+        .sidebar .ready-text { text-wrap: pretty; }
         .nav-tab, .nav-about, .jump-link { padding-inline: 10px; min-height: 40px; gap: 9px; }
         .secondary-nav, .readiness { margin-top: 12px; padding-top: 12px; }
         .section-head { margin-bottom: 16px; }
@@ -599,10 +601,18 @@
         .personal-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
         .personal-row #previewDubLink { margin-right: auto; }
         #styleNotice { margin: 0; }
-        .cinema { width: min(1260px, 96vw, calc((100dvh - 232px) * 16 / 9 + 32px)); min-width: min(96vw, 460px); max-height: 96dvh; }
+        .cinema {
+            container: zoom / inline-size;
+            width: min(1260px, 96vw, calc((96dvh - 248px) * 16 / 9 + 34px));
+            min-width: min(96vw, 460px);
+            max-height: 96dvh;
+            overflow: auto;
+            overscroll-behavior: contain;
+            scroll-padding: 12px;
+        }
         .cinema-controls { display: flex; gap: 8px 16px; align-items: center; justify-content: center; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
         .cinema-controls label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
-        .cinema-controls input[type="range"] { width: clamp(80px, 14vw, 184px); }
+        .cinema-controls input[type="range"] { width: clamp(80px, 15cqi, 184px); }
         .cinema-controls output { min-width: 38px; }
         .cinema-controls input[type=color] { padding: 0; width: 36px; height: 32px; border-radius: 6px; background: var(--bg-soft); border: 1px solid var(--ui-control); }
         .cinema-controls input[type=color]::-webkit-color-swatch { border: 0; border-radius: 3px; }
@@ -617,7 +627,7 @@
             .sheet .form-group:has(#subBorderRadius) { grid-column: auto; grid-row: auto; }
             .sheet .form-group:has(#subBgOpacity), .sheet .form-group:has(#subOffset) { grid-template-columns: 1fr; gap: 2px; }
         }
-        @container studio (max-width: 755px) {
+        @container studio (width < 756px) {
             .editor { grid-template-columns: minmax(0,1fr); gap: 16px; }
             .preview-stack { position: static; }
             .editor .sheet { padding-inline: 16px; }
@@ -665,6 +675,13 @@
             .nav-tab, .secondary-nav button { padding-inline: 3px; }
             .editor .sheet .color-palette { gap: 8px; padding-inline: 0; }
             .color-dot, .color-dot-custom { width: 26px; height: 26px; }
+        }
+        @media (max-width: 620px) {
+            .sidebar .ready-chip { padding: 2px 4px; }
+            .sidebar .ready-text { grid-column: 1/-1; }
+            .sidebar { row-gap: 2px; }
+            .secondary-nav { justify-content: space-between; }
+            .layout-main { gap: 10px; margin-top: 8px; }
         }
         @media (max-height: 730px) { .preview-stack { position: static; } }
         @media (forced-colors: active) {
@@ -717,6 +734,16 @@
             .cost-kpi-value { font-size: 18px; }
         }
 
+        @container zoom (max-width: 820px) {
+            .cinema-controls { gap: 6px 10px; }
+            .cinema-controls label { gap: 5px; }
+            .cinema-controls input[type=range] { width: clamp(80px, 13cqi, 106px); }
+        }
+        @container zoom (max-width: 715px) {
+            .cinema-controls { margin-top: 8px; padding-top: 8px; }
+            .cinema-controls label { font-size: 13px; }
+            .cinema .scene-row > span { display: none; }
+        }
         .cinema #zoomPreview { display: none; }
         @container (max-width: 560px) {
             #zoomPreview span { display: none; }
@@ -728,8 +755,13 @@
             .studio-tools small { order: 4; width: 100%; }
             .studio-tools .form-select { width:auto; flex:1; padding-right: 20px; background-position: right 3px center; }
         }
-        @container studio (min-width: 646px) and (max-width: 755px) {
-            .preview-stack { grid-template-columns: minmax(0,1fr) 180px; align-items: start; }
+        /* Keep the same stage width as the presets move to its side. At 756px
+           the inspector replaces them, leaving 422px for the picture. */
+        @container studio (width < 646px) {
+            .preview-stack { width: min(100%, calc(650px - 30%)); justify-self: center; }
+        }
+        @container studio (646px <= width < 756px) {
+            .preview-stack { grid-template-columns: calc(650px - 30%) minmax(0,1fr); align-items: start; }
             #studioStage { grid-row: 1 / span 4; }
             .studio-presets { border: none; margin: 0; padding: 0; }
             .studio-presets .preset-row { grid-template-columns: 1fr; }
@@ -740,7 +772,7 @@
             .personal-row, #styleNotice, #legibilityHint { grid-column: 2; }
         }
         @media (min-width: 801px) and (max-width: 999px) {
-            .header-content, .layout-main { max-width: 776px; }
+            .header-content, .layout-main { max-width: 771px; }
         }
         @media (max-width: 640px) {
             .preview-stack .segmented-control { min-height: 42px; }
@@ -1425,7 +1457,7 @@
                 <div class="card">
                     <div class="card-header">
                         <h3 class="card-title">Thông tin phiên bản</h3>
-                        <span class="header-badge" title="Cập nhật lúc 02:56 02/01/2027">Phiên bản v3.5.5 · cập nhật 02:56 02/01/2027</span>
+                        <span class="header-badge" title="Cập nhật lúc 03:04 02/01/2027">Phiên bản v3.5.6 · cập nhật 03:04 02/01/2027</span>
                         <p class="card-desc" id="historySummary">Mỗi bản ghi rõ đã sửa gì, kèm số đo trước và sau.</p>
                     </div>
                     <div class="form-group">
