@@ -1,11 +1,78 @@
 // Untimed course readings share one seekable cursor with the optional original audio.
 (function (root) {
     "use strict";
+    if (root.CST_READING?.protect) return;
     const block = "h1,h2,h3,h4,h5,h6,p,li,th,td,blockquote,figcaption,caption,dt,dd";
     const skip = "script,style,button,form,textarea,input,select,nav,aside,[hidden],[aria-hidden=true],[contenteditable=true],[role=button],svg";
     const clean = s => String(s || "").replace(/\s+/gu, " ").trim();
     const lessonPath = path => /\/(?:supplement|reading|article|text|lesson)\/[^/]+/i.test(path)
         && !/\/(?:quiz|exam|assignment|discussion|peer-review|lecture|gradedLti|practice)(?:\/|$)/i.test(path);
+    // Coursera can start its audio before the article, translations or main
+    // content script exist. Register once in the isolated world at document_start.
+    function protect(doc, path, enabled) {
+        let route = "", originalMode = false, allowed, requestedUntil = 0;
+        function refresh() {
+            const next = path();
+            if (next !== route) {
+                route = next;
+                originalMode = false;
+                requestedUntil = 0;
+                allowed = null;
+            }
+            return lessonPath(route) && enabled();
+        }
+        function intent(e) {
+            if (!e.isTrusted || !refresh()) return;
+            const controls = e.target?.closest?.('[data-testid="audio-player-controls"]');
+            const button = e.target?.closest?.("button");
+            if (e.target?.tagName === "AUDIO" || (controls && button && controls.querySelector("button") === button)) {
+                requestedUntil = Date.now() + 1800;
+            }
+        }
+        function intercept(e) {
+            const a = e.target;
+            if (!refresh() || originalMode || a?.tagName !== "AUDIO") return;
+            if (!a.matches?.('[data-testid="audio-element"],[data-testid="audio-player"] audio')
+                && !(doc.querySelectorAll("audio").length === 1 && doc.querySelector('[data-testid="cml-viewer"],main article'))) return;
+            if (e.type === "pause") {
+                if (allowed === a && a.paused) allowed = null;
+                return;
+            }
+            if (a.paused || allowed === a) return;
+            if (Date.now() < requestedUntil) {
+                requestedUntil = 0;
+                allowed = a;
+                return;
+            }
+            a.pause();
+        }
+        const events = ["play", "playing", "pause"];
+        for (const name of events) doc.addEventListener(name, intercept, true);
+        doc.addEventListener("click", intent, true);
+        return {
+            original(value) {
+                refresh();
+                originalMode = value;
+                if (!value) { allowed = null; requestedUntil = 0; }
+            },
+            manual(a) { return refresh() && !!a && allowed === a; },
+            dispose() {
+                for (const name of events) doc.removeEventListener(name, intercept, true);
+                doc.removeEventListener("click", intent, true);
+            }
+        };
+    }
+
+    let guard, autoEnabled = true, settingsReady = false;
+    if (/(^|\.)coursera\.org$/i.test(root.location?.hostname) && root.chrome?.runtime?.id) {
+        guard = protect(document, () => location.pathname, () => {
+            try { return !!chrome.runtime.id && autoEnabled; } catch { return false; }
+        });
+        chrome.storage.sync.get({ autoTranslate: true }).then(saved => {
+            if (!settingsReady) autoEnabled = saved.autoTranslate !== false;
+        }).catch(() => {});
+    }
+
     function find(doc, path) {
         if (!lessonPath(path)) return null;
         const candidates = [...doc.querySelectorAll('[data-testid="cml-viewer"]')];
@@ -367,7 +434,15 @@
                     play();
                 };
                 audio.onerror = () => { if (valid()) { reset(); state = "error"; notify(); } };
-                await audio.play();
+                try {
+                    await audio.play();
+                } catch (e) {
+                    if (!valid()) return;
+                    if (e?.name !== "NotAllowedError") throw e;
+                    state = "blocked";
+                    notify();
+                    return;
+                }
                 if (!valid()) { audio.pause(); return; }
                 sync.write(cursor, true);
                 state = "playing";
@@ -415,12 +490,19 @@
                 state = "paused";
                 sync.write(cursor, true);
                 notify();
-            } else if (state === "paused") {
+            } else if (state === "paused" || state === "blocked") {
                 for (const el of media()) el.pause();
                 const id = rev;
                 state = "playing";
                 notify();
-                player.play().catch(() => { if (id === rev) { reset(); state = "error"; notify(); } });
+                player.play().then(() => {
+                    if (id === rev && live() && !buffer) buffer = load(...nextStep(index, part));
+                }).catch(e => {
+                    if (id !== rev || !live()) return;
+                    if (e?.name === "NotAllowedError") state = "blocked";
+                    else { reset(); state = "error"; }
+                    notify();
+                });
             } else if (state === "loading" || state === "waiting") seek(cursor, false);
             else {
                 if (state === "idle" || state === "original") cursor = sync.read();
@@ -668,6 +750,7 @@
                 if (busy) messages.push("Đang dịch " + completed + "/" + rows.length + " đoạn");
                 else if (error) messages.push(error);
                 tools.title = model ? "Dịch bằng " + model : "";
+                if (voice.state === "blocked") messages.push("Chrome cần bạn bấm Nghe tiếng Việt để bắt đầu.");
                 if (voice.state === "error") messages.push("Không phát được giọng Việt. Kiểm tra VieNeu trên máy rồi thử lại.");
                 if (hasAssets) messages.push("Xem hình và tài liệu trong bản gốc bên dưới.");
             }
@@ -723,10 +806,13 @@
         }
         function select(target, fresh = false) {
             if (target === "original") {
+                cancelStart();
+                guard?.original(true);
                 epoch++;
                 busy = false;
                 voice.stop();
             }
+            if (mode === "original" && target !== "original" && !guard?.manual(sync.audio())) guard?.original(false);
             mode = target;
             update();
             if (mode !== "original" && !busy && (fresh || completed < rows.length)) translate(fresh);
@@ -762,6 +848,7 @@
                 return;
             }
             if (e.type === "play" && !original.paused) {
+                cancelStart();
                 sync.release();
                 voice.follow();
             } else if (e.type === "seeking" && !sync.echo(original)) {
@@ -771,21 +858,36 @@
                 voice.follow();
             } else if (e.type === "loadedmetadata" && voice.state === "idle" && sync.read()) voice.follow();
         };
-        const onHide = () => voice.stop();
+        // Start once when visible. An explicit choice made while the article
+        // loads wins, and a later DOM refresh must not undo Pause or Stop.
+        let pendingStart = !!api.autoplay;
+        function startVisible() {
+            if (!pendingStart || doc.hidden || !live()) return;
+            pendingStart = false;
+            if (!api.auto() || mode === "original" || guard?.manual(sync.audio())) return;
+            if (voice.state === "idle" || voice.state === "original") voice.toggle();
+        }
+        function cancelStart() { pendingStart = false; }
+        const onHide = () => { cancelStart(); voice.stop(); };
         source.before(host);
         dock();
         for (const event of events) doc.addEventListener(event, onMedia, true);
+        doc.addEventListener("visibilitychange", startVisible);
         root.addEventListener("resize", dock);
         root.addEventListener("pagehide", onHide);
         paint();
         if (api.auto()) {
+            const original = sync.audio();
+            if (pendingStart && original && !original.paused && !guard?.manual(original)) original.pause();
             select(api.dual() ? "dual" : "vi");
+            startVisible();
         }
         return {
             source, path, host, select, live,
             status: () => ({ site: "coursera", reading: true, title: api.title(), active: mode !== "original",
                 busy, xong: completed, tong: rows.length, error, dub: { on: voice.state === "playing", health: "Đang đọc bài tiếng Việt" } }),
             toggleVoice() {
+                cancelStart();
                 if (mode === "original") select(api.dual() ? "dual" : "vi");
                 voice.toggle();
             },
@@ -794,6 +896,7 @@
                 epoch++;
                 voice.stop();
                 for (const event of events) doc.removeEventListener(event, onMedia, true);
+                doc.removeEventListener("visibilitychange", startVisible);
                 resize?.disconnect();
                 root.removeEventListener("resize", dock);
                 root.removeEventListener("pagehide", onHide);
@@ -804,6 +907,9 @@
     }
 
     function watch(api) {
+        settingsReady = true;
+        autoEnabled = api.auto();
+        let startedPath = "";
         let current = null, candidate = null, signature = "", changed = false, observer;
         function clear() {
             observer?.disconnect();
@@ -813,6 +919,8 @@
             changed = false;
         }
         function check(force = false) {
+            autoEnabled = api.auto();
+            if (startedPath !== location.pathname) startedPath = "";
             if (current && (!current.live() || changed)) clear();
             if (current || api.dead() || !lessonPath(location.pathname)) return current;
             const source = find(document, location.pathname);
@@ -823,8 +931,9 @@
                 signature = text;
                 return null;
             }
-            current = mount(source, api);
+            current = mount(source, { ...api, autoplay: autoEnabled && !startedPath });
             if (current) {
+                startedPath = location.pathname;
                 observer = new MutationObserver(() => { changed = true; });
                 observer.observe(source, { subtree: true, childList: true, characterData: true });
             }
@@ -834,8 +943,8 @@
         check();
         return {
             get: check,
-            dispose() { clearInterval(timer); clear(); }
+            dispose() { clearInterval(timer); clear(); guard?.dispose(); }
         };
     }
-    root.CST_READING = { watch, mount, find, lessonPath, build, split, windows, narrator, passthrough, timeline, companion, speechChunks, readingScript };
+    root.CST_READING = { protect, watch, mount, find, lessonPath, build, split, windows, narrator, passthrough, timeline, companion, speechChunks, readingScript };
 })(globalThis);

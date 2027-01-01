@@ -418,6 +418,7 @@ function readerDoc() {
             querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
             append(...nodes) { this.childNodes.push(...nodes); }, before(host) { this.host = host; },
             attachShadow() { return this.shadow = element("shadow"); },
+            getBoundingClientRect: () => ({ top: 210, bottom: 225 }), scrollIntoView() {},
             remove() { this.isConnected = false; }, addEventListener(k, fn) { this[k] = fn; },
             get textContent() { return this.childNodes.map(n => n.textContent).join(""); },
             set textContent(s) { this.childNodes = [text(s)]; }
@@ -611,12 +612,14 @@ test("A native mirror tolerates unavailable metadata, suppresses its own seeks a
     assert.equal(native.currentTime, 10);
 });
 
-function readingHarness(withAudio = true) {
+function readingHarness(withAudio = true, { autoplay = false, hidden = false, blocked = false, nativePlaying = false } = {}) {
     const { S, R } = readerEnv(), { doc, element: el } = readerDoc();
     const clips = [], saved = [], events = {}, requests = [];
     const native = { tagName: "AUDIO", duration: 204.696, currentTime: 0, paused: true, pause() { this.paused = true; } };
     S.removeEventListener = () => {};
     S.innerHeight = 800;
+    doc.hidden = hidden;
+    native.paused = !nativePlaying;
     S.chrome.storage.sync.set = async data => saved.push(data);
     S.CST_DUB_PLAN = { adaptForSpeech: s => s };
     S.CST_DUB_SPEECH = { vieneuText: s => s };
@@ -625,7 +628,13 @@ function readingHarness(withAudio = true) {
     S.Audio = class {
         constructor() { this.currentTime = 0; this.duration = 10; clips.push(this); }
         pause() { this.paused = true; }
-        async play() { this.paused = false; }
+        async play() {
+            if (blocked) {
+                blocked = false;
+                throw Object.assign(Error("Gesture required"), { name: "NotAllowedError" });
+            }
+            this.paused = false;
+        }
         removeAttribute() {}
         load() {}
     };
@@ -638,7 +647,7 @@ function readingHarness(withAudio = true) {
     a.href = "https://example.com";
     svg.closest = sel => sel === "a[href]" ? a : null;
     const source = el("div", el("p", a), el("p", "Hai đoạn"));
-    const reader = R.mount(source, { dead: () => false, auto: () => true, dual: () => false, title: () => "Article",
+    const reader = R.mount(source, { autoplay, dead: () => false, auto: () => true, dual: () => false, title: () => "Article",
         send: async request => { requests.push(request); return { audio: "AA==" }; }, session: async () => ({}),
         translate: async (_, ids) => ({ translations: ids.map(() => "Một đoạn") }), explain: String });
     const ui = source.host.shadow;
@@ -649,7 +658,7 @@ function readingHarness(withAudio = true) {
     const button = name => ui.querySelectorAll("button").find(x => x.className === name);
     const control = name => ui.querySelectorAll("span").find(x => x.className === name);
     const emit = type => events[type]({ type, target: native });
-    return { native, events, emit, saved, clips, reader, ui, button, control, source, requests };
+    return { doc, native, events, emit, saved, clips, reader, ui, button, control, source, requests };
 }
 
 test("A reading player mirrors progress, applies speed immediately and follows native playback silently", async () => {
@@ -758,4 +767,92 @@ test("Reading scripts preserve full paragraphs, punctuation and names, with no f
     const parts = R.speechChunks(sentence.repeat(6).trim());
     assert.equal(parts.join(" "), sentence.repeat(6).trim());
     assert.ok(parts.every(c => !/(Nguyễn|Nguyễn Văn|25|25 triệu)$/u.test(c)));
+});
+
+test("Coursera guards only untimed article audio at document start and accepts explicit native play", () => {
+    const early = JSON.parse(read("manifest.json")).content_scripts.filter(e =>
+        e.run_at === "document_start" && e.js.includes("reading.js"));
+    assert.equal(early.length, 1);
+    assert.deepEqual(early[0].matches, ["*://*.coursera.org/*"]);
+    assert.notEqual(early[0].world, "MAIN");
+    const { R } = readerEnv();
+    let path = "/learn/course/supplement/unit/start", enabled = true;
+    const map = {}, doc = {
+        addEventListener(k, fn) { map[k] = fn; }, removeEventListener(k) { delete map[k]; }
+    };
+    const guard = R.protect(doc, () => path, () => enabled);
+    const a = { tagName: "AUDIO", matches: () => true, pause() { this.paused = true; } };
+    const play = () => { a.paused = false; map.play({ type: "play", target: a }); return !a.paused; };
+    assert.equal(play(), false);
+    assert.equal(play(), false, "late autoplay must stay silent");
+    const button = { closest: k => k === "button" ? button : { querySelector: () => button } };
+    map.click({ isTrusted: false, target: button });
+    assert.equal(play(), false);
+    map.click({ isTrusted: true, target: button });
+    assert.equal(play(), true);
+    assert.equal(guard.manual(a), true);
+    path = "/learn/other/article/item/next";
+    assert.equal(play(), false);
+    guard.original(true);
+    assert.equal(play(), true);
+    guard.original(false);
+    assert.equal(play(), false);
+    enabled = false;
+    assert.equal(play(), true);
+    enabled = true;
+    for (const kind of ["lecture", "quiz", "assignment"]) {
+        path = "/learn/test/" + kind + "/id/name";
+        assert.equal(play(), true);
+    }
+    guard.dispose();
+    assert.deepEqual(Object.keys(map), []);
+});
+
+test("Opening or reloading an article immediately pauses native speech and starts Kim Thanh once", async () => {
+    for (const withAudio of [true, true, false]) {
+        const h = readingHarness(withAudio, { autoplay: true, nativePlaying: withAudio });
+        assert.equal(h.native.paused, true);
+        await new Promise(setImmediate);
+        assert.equal(h.clips.length, 1);
+        assert.equal(h.requests[0].voice, "Kim Thanh");
+        assert.equal(h.button("play").textContent, "Tạm dừng");
+        h.button("play").click();
+        h.emit("visibilitychange");
+        assert.equal(h.clips[0].paused, true);
+        assert.equal(h.clips.length, 1);
+        h.reader.dispose();
+        assert.deepEqual(Object.keys(h.events), []);
+    }
+});
+
+test("A background article waits for visibility and cancels on original mode or disposal", async () => {
+    for (const action of ["activate", "original", "dispose"]) {
+        const h = readingHarness(true, { autoplay: true, hidden: true, nativePlaying: true });
+        await new Promise(setImmediate);
+        assert.equal(h.native.paused, true);
+        assert.equal(h.requests.length, 0);
+        if (action === "original") h.reader.select("original");
+        if (action === "dispose") h.reader.dispose();
+        h.doc.hidden = false;
+        h.events.visibilitychange?.();
+        await new Promise(setImmediate);
+        assert.equal(h.clips.length, action === "activate" ? 1 : 0);
+        if (action !== "dispose") h.reader.dispose();
+    }
+});
+
+test("Autoplay denial preserves the translated take and retries in the click without playing English", async () => {
+    const h = readingHarness(true, { autoplay: true, blocked: true });
+    await new Promise(setImmediate);
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.button("play").textContent, "Nghe tiếng Việt");
+    assert.match(h.ui.textContent, /Chrome cần bạn/);
+    assert.doesNotMatch(h.ui.textContent, /Kiểm tra VieNeu/);
+    h.button("play").click();
+    assert.equal(h.clips[0].paused, false);
+    await new Promise(setImmediate);
+    assert.equal(h.native.paused, true);
+    assert.equal(h.clips.length, 1);
+    assert.equal(h.requests.length, 2, "only the next passage is synthesized");
+    h.reader.dispose();
 });

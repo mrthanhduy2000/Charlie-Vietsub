@@ -11,6 +11,10 @@ runs in the same world, reading `content.js`'s `state` and `CST_UI` directly (no
 ## Untimed course readings (reading.js)
 
 The article reader discovers stable CML or article content on supported reading routes.
+On Coursera reading.js also installs a single capture guard at document_start.
+Only article autoplay is suppressed. A trusted native play click or original mode
+returns playback to the site. Start the selected reading voice once per route in
+a visible tab. A browser autoplay denial retains the first clip for a manual retry.
 It uses the common context session, budget and unit cache. Reading requests stop at
 Gemini errors instead of falling back to a third-party translator. VieNeu plays complete clips and
 buffers at most one next clip. The reading transport maps a weighted source-text

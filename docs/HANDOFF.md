@@ -1,4 +1,4 @@
-# Handoff for 3.4.7
+# Handoff for 3.4.8
 
 ## Coursera readings
 - reading.js owns article playback. See SUBTITLE.md for the position model.
@@ -6,7 +6,8 @@
   The original position is approximate. Never clip the voice to that duration.
 - Check the separate reading voice, pronunciation of names and clause rhythm.
   Test changes during playback and confirm the next clip uses the same preset.
-- Verify rate changes, saved rate, native takeover and navigation in Chrome.
+- Verify cold entry, reload, SPA navigation, background tabs and explicit native
+  play. The isolated reading script also runs at document_start on Coursera.
 - Keep automatic Vietnamese out of English lectures. Check worker recovery.
 
 ## Release checks
