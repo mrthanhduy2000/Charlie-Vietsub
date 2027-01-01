@@ -37,18 +37,53 @@
     }
 
     const input = $("apiKey"), keyStatus = $("keyStatus"), testButton = $("btnTest");
-    let keyEdited = false, hasKey = false, checking = false;
+    const editor = $("keyEditor"), editButton = $("btnEditKey");
+    let hasKey = false, checking = false, saving = false, revision = 0;
+    // Only the failed local write is retryable. Forget it on any edit or sync.
+    let retry = null;
+    const actionLabel = () => retry ? "Thử lưu lại" : "Kiểm tra và lưu";
 
-    function showSaved(message = "Đã lưu khóa Gemini.") {
-        input.placeholder = "Dán khóa mới nếu muốn thay";
-        markDone("key", true);
-        setStatus(keyStatus, "ok", message);
+    function setEditor(open) {
+        const returnFocus = !open && editor.contains(document.activeElement);
+        editor.hidden = !open;
+        editButton.hidden = !hasKey;
+        editButton.ariaExpanded = String(open);
+        editButton.textContent = open ? "Hủy đổi khóa" : "Đổi khóa";
+        input.placeholder = hasKey ? "Dán khóa mới" : "Dán khóa Gemini";
+        input.ariaInvalid = "false";
+        markDone("key", hasKey && !open);
+        if (returnFocus) editButton.focus();
     }
 
+    function showStored() {
+        setEditor(!hasKey);
+        setStatus(keyStatus, hasKey ? "ok" : "", hasKey ? "Đã lưu khóa Gemini." : "");
+    }
+
+    function toggleEditor() {
+        if (checking || !hasKey) return;
+        if (editor.hidden) {
+            setEditor(true);
+            setStatus(keyStatus, "", "Khóa cũ vẫn dùng được cho đến khi bạn lưu khóa mới.");
+            input.focus();
+        } else {
+            input.value = "";
+            retry = null;
+            testButton.textContent = actionLabel();
+            showStored();
+            editButton.focus();
+        }
+    }
+    editButton.addEventListener("click", toggleEditor);
+    $("stepKey").addEventListener("keydown", e => {
+        if (e.key !== "Escape" || e.isComposing || checking || !hasKey || editor.hidden) return;
+        e.preventDefault();
+        toggleEditor();
+    });
     input.addEventListener("input", () => {
-        keyEdited = true;
+        retry = null;
+        testButton.textContent = actionLabel();
         input.ariaInvalid = "false";
-        if (!input.value && hasKey) return showSaved();
         markDone("key", false);
         setStatus(keyStatus, "", "");
     });
@@ -62,50 +97,66 @@
             input.focus();
             return;
         }
-        keyEdited = true;
+        const started = revision;
         checking = true;
-        // Retain keyboard focus while a slow validation runs; suppress duplicate requests.
         input.readOnly = true;
         input.ariaInvalid = "false";
-        const idleLabel = testButton.textContent;
-        testButton.textContent = "Đang kiểm tra…";
         testButton.ariaBusy = "true";
-        testButton.ariaDisabled = "true";
-        setStatus(keyStatus, "", "Đang kiểm tra khóa với Google…");
+        testButton.ariaDisabled = editButton.ariaDisabled = "true";
         try {
-            const r = await send({ action: "testKey", key });
-            if (!r?.ok) {
-                markDone("key", false);
-                if (r?.errorType === "auth") input.ariaInvalid = "true";
-                setStatus(keyStatus, "err", keyProblem(r) + (hasKey ? " Khóa đã lưu vẫn được giữ nguyên." : ""));
-                return;
+            let result = retry?.key === key ? retry : null;
+            retry = null;
+            if (!result) {
+                testButton.textContent = "Đang kiểm tra…";
+                setStatus(keyStatus, "", "Đang kiểm tra khóa với Google…");
+                result = await send({ action: "testKey", key });
+                if (started !== revision || input.value.trim() !== key) return;
+                if (!result?.ok) {
+                    markDone("key", false);
+                    if (result?.errorType === "auth") input.ariaInvalid = "true";
+                    setStatus(keyStatus, "err", keyProblem(result) + (hasKey ? " Khóa đã lưu vẫn được giữ nguyên." : ""));
+                    return;
+                }
             }
             testButton.textContent = "Đang lưu…";
-            await chrome.storage.sync.set({ geminiApiKey: key });
+            setStatus(keyStatus, "", "Đang lưu vào Chrome…");
+            saving = true;
+            try {
+                await chrome.storage.sync.set({ geminiApiKey: key });
+            } catch {
+                if (started !== revision) return;
+                retry = { key, model: result.model };
+                markDone("key", false);
+                setStatus(keyStatus, "err", "Khóa hoạt động nhưng Chrome chưa lưu được. Chọn Thử lưu lại để lưu mà không gọi lại Gemini.");
+                return;
+            }
+            if (started !== revision) return;
             hasKey = true;
             input.value = "";
-            showSaved("Đã lưu khóa. Gemini hoạt động" + (r.model ? " với " + r.model : "") + ".");
-        } catch {
-            markDone("key", false);
-            setStatus(keyStatus, "err", "Khóa hoạt động nhưng Chrome chưa lưu được. Hãy thử lưu lại.");
+            setEditor(false);
+            setStatus(keyStatus, "ok", "Đã lưu khóa. Gemini hoạt động" + (result.model ? " với " + result.model : "") + ".");
         } finally {
-            checking = false;
+            checking = saving = false;
             input.readOnly = false;
-            testButton.textContent = idleLabel;
+            testButton.textContent = actionLabel();
             testButton.ariaBusy = "false";
-            testButton.ariaDisabled = "false";
+            testButton.ariaDisabled = editButton.ariaDisabled = "false";
         }
     }
 
-    let voiceRequest = 0;
-    async function checkVoice() {
+    let voiceRequest = 0, retryingVoice = false;
+    async function checkVoice(manual = false) {
+        if (retryingVoice) return;
+        retryingVoice = manual;
         const request = ++voiceRequest;
         const st = $("voiceStatus"), btn = $("btnVoice");
         btn.ariaBusy = "true";
+        btn.ariaDisabled = String(manual);
         setStatus(st, "", "Đang kiểm tra giọng đọc…");
-        const r = await send({ action: "localTtsStatus" });
+        const r = await send({ action: "localTtsStatus", playback: true });
         if (request !== voiceRequest) return;
-        btn.ariaBusy = "false";
+        retryingVoice = false;
+        btn.ariaBusy = btn.ariaDisabled = "false";
         markDone("voice", !!r?.running);
         $("voiceHelp").hidden = !!r?.running;
         if (r?.running) {
@@ -123,14 +174,35 @@
     input.addEventListener("keydown", e => {
         if (e.key === "Enter" && !e.isComposing && !e.repeat) testKey();
     });
-    $("btnVoice").addEventListener("click", checkVoice);
-    // Never echo a stored credential or overwrite an edit while storage is loading.
+    $("btnVoice").addEventListener("click", () => checkVoice(true));
+    // A late check may not replace an update from Settings or another device.
+    chrome.storage.onChanged?.addListener((changes, area) => {
+        if (area !== "sync") return;
+        if (retry && changes.geminiModel) {
+            retry = null;
+            testButton.textContent = actionLabel();
+            setStatus(keyStatus, "", "Mô hình dịch đã thay đổi. Kiểm tra lại khóa trước khi lưu.");
+        }
+        if (!changes.geminiApiKey) return;
+        const next = changes.geminiApiKey.newValue;
+        if (saving && next === input.value.trim()) return;
+        revision++;
+        retry = null;
+        hasKey = !!next;
+        if (input.value || checking) {
+            setEditor(true);
+            testButton.textContent = actionLabel();
+            setStatus(keyStatus, "", "Khóa đã thay đổi ở nơi khác. Kiểm tra lại nếu bạn muốn lưu khóa đang nhập.");
+        } else {
+            showStored();
+        }
+    });
     try {
         chrome.storage.sync.get({ geminiApiKey: "" }, c => {
-            if (c?.geminiApiKey) {
-                hasKey = true;
-                if (!keyEdited && !input.value) showSaved();
-            }
+            if (revision || chrome.runtime.lastError || !c?.geminiApiKey) return;
+            hasKey = true;
+            if (!checking && !input.value && document.activeElement !== input) showStored();
+            else setEditor(true);
         });
     } catch (e) { /* The sample and manual setup remain available. */ }
     checkVoice();

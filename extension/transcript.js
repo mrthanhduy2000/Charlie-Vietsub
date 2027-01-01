@@ -126,6 +126,20 @@
         return text.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
     }
 
+    // Mark just the first hit in each visible line. Keep user-supplied text out
+    // of HTML, and don't slice offsets across length-changing Unicode folds.
+    function resultText(cls, text, needle) {
+        if (!needle) return el("span", cls, text);
+        const visible = text.normalize("NFC");
+        const key = searchKey(visible), start = key.indexOf(needle);
+        if (start < 0 || key.length !== visible.length) return el("span", cls, text);
+        const span = el("span", cls);
+        span.appendChild(document.createTextNode(visible.slice(0, start)));
+        span.appendChild(el("mark", "", visible.slice(start, start + needle.length)));
+        span.appendChild(document.createTextNode(visible.slice(start + needle.length)));
+        return span;
+    }
+
     // One tab stop per result list. Arrow keys move without seeking or copying.
     function markStop(list, row) {
         if (list.cstStop === row) return;
@@ -159,8 +173,8 @@
             const time = el("span", "cst-tr-time", shortClock(l.start));
             row.appendChild(time);
             const body = el("span", "cst-tr-text");
-            body.appendChild(el("span", "cst-tr-vi", vi || en));
-            if (vi && en) body.appendChild(el("span", "cst-tr-en", en));
+            body.appendChild(resultText("cst-tr-vi", vi || en, needle));
+            if (vi && en) body.appendChild(resultText("cst-tr-en", en, needle));
             row.appendChild(body);
             const seek = () => {
                 const v = adapter.videoEl && adapter.videoEl();
@@ -191,9 +205,8 @@
             const v = adapter.videoEl && adapter.videoEl();
             const secs = v && isFinite(v.duration) && v.duration > 0 ? v.duration : (lines.length ? lines[lines.length - 1].end : 0);
             const mins = Math.max(1, Math.round(secs / 60));
-            const summary = lines.length
-                ? [`${lines.length} dòng`, `${mins} phút`, needle ? `${rows.length} dòng khớp` : ""].filter(Boolean).join(" · ")
-                : "";
+            const summary = needle ? `${rows.length} kết quả trong ${lines.length} dòng`
+                : lines.length ? `${lines.length} dòng · ${mins} phút` : "Chưa có lời thoại";
             if (meta.textContent !== summary) meta.textContent = summary;
         }
         if (!rows.length) {
@@ -298,8 +311,8 @@
             if (!count) markStop(list, row);
             row.title = "Sao chép cặp thuật ngữ";
             const body = el("span", "cst-tr-text");
-            body.appendChild(el("span", "cst-tr-vi", vi));
-            body.appendChild(el("span", "cst-tr-en", en));
+            body.appendChild(resultText("cst-tr-vi", vi, needle));
+            body.appendChild(resultText("cst-tr-en", en, needle));
             row.appendChild(body);
             row.appendChild(el("span", "cst-tr-confidence", agreed ? "Nhất quán" : "Tham khảo"));
             row.addEventListener("click", () => copyText(`${en}\t${vi}`, "Đã sao chép cặp thuật ngữ."));
@@ -309,7 +322,7 @@
         if (!count) list.appendChild(el("div", "cst-tr-empty", terms.length
             ? "Không có thuật ngữ nào khớp."
             : "Chưa có cặp thuật ngữ phù hợp. Mở lại sau khi dịch thêm câu."));
-        meta.textContent = `${count} cặp · Bấm một cặp để sao chép`;
+        meta.textContent = count ? `${count} cặp · Chọn để sao chép` : "Không có kết quả";
         list.scrollTop = 0;
     }
 
@@ -323,7 +336,7 @@
 
         const panel = el("div", "cst-tr-panel");
         panel.dataset.cstGen = GEN;
-        panel.dataset.cstTheme = adapter.theme ? adapter.theme() : "auto";
+        panel.dataset.cstTheme = kit.currentTheme(adapter.theme?.());
         panel.setAttribute("role", "dialog");
         panel.setAttribute("aria-label", "Bản chép lời");
 
@@ -347,12 +360,14 @@
 
         const search = el("input", "cst-tr-search");
         search.type = "search";
-        search.placeholder = "Tìm trong lời thoại…";
+        const hint = "Tìm câu, có thể gõ không dấu";
+        search.placeholder = hint;
         search.setAttribute("aria-label", "Tìm trong lời thoại");
         keepKeys(search);
         panel.appendChild(search);
 
         search.title = "Có thể gõ không dấu. Nhấn ↓ để chọn kết quả.";
+        search.setAttribute("aria-description", "Dùng mũi tên lên, xuống để chọn. Nhấn Esc để xóa hoặc quay lại.");
         const actions = el("div", "cst-tr-actions");
         const copy = el("button", "cst-tr-act cst-tr-copy", "Chép câu");
         copy.type = "button";
@@ -360,8 +375,16 @@
         copy.setAttribute("aria-label", "Chép câu đang phát");
         const follow = el("button", "cst-tr-act cst-tr-follow", "Theo video");
         follow.type = "button";
-        follow.setAttribute("aria-pressed", "true");
-        follow.title = "Tự cuộn đến câu đang phát";
+        const reflectFollow = () => {
+            if (open?.panel !== panel) return;
+            const filtering = !!open.needle;
+            const active = open.follow && !filtering;
+            follow.setAttribute("aria-pressed", String(active));
+            follow.dataset.resume = String(!active);
+            follow.textContent = active ? "Theo video" : "Về hiện tại";
+            follow.title = filtering ? "Xóa tìm kiếm và theo câu đang phát"
+                : active ? "Tạm dừng tự cuộn" : "Theo câu đang phát";
+        };
         actions.appendChild(copy);
         actions.appendChild(follow);
         const glossary = el("button", "cst-tr-act cst-tr-glossary", "Thuật ngữ");
@@ -383,6 +406,7 @@
 
         open = { panel, adapter, opener: document.activeElement, rows: [], lines: null, needle: "", follow: true, lastRow: null, timer: 0 };
         buildRows(panel, adapter);
+        reflectFollow();
         // Both quick menus restore their launcher synchronously after opening this panel.
         Promise.resolve().then(() => {
             if (open?.panel !== panel || panel.contains(document.activeElement)) return;
@@ -420,7 +444,7 @@
             panel.setAttribute("aria-label", title.textContent);
             glossary.textContent = on ? "Trở lại bản chép lời" : "Thuật ngữ";
             glossary.title = on ? "Trở lại bản chép lời" : "Xem các cặp thuật ngữ trong video này";
-            search.placeholder = on ? "Tìm thuật ngữ…" : "Tìm trong lời thoại…";
+            search.placeholder = on ? "Tìm thuật ngữ…" : hint;
             search.setAttribute("aria-label", on ? "Tìm thuật ngữ" : "Tìm trong lời thoại");
             if (!on) {
                 list.scrollTop = glossaryView.top || 0;
@@ -428,10 +452,18 @@
                 buildRows(panel, adapter);
             }
         };
-        glossary.addEventListener("click", () => showGlossary(!glossaryView));
-        const filter = () => glossaryView
-            ? renderTerms(termList, glossaryView.terms, search, meta)
-            : buildRows(panel, adapter);
+        const switchView = () => {
+            showGlossary(!glossaryView);
+            search.focus();
+        };
+        glossary.addEventListener("click", switchView);
+        const filter = () => {
+            if (glossaryView) renderTerms(termList, glossaryView.terms, search, meta);
+            else {
+                buildRows(panel, adapter);
+                reflectFollow();
+            }
+        };
         search.addEventListener("input", filter);
         btnClose.addEventListener("click", close);
         btnSrt.addEventListener("click", () => {
@@ -446,13 +478,20 @@
         const setFollow = on => {
             if (open?.panel !== panel || open.follow === on) return;
             open.follow = on;
-            follow.setAttribute("aria-pressed", String(on));
+            reflectFollow();
             if (on) {
                 open.lastRow = null;
                 highlightNow(panel, adapter);
             }
         };
-        follow.addEventListener("click", () => setFollow(!open?.follow));
+        follow.addEventListener("click", () => {
+            if (open?.panel !== panel) return;
+            if (!open.needle) { setFollow(!open.follow); return; }
+            search.value = "";
+            filter();
+            if (open.follow) highlightNow(panel, adapter);
+            else setFollow(true);
+        });
         list.addEventListener("wheel", () => setFollow(false), { passive: true });
         list.addEventListener("touchmove", () => setFollow(false), { passive: true });
         function moveTo(results, row) {
@@ -466,7 +505,7 @@
             if (e.isComposing) return;
             if (e.key === "Escape") {
                 e.preventDefault();
-                if (!search.value) { close(); return; }
+                if (!search.value) { if (glossaryView) switchView(); else close(); return; }
                 search.value = "";
                 filter();
             } else if (e.key === "ArrowDown" || e.key === "Enter") {
@@ -480,7 +519,7 @@
             if (e.key === "Escape") {
                 e.stopPropagation();
                 e.preventDefault();
-                close();
+                if (glossaryView) switchView(); else close();
                 return;
             }
             const results = glossaryView ? termList : list;

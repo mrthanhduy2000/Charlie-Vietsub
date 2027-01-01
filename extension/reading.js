@@ -727,6 +727,37 @@
             } };
     }
 
+    // A 0.01% step can leave the same second on screen for many presses. Preview
+    // repeated arrow presses locally and use the existing seek path once at release.
+    function bindSeekKeys(seek, preview, commit) {
+        const increment = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
+        let moving = false;
+        function finish() {
+            if (!moving) return;
+            moving = false;
+            commit();
+        }
+        seek.addEventListener("keydown", e => {
+            const dir = increment[e.key];
+            if (!dir || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const value = Number(seek.value);
+            const next = Math.max(0, Math.min(10000, value + dir * (e.shiftKey ? 10 : 100)));
+            if (next === value) return;
+            moving = true;
+            seek.value = String(next);
+            preview();
+        });
+        seek.addEventListener("keyup", e => {
+            if (!moving || !increment[e.key]) return;
+            e.stopPropagation();
+            finish();
+        });
+        seek.addEventListener("change", () => { moving = false; commit(); });
+        seek.addEventListener("blur", finish);
+    }
+
     const styles = `
         :host{display:block;min-width:0;max-width:100%;color:inherit;font:inherit;container-type:inline-size;
             color-scheme:light dark;--accent:light-dark(#A64428,#F6A78A);--on-accent:light-dark(#FFFFFF,#262420);
@@ -752,6 +783,8 @@
         .modes button[aria-pressed=true],.modes button[aria-pressed=true]:hover{background:var(--paper);
             color:var(--accent);box-shadow:0 1px 3px rgb(0 0 0 / 12%);font-weight:650}
         .controls{margin-top:8px}
+        .controls .speed:hover,.speaker:hover{outline:1px solid var(--quiet)}
+        .controls .speed:focus-visible,.speaker:focus-visible{outline:2px solid var(--accent)}
         button.play{background:var(--accent);color:var(--on-accent);min-width:136px;min-height:36px;padding:8px 12px}
         button.play:enabled:hover{background:light-dark(#8E391F,#FFC0A7)}
         button:disabled{cursor:default;opacity:.45}
@@ -770,6 +803,7 @@
         .line .listen{display:inline-grid;place-items:center;width:28px;min-height:28px;padding:0;margin-left:8px;
             font:13px/1.4 system-ui;vertical-align:middle;background:var(--bg);color:var(--ink)}
         .line .listen:enabled:hover,.line.current .listen{background:var(--accent);color:var(--on-accent)}
+        .line .listen:focus-visible{outline:2px solid var(--paper);box-shadow:0 0 0 5px var(--ink)}
         .line .translation:not(:empty){display:inline}.line.ready .original{display:none}
         article.dual .line.ready .original{display:block;font-size:.92em;margin-bottom:4px}
         a{display:inline-block;text-decoration:underline;color:inherit;font-size:.9em;margin:0 6px}
@@ -910,6 +944,8 @@
         seek.max = 10000;
         seek.step = 1;
         seek.setAttribute("aria-label", "Tua bài đọc");
+        seek.title = "Phím mũi tên để tua 1%. Giữ Shift để tua 0,1%.";
+        seek.setAttribute("aria-description", seek.title);
         const speed = node("select", "speed");
         speed.setAttribute("aria-label", "Tốc độ đọc tiếng Việt");
         speed.title = "Tốc độ đọc tiếng Việt";
@@ -929,21 +965,24 @@
             b.setAttribute("aria-label", title);
         }
         let dragging = false;
+        left.title = "Thời gian nghe tiếng Việt ước tính ở tốc độ đã chọn";
         function tick() {
             if (disposed || mode === "original") return;
             const f = dragging ? clamp(Number(seek.value) / 10000) : voice.cursor;
             const { elapsed, total } = voice.times(f);
             const d = sync.duration();
-            if (!dragging) seek.value = Math.round(f * 10000);
+            const sliderValue = String(Math.round(f * 10000));
+            if (!dragging && seek.value !== sliderValue) seek.value = sliderValue;
             const label = d ? (voice.state === "original" ? "Gốc " : "Gốc ≈ ") + clock(d * f) + " / " + clock(d)
                 : "≈ " + clock(elapsed) + " / " + clock(total);
             if (time.textContent !== label) time.textContent = label;
-            time.title = d ? "Vị trí tương ứng theo độ dài văn bản. Bài không có mốc từng đoạn." : "Thời gian đọc ước tính";
+            const hint = d ? "Vị trí tương ứng theo độ dài văn bản. Bài không có mốc từng đoạn." : "Thời gian đọc ước tính";
+            if (time.title !== hint) time.title = hint;
             if (seek.getAttribute("aria-valuetext") !== label) seek.setAttribute("aria-valuetext", label);
-            speed.value = String(voice.rate);
-            left.textContent = voice.state === "original" ? "Bản gốc" :
+            if (speed.value !== String(voice.rate)) speed.value = String(voice.rate);
+            const remaining = voice.state === "original" ? "Bản gốc" :
                 (d ? "Việt ≈ " + clock(elapsed) + "  ·  " : "") + "Còn ≈ " + clock(Math.max(0, total - elapsed) / voice.rate);
-            left.title = "Thời gian nghe tiếng Việt ước tính ở tốc độ đã chọn";
+            if (left.textContent !== remaining) left.textContent = remaining;
         }
         speed.addEventListener("change", () => {
             voice.setRate(speed.value);
@@ -952,14 +991,17 @@
         chrome.storage.sync.get({ readingRate: 1.25 }).then(v => {
             if (live()) voice.setRate(v.readingRate, false);
         }).catch(() => {});
-        seek.addEventListener("input", () => { dragging = true; tick(); });
-        seek.addEventListener("change", () => {
+        const previewSeek = () => { dragging = true; tick(); };
+        const commitSeek = () => {
             dragging = false;
+            if (disposed || mode === "original") return;
             const value = Number(seek.value) / 10000;
             if (voice.state === "original" && sync.audio()?.paused === false && sync.duration()) {
                 try { sync.audio().currentTime = value * sync.duration(); } catch {}
             } else voice.seek(value);
-        });
+        };
+        seek.addEventListener("input", previewSeek);
+        bindSeekKeys(seek, previewSeek, commitSeek);
         seek.addEventListener("pointercancel", () => { dragging = false; tick(); });
         let last = -1;
         rows.forEach((row, i) => {
@@ -987,8 +1029,12 @@
             next.disabled = voice.index >= rows.length - 1;
             retry.hidden = !active || busy || !error;
             play.disabled = !busy && !rows[voice.index]?.value && !listening;
-            play.textContent = ({ playing: "Tạm dừng", paused: "Tiếp tục", loading: "Đang tạo…",
+            const action = ({ playing: "Tạm dừng", paused: "Tiếp tục", loading: "Đang tạo…",
                 waiting: "Đang dịch…", error: "Thử nghe lại", ended: "Nghe lại", cued: "Tiếp tục" })[voice.state] || "Nghe tiếng Việt";
+            if (play.textContent !== action) play.textContent = action;
+            const preparing = voice.state === "loading" || voice.state === "waiting";
+            play.title = preparing ? action + " Nhấn để tạm dừng." : "";
+            play.setAttribute("aria-label", play.title || action);
             if (last !== (listening ? voice.index : -1)) {
                 rows[last]?.el.classList.remove("current");
                 rows[last]?.el.setAttribute("aria-current", "false");
@@ -1208,5 +1254,5 @@
             dispose() { clearInterval(timer); clear(); guard?.dispose(); }
         };
     }
-    root.CST_READING = { protect, watch, mount, find, lessonPath, isPrompt, build, split, windows, narrator, passthrough, timeline, companion, speechChunks, readingScript };
+    root.CST_READING = { protect, watch, mount, bindSeekKeys, find, lessonPath, isPrompt, build, split, windows, narrator, passthrough, timeline, companion, speechChunks, readingScript };
 })(globalThis);
