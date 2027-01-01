@@ -437,6 +437,10 @@ details[open] summary::after { transform: rotate(-45deg); }
 @media (min-width: 240px) and (max-width: 400px) {
     body { width: 100%; }
 }
+/* Keep the intrinsic height for Chrome's first sizing pass. */
+@media (min-height: 240px) and (max-height: 599px) {
+    .container { max-height: 100dvh; }
+}
 @media (max-width: 375px) {
     .container { padding: var(--space-1-5); gap: var(--space-1); }
     .setting-row { padding-block: var(--space-1); }

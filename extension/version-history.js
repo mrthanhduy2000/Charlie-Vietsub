@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.5.6", luc: "02/01/2027", ten: "Chỉnh phụ đề vừa khung hơn",
+            y: [
+                "Khi thay đổi chiều rộng cửa sổ, khung xem trước giữ tỷ lệ 16:9 và chuyển bố cục mượt hơn. Các nút chỉnh khi phóng to vừa tầm hơn trên laptop.",
+                "Bảng điều khiển phân biệt video đang dịch với video mới dịch được một phần. Trên cửa sổ thấp, bạn có thể cuộn đến hết các mục âm thanh."
+            ]
+        },
+        {
             v: "3.5.5", luc: "02/01/2027", ten: "Biên tập phụ đề và nghe bài đọc thuận tiện hơn",
             y: [
                 "Xem trước trên bốn khung cảnh. Thử câu dài, câu nhiều dấu và so cỡ chữ với trình phát. Khi phóng to, bạn có thể chỉnh cỡ chữ, màu chữ, nền và chế độ song ngữ.",
