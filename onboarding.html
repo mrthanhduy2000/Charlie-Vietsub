@@ -10,6 +10,8 @@
     <link href="theme-colors.css" rel="stylesheet">
     <style>
         * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        :is(a, input, button, summary) { scroll-margin-block: var(--space-3); }
         body {
             background: var(--ui-canvas); color: var(--ui-ink);
             margin: 0; font: 15px/1.55 var(--ui-font); overflow-wrap: anywhere;
@@ -52,7 +54,16 @@
         .welcome .mark { vertical-align: -.27em; }
         .primary { display: inline-flex; min-height: 44px; }
         .guide { width: 100%; height: auto; display: block; }
-        .optional { margin: 28px 0 12px; font-size: 14px; }
+        .optional { margin: var(--space-2) 0; font-size: 14px; }
+        .welcome .try-hint { margin: var(--space-1) 0 0; font-size: 13px; }
+        .key-heading { flex-wrap: wrap; row-gap: var(--space-half); }
+        #btnEditKey { margin-left: auto; min-height: 36px; color: var(--ui-accent); }
+        #btnEditKey[aria-disabled="true"] { color: var(--ui-muted); cursor: progress; }
+        #keyEditor[hidden] ~ :is(#keyPrivacy, details) { display: none; }
+        #stepKey.done .status.ok { background: transparent; padding: 0; margin: 0; }
+        .step:has(.status.err) .symbol { color: var(--tc-danger); }
+        .status.ok, .status.err { animation: feedback var(--motion-fast) var(--cst-ease-out); }
+        @keyframes feedback { from { opacity: .75; } }
         .setup { border-block: 1px solid var(--ui-line); }
         .step { padding: 20px 0 20px 36px; font-size: 14px; }
         .step + .step { border-top: 1px solid var(--ui-line); }
@@ -84,11 +95,18 @@
         @media (max-width: 660px) {
             main { padding: 16px 16px 32px; }
             header { margin-bottom: 12px; }
-            .welcome { grid-template-columns: 1fr; padding: 20px; }
-            .guide { display: none; }
+            .welcome { grid-template-columns: 1fr 164px; padding: var(--space-2-5); gap: var(--space-2); }
             .optional { margin-top: 20px; }
             .step { padding-left: 0; }
             .panel-heading { margin-left: 0; gap: 8px; }
+        }
+        @media (max-width: 560px) {
+            .welcome { grid-template-columns: 1fr; gap: var(--space-1-5); }
+            .welcome > div { display: contents; }
+            .welcome p, .welcome .try-hint { margin: 0; }
+            .guide { grid-row: 3; width: min(100%, 192px); justify-self: center; }
+            .try-hint { text-align: center; }
+            .panel-heading h2 { font-size: 16px; }
         }
         @media (max-width: 460px) {
             .field { flex-direction: column; }
@@ -126,6 +144,7 @@
                 Mở video mẫu
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
             </a>
+            <p class="try-hint">Không cần khóa Gemini hay cài giọng đọc.</p>
         </div>
         <!-- Static locator for the actual control-bar icon, not a second player. -->
         <svg class="guide" viewBox="0 0 216 124" fill="none" aria-hidden="true">
@@ -143,20 +162,23 @@
             <text x="24" y="35" fill="#F6F2EB" font-size="16" font-family="system-ui, sans-serif" font-weight="600">Charlie</text>
         </svg>
     </section>
-    <p class="optional">Bạn có thể thử ngay, không cần khóa Gemini hay giọng đọc. Khi Gemini tắt hoặc gặp lỗi, tiện ích có thể gửi phụ đề tới Google Dịch, rồi tới MyMemory nếu cần.</p>
+    <p class="optional">Khi Gemini tắt hoặc gặp lỗi, Charlie có thể gửi phụ đề tới Google Dịch, rồi tới MyMemory nếu cần.</p>
     <div class="setup" id="stepper" data-done="0">
         <section class="step" id="stepKey">
-            <div class="panel-heading">
+            <div class="panel-heading key-heading">
                 <svg class="symbol" id="dotKey" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
                     <g class="feature"><circle cx="8" cy="15" r="5"/><path d="M11.5 11.5 20 3l2 2m-6 2 3 3"/></g>
                     <use class="check" href="#checkMark"/>
                 </svg>
                 <h2><label for="apiKey">Khóa API Gemini</label></h2>
+                <button type="button" class="action link" id="btnEditKey" aria-controls="keyEditor" aria-expanded="false" hidden>Đổi khóa</button>
             </div>
-            <p id="keyHelp">Thêm khóa để dịch theo ngữ cảnh. Google có thể tính phí khi kiểm tra khóa và dịch.</p>
-            <div class="field">
-                <input id="apiKey" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Dán khóa Gemini" aria-describedby="keyHelp keyPrivacy keyStatus">
-                <button type="button" class="action" id="btnTest">Kiểm tra và lưu</button>
+            <div id="keyEditor">
+                <p id="keyHelp">Thêm khóa để dịch theo ngữ cảnh. Google có thể tính phí khi kiểm tra khóa và dịch.</p>
+                <div class="field">
+                    <input id="apiKey" type="password" enterkeyhint="done" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Dán khóa Gemini" aria-describedby="keyHelp keyPrivacy keyStatus">
+                    <button type="button" class="action" id="btnTest">Kiểm tra và lưu</button>
+                </div>
             </div>
             <div class="status" id="keyStatus" role="status" aria-live="polite" aria-atomic="true"></div>
             <p class="privacy" id="keyPrivacy">Tiện ích gửi khóa đến Google. Chrome lưu khóa và có thể đồng bộ sang thiết bị khác nếu bạn bật đồng bộ tiện ích.</p>
@@ -176,11 +198,11 @@
             <p>Giọng tiếng Việt miễn phí, chạy trên máy của bạn.</p>
             <div class="status" id="voiceStatus" role="status" aria-live="polite" aria-atomic="true">Đang kiểm tra giọng đọc…</div>
             <details id="voiceHelp" hidden>
-                <summary>Cách bật VieNeu</summary>
-                <p>Nếu đã cài bộ giọng, hãy <code id="voiceCmd">mở ~/VieNeu-TTS/cst-start.command</code> rồi chọn <strong>Kiểm tra lại</strong>.</p>
+                <summary>Cách bật VieNeu trên máy</summary>
+                <p>Nếu đã cài bộ giọng, hãy <code id="voiceCmd">mở ~/VieNeu-TTS/cst-start.command</code> rồi chọn <strong>Kiểm tra lại</strong>. Nếu chưa cài, hãy xem <a href="https://github.com/mrthanhduy2000/Charlie-Vietsub/blob/main/docs/HUONG-DAN.md" target="_blank" rel="noopener noreferrer">hướng dẫn cài giọng đọc</a>.</p>
             </details>
             <div class="actions">
-                <button type="button" class="action" id="btnVoice">Kiểm tra lại</button>
+                <button type="button" class="action" id="btnVoice" aria-describedby="voiceStatus">Kiểm tra lại</button>
                 <a href="options.html#tab-dubbing">Cài đặt lồng tiếng</a>
             </div>
         </section>

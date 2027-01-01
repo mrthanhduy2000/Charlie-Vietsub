@@ -59,6 +59,7 @@
 :is(.cst-yt-menu,.cst-tr-panel) :focus-visible { outline:2px solid var(--cst-accent); outline-offset:2px; }
 :is(.cst-ytp-btn,.cst-cs-btn):focus-visible .cst-btn-badge { outline:2px solid white; outline-offset:2px; }
 :is(.cst-ytp-btn,.cst-cs-btn):hover .cst-btn-badge { transform:translateY(-1px); }
+:is(.cst-yt-menu,.cst-tr-panel) button:enabled:active { background:var(--cst-accent-soft); }
 .cst-yt-menu { position:absolute; bottom:58px; right:12px; width:min(340px,calc(100% - 24px));
     max-height:min(600px,calc(100% - 88px)); overflow-y:auto; padding:12px 16px 16px;
     z-index:1000; user-select:none; }
@@ -113,7 +114,9 @@
 .cst-menu-foot button:hover, .cst-tr-panel .cst-tr-act:hover, .cst-step button:hover {
     background:var(--cst-card-hover); border-color:var(--cst-control);
 }
-.cst-step { display:flex; align-items:center; gap:8px; }
+.cst-field:has(> .cst-step) { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.cst-field:has(> .cst-step) .cst-field-label { margin:0; }
+.cst-step { min-width:min(148px,70%); display:flex; align-items:center; gap:8px; }
 .cst-yt-menu .cst-step button { flex:none; min-width:40px; font-weight:600; }
 .cst-yt-menu .cst-step button:disabled { opacity:.5; cursor:default; }
 .cst-step-val { flex:1; text-align:center; font-weight:600; }
@@ -138,6 +141,7 @@
 .cst-tr-panel .cst-tr-follow[aria-pressed="true"] {
     background:var(--cst-accent-soft); color:var(--cst-accent); border-color:var(--cst-accent);
 }
+.cst-tr-panel .cst-tr-follow[data-resume="true"] { border-color:var(--cst-control); }
 .cst-tr-search::placeholder { color:var(--cst-muted); opacity:1; }
 .cst-tr-list { flex:1; min-height:100px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; }
 .cst-tr-panel .cst-tr-row { position:relative; display:flex; gap:8px; width:100%; text-align:left; padding:8px;
@@ -151,6 +155,7 @@
 .cst-tr-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; overflow-wrap:anywhere; }
 .cst-tr-vi { font-size:14px; line-height:1.5; }
 .cst-tr-en { font-size:13px; line-height:1.45; color:var(--cst-text-2); }
+.cst-tr-row mark { background:light-dark(#F5DDA7,#63431F); color:var(--cst-text); border-radius:2px; padding:0; }
 .cst-tr-meta { font-size:12px; color:var(--cst-muted); margin-top:-4px; }
 .cst-tr-panel .cst-tr-term { align-items:center; }
 .cst-tr-confidence { font-size:12px; color:var(--cst-muted); }
@@ -178,6 +183,19 @@
     :is(.cst-ytp-btn,.cst-cs-btn):hover .cst-btn-badge { transform:none; }
 }
 `;
+
+    // A long-lived video tab may outlive its settings page. Read the adapter's
+    // startup theme until a newer sync event arrives, including a reset to auto.
+    let updatedTheme;
+    const currentTheme = initial => updatedTheme || initial || "auto";
+    root.chrome?.storage?.onChanged?.addListener?.((changes, area) => {
+        if (area !== "sync" || !changes.uiTheme) return;
+        updatedTheme = changes.uiTheme.newValue || "auto";
+        if (!root.document?.querySelectorAll) return;
+        for (const panel of root.document.querySelectorAll(".cst-yt-menu, .cst-tr-panel")) {
+            if (!panel.dataset.cstLeaving) panel.dataset.cstTheme = updatedTheme;
+        }
+    });
 
     const styleBorn = Date.now();
     function napCss(doc) {
@@ -228,7 +246,17 @@
         dot.style.cssText = dotCss(size);
         btn.appendChild(badge);
         btn.appendChild(dot);
-        if (onClick) btn.addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); onClick(e); });
+        if (onClick) btn.addEventListener("click", e => {
+            e.stopPropagation();
+            e.preventDefault();
+            onClick(e);
+            if (btn.getAttribute("aria-expanded") !== "true") return;
+            // An exiting menu can still be in the DOM on a fast second click.
+            const menu = [...doc.querySelectorAll(".cst-yt-menu")].find(el => !el.dataset.cstLeaving);
+            if (!menu) return;
+            menu.dataset.cstTheme = currentTheme(menu.dataset.cstTheme);
+            if (!menu.contains(doc.activeElement)) menu.querySelector(".cst-row")?.focus();
+        });
         if (onDblClick) btn.addEventListener("dblclick", e => { e.stopPropagation(); e.preventDefault(); onDblClick(e); });
         return btn;
     }
@@ -414,7 +442,7 @@
         return false;
     }
 
-    root.CST_PLAYER_UI = { MARK_SVG, BTN_ICON_SVG, BTN_ICON_URL, MENU_CSS, napCss, taoNut, datTrangThai, buildStepper, buildSlider, buildVolumeControls, buildSection, dismiss, trapTab };
+    root.CST_PLAYER_UI = { MARK_SVG, BTN_ICON_SVG, BTN_ICON_URL, MENU_CSS, currentTheme, napCss, taoNut, datTrangThai, buildStepper, buildSlider, buildVolumeControls, buildSection, dismiss, trapTab };
 })(typeof window !== "undefined" ? window : globalThis);
 
 if (typeof module !== "undefined" && module.exports) module.exports = globalThis.CST_PLAYER_UI;

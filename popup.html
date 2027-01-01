@@ -23,11 +23,11 @@
                     </svg>
                 </div>
                 <div class="brand-text-block">
+                    <h1 class="brand-title">Charlie Vietsub</h1>
                     <div class="brand-line">
-                        <h1 class="brand-title">Charlie Vietsub</h1>
-                        <span class="brand-badge" title="Cập nhật lúc 01:52 02/01/2027">v3.5.3</span>
+                        <span class="live-text" id="liveStatusText">Đang kiểm tra trang…</span>
+                        <span class="brand-badge" title="Cập nhật lúc 02:18 02/01/2027">v3.5.4</span>
                     </div>
-                    <span class="live-text" id="liveStatusText">Đang kiểm tra trang…</span>
                 </div>
             </div>
             <button id="headerSettingsBtn" class="header-settings-btn" type="button" title="Mở cài đặt Charlie Vietsub">
@@ -44,6 +44,7 @@
             <div class="now-kicker"><span id="nowState" role="status">Đang xem</span><span class="now-site" id="nowSite"></span></div>
             <p class="now-title" id="nowTitle"></p>
             <div class="now-progress" id="nowProgress" hidden>
+                <strong id="nowPercent" aria-hidden="true"></strong>
                 <div class="now-bar" id="nowMeter" role="progressbar" aria-label="Tiến độ dịch" aria-valuemin="0" aria-valuemax="100"><i id="nowBar"></i></div>
                 <span class="now-count" id="nowCount"></span>
             </div>
@@ -86,33 +87,32 @@
                     </svg>
                 </span>
                 <span class="setting-label-wrap">
-                    <span class="setting-title">Phụ đề song ngữ</span>
-                    <span class="setting-desc">Hiện cả câu gốc và bản dịch</span>
+                    <span class="setting-title" id="dualLabel">Phụ đề song ngữ</span>
+                    <span class="setting-desc" id="dualHint">Hiện bản dịch kèm câu gốc</span>
                 </span>
                 <span class="switch-box">
-                    <input type="checkbox" role="switch" disabled id="dualMode" aria-controls="subOptionsWrapper">
+                    <input type="checkbox" role="switch" disabled id="dualMode" aria-labelledby="dualLabel" aria-describedby="dualHint" aria-controls="subOptionsWrapper">
                     <span class="switch-track"></span>
                 </span>
             </label>
 
-            <!-- Sub Options Accordion Container -->
-            <div class="sub-options-wrapper" id="subOptionsWrapper">
-                <!-- Sub Option: Original First -->
-                <label class="setting-row sub-option" for="originalFirst">
-                    <span class="setting-icon-box sub-icon">
-                        <!-- Reorder / Swap Icon SVG -->
-                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                            <polyline points="17 11 12 6 7 11"></polyline>
-                            <polyline points="7 13 12 18 17 13"></polyline>
+            <div class="sub-options-wrapper" id="subOptionsWrapper" role="radiogroup" aria-label="Thứ tự phụ đề trên video" aria-hidden="true">
+                <label class="order-option">
+                    <input type="radio" name="captionOrder" id="viFirst" disabled>
+                    <span>
+                        <svg aria-hidden="true" viewBox="0 0 20 16" width="20" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M2 5h16"/><path d="M2 11h11" stroke-opacity=".45"/>
                         </svg>
+                        Tiếng Việt ở trên
                     </span>
-                    <span class="setting-label-wrap">
-                        <span class="setting-title">Câu gốc ở trên</span>
-                        <span class="setting-desc">Tiếng Việt ở dòng dưới</span>
-                    </span>
-                    <span class="switch-box">
-                        <input type="checkbox" role="switch" disabled id="originalFirst">
-                        <span class="switch-track"></span>
+                </label>
+                <label class="order-option">
+                    <input type="radio" name="captionOrder" id="originalFirst" disabled>
+                    <span>
+                        <svg aria-hidden="true" viewBox="0 0 20 16" width="20" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M2 5h11" stroke-opacity=".45"/><path d="M2 11h16"/>
+                        </svg>
+                        Câu gốc ở trên
                     </span>
                 </label>
             </div>
@@ -128,11 +128,11 @@
                     </svg>
                 </span>
                 <span class="setting-label-wrap">
-                    <span class="setting-title">Lồng tiếng Việt</span>
+                    <span class="setting-title" id="dubLabel">Lồng tiếng Việt</span>
                     <span class="setting-desc" id="dubModeHint">Đọc bản dịch, giảm âm gốc</span>
                 </span>
                 <span class="switch-box">
-                    <input type="checkbox" role="switch" disabled id="dubbingMode">
+                    <input type="checkbox" role="switch" disabled id="dubbingMode" aria-labelledby="dubLabel" aria-describedby="dubModeHint">
                     <span class="switch-track"></span>
                 </span>
             </label>
@@ -156,6 +156,12 @@
                     </svg>
                 </span>
             </p>
+            <button class="link-btn voice-settings" type="button" id="voiceSettings" title="Chọn giọng và tốc độ lồng tiếng cho video">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                    <path d="M2 8v4M6 4v12M10 2v16M14 6v8M18 8v4"/>
+                </svg>
+                Giọng đọc
+            </button>
             <details class="utilities" id="supportTools">
                 <summary>Công cụ</summary>
                 <div class="tools">

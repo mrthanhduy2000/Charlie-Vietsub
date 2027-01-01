@@ -399,3 +399,55 @@ test("popup separates offline status, retry cost and shortcuts and returns focus
     tools.handlers.keydown({ key: "Escape", preventDefault() { prevented = true; } });
     assert.ok(prevented && focused && !tools.open);
 });
+
+test("caption order radios follow synced changes and recover the confirmed order after a rejected write", async () => {
+    const view = popup({ sync: { dualMode: true, originalFirst: false } });
+    let sync, confirm;
+    const sent = [];
+    view.sandbox.chrome.storage.onChanged.addListener = callback => { sync = callback; };
+    view.sandbox.chrome.runtime.sendMessage = (m, cb) => {
+        if (m.action !== "settingsPatch") return cb({ ok: false });
+        sent.push(m.values);
+        confirm = cb;
+    };
+    await view.run();
+    const vi = view.el("viFirst"), original = view.el("originalFirst");
+    assert.ok(vi.checked && !original.checked && !vi.disabled);
+    original.checked = true;
+    original.handlers.change();
+    assert.ok(!vi.checked && original.checked);
+    confirm({ ok: false });
+    await tick();
+    assert.ok(vi.checked && !original.checked);
+    assert.match(view.el("status").textContent, /Chưa lưu/);
+    sync({ originalFirst: { newValue: true } }, "sync");
+    assert.ok(!vi.checked && original.checked);
+    vi.checked = true;
+    vi.handlers.change();
+    confirm({ ok: true });
+    await tick();
+    assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ originalFirst: true }, { originalFirst: false }]);
+    sync({ dualMode: { newValue: false } }, "sync");
+    assert.ok(vi.disabled && original.disabled);
+    assert.equal(view.el("subOptionsWrapper").classList.contains("expanded"), false);
+});
+
+test("voice settings and existing shortcuts have direct destinations; a reading keeps its own voice", async () => {
+    const SC = require("../shortcuts.js");
+    const view = popup({ sync: { [SC.KEY]: { "bat-tat-phu-de": { code: "KeyS", alt: true } } } });
+    await view.run();
+    view.el("voiceSettings").handlers.click();
+    const edit = view.made.find(item => item.textContent === "Sửa phím tắt");
+    edit.handlers.click();
+    assert.deepEqual(view.created.map(tab => tab.url), [
+        "chrome-extension://x/options.html#tab-dubbing", "chrome-extension://x/options.html#shortcutList"
+    ]);
+    const reading = popup({ url: "https://www.coursera.org/learn/demo",
+        tabMessage: async () => ({ reading: true, active: true, xong: 20, tong: 20 }) });
+    await reading.run();
+    assert.equal(reading.el("voiceSettings").hidden, true);
+    assert.equal(reading.el("dubLabel").textContent, "Lồng tiếng video");
+    assert.equal(reading.el("nowPercent").textContent, "100%");
+    assert.equal(reading.el("nowProgress").classList.contains("complete"), true);
+    assert.equal(reading.el("btnLabel").textContent, "Dịch lại bài đọc");
+});

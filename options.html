@@ -54,15 +54,15 @@
             background: var(--bg-card); border-bottom: 1px solid var(--border);
             position: sticky; top: 0; z-index: 8;
         }
-        .header-content, .layout-main { width: min(100% - 64px, 1184px); margin-inline: auto; }
+        .header-content, .layout-main { width: min(100% - 64px, 1224px); margin-inline: auto; }
         .header-content, .brand, .section-head, .finder-row, .preview-meta, .input-row, .card-actions {
             display: flex; align-items: center; gap: var(--space-1-5);
         }
-        .header-content { min-height: 68px; justify-content: space-between; }
+        .header-content { min-height: 64px; justify-content: space-between; }
         .brand-icon { width: 36px; height: 36px; display: grid; place-items: center; background: var(--ui-accent); color: var(--ui-on-accent); border-radius: var(--radius-md); }
-        .brand-title { font-size: 17px; letter-spacing: -.035em; font-weight: 650; }
-        .brand-sub { font-size: 13px; color: var(--text-sub); }
-        .finder-btn { border: 1px solid var(--border); background: var(--bg-page); padding: 6px 8px 6px 12px; min-height: 36px; color: var(--text-sub); width: clamp(206px, 29vw, 340px); justify-content: flex-start; }
+        .brand-title { font-size: 17px; letter-spacing: -.025em; font-weight: 650; }
+        .brand-sub { font-size: 12px; color: var(--text-sub); }
+        .finder-btn { border: 1px solid var(--border); background: var(--bg-page); padding: 6px 8px 6px 12px; min-height: 36px; color: var(--text-sub); width: clamp(204px, 27vw, 324px); justify-content: flex-start; }
         .finder-btn:hover { border-color: var(--ui-control); }
         kbd { font: 12px var(--ui-font); border: 1px solid var(--border); background: var(--bg-card); padding: 2px 6px; border-radius: 5px; color: var(--text-sub); margin-left: auto; }
         .theme-pick, .segmented-control { display: inline-flex; align-items: stretch; background: var(--bg-soft); border-radius: var(--radius-md); padding: 4px; gap: 4px; }
@@ -73,7 +73,7 @@
             font-weight: 600; outline: 1px solid var(--border);
         }
         :is(.theme-btn,.mode-btn):focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-        .layout-main { display: grid; grid-template-columns: 212px minmax(0, 1fr); gap: clamp(24px, 3vw, 48px); margin-top: var(--space-4); }
+        .layout-main { display: grid; grid-template-columns: 202px minmax(0, 1fr); gap: clamp(24px, 3vw, 40px); margin-top: 28px; }
         .sidebar { align-self: start; position: sticky; top: 92px; max-height: calc(100dvh - 108px); overflow-y: auto; padding: 4px; margin: -4px; }
         .nav-tabs, .readiness { display: grid; gap: 4px; }
         .nav-tab, .nav-about, .jump-link { min-height: 42px; justify-content: flex-start; padding: 8px 12px; gap: 12px; font-weight: 500; color: var(--text-sub); width: 100%; text-align: left; }
@@ -92,11 +92,11 @@
         .ready-chip[data-state="pending"] .ready-dot { animation: ready-pulse 1.4s ease-in-out 3; }
         @keyframes ready-pulse { 50% { opacity: .35; } }
         .section-head { min-height: 32px; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 8px; }
-        .section-head h2 { font-weight: 650; font-size: clamp(22px, 2vw, 26px); line-height: 1.25; letter-spacing: -.035em; }
+        .section-head h2 { font-weight: 650; font-size: clamp(22px, 2vw, 25px); line-height: 1.3; letter-spacing: -.025em; }
         .save-feedback { display: flex; gap: 12px; align-items: center; font-size: 13px; color: var(--text-sub); }
         .save-feedback[data-state="ok"] { color: var(--success); }
         .save-feedback[data-state="error"] { color: var(--tc-danger); }
-        .save-feedback[data-state="error"], .save-feedback[data-state="busy"], .save-feedback[data-state="ok"] {
+        .save-feedback[data-state="error"] {
             position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 9;
             width: max-content; max-width: calc(100% - 32px); background: var(--bg-card);
             padding: 10px 16px; border-radius: var(--radius-md); border: 1px solid var(--border); box-shadow: var(--cst-elev-2);
@@ -131,7 +131,53 @@
         :is(.form-select, .form-input, .glossary-box):hover { border-color: var(--text-main); }
         [aria-invalid="true"] { border-color: var(--tc-danger); }
         ::placeholder { color: var(--text-sub); opacity: 1; }
-        .form-slider { margin: 0; min-height: 36px; width: 100%; }
+        .form-slider { margin: 0; min-height: 40px; width: 100%; }
+        .type-head, .preset-label, .scene-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+        .type-head { margin: -4px 0 14px; }
+        .quiet, .scene { color: var(--text-sub); font-size: 13px; font-weight: 500; min-height: 32px; padding: 4px 8px; }
+        .quiet:hover, .scene:hover { color: var(--text-main); background: var(--bg-soft); }
+        .quiet { gap: 6px; }
+        .type-head .quiet, .preview-meta .quiet { margin-right: -6px; }
+        .form-select, .form-input, .glossary-box, .size-picker {
+            background: color-mix(in srgb, var(--bg-page) 54%, var(--bg-card));
+            border-color: color-mix(in srgb, var(--ui-control) 93%, var(--bg-card));
+            transition: border-color var(--motion-fast), background-color var(--motion-fast);
+        }
+        .form-select { padding-right: 28px; text-overflow: ellipsis; }
+        .form-input[aria-invalid="true"] { border-color: var(--tc-danger); }
+        @media (forced-colors: none) {
+            .form-select {
+                appearance: none;
+                background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23817E77' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E");
+                background-size: 16px; background-position: right 9px center; background-repeat: no-repeat;
+            }
+            .form-slider { appearance: none; background: transparent; border-radius: 6px; }
+            .form-slider::-webkit-slider-runnable-track {
+                height: 4px; border-radius: 2px;
+                background: linear-gradient(to right, var(--primary) var(--fill, 0%), var(--ui-control) var(--fill, 0%));
+            }
+            .form-slider::-webkit-slider-thumb {
+                appearance: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--bg-card);
+                background: var(--primary); margin-top: -6px; box-shadow: 0 0 0 1px var(--primary);
+            }
+            .form-slider:active::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--primary-light); }
+        }
+        .size-picker { display: grid; grid-template-columns: 32px minmax(0,1fr) 32px; min-height: 40px; border-width: 1px; border-style: solid; border-radius: var(--radius-sm); }
+        .size-picker button { color: var(--text-sub); border-radius: 7px; }
+        .size-picker button:hover:enabled { color: var(--primary); background: var(--primary-light); }
+        .size-picker button:disabled { opacity: .4; }
+        .size-picker .form-select { min-height: 36px; padding: 6px 15px 6px 0; background-position: right center; background-color: transparent; border: none; text-align: center; font-weight: 550; }
+        .color-name { color: var(--text-sub); font-weight: 450; }
+        .color-dot.active::after, .color-dot-custom.active::after {
+            content: ""; position: absolute; inset: 6px 8px 9px; width: 6px; height: 11px; pointer-events: none;
+            transform: rotate(45deg); border: solid var(--check, #162126); border-width: 0 2px 2px 0;
+        }
+        .color-dot[data-color="#000000"] { --check: white; }
+        .editor .more { padding: 0; margin: 10px 0 -6px; border: 0; }
+        .editor details.more > summary { min-height: 36px; }
+        #fontStatus.ok { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        #fontStatus.warn { grid-column: 1 / -1; }
+        #subBgOpacity:disabled, #subBorderRadius:disabled { opacity: .54; cursor: not-allowed; }
         .input-row, .card-actions { gap: 8px; }
         .input-row .btn { flex: none; }
         .card-actions { margin-top: 16px; flex-wrap: wrap; }
@@ -150,24 +196,50 @@
         .color-dot-custom:focus-within, .color-dot:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 6px; }
         .inline-color input { padding: 2px; height: 40px; background: var(--bg-card); border: 1px solid var(--ui-control); border-radius: var(--radius-sm); width: 100%; }
         .inline-color input::-webkit-color-swatch { border-radius: 4px; border: 0; }
-        .editor { display: grid; gap: 24px; grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr); align-items: start; }
-        .preview-stack { position: sticky; top: 96px; grid-column: 2; grid-row: 1; display: grid; gap: 16px; }
-        .editor .sheet { grid-row: 1; grid-column: 1; container-type: inline-size; }
+        .editor { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr); align-items: start; }
+        .preview-stack { position: sticky; top: 84px; grid-column: 2; grid-row: 1; display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; min-width: 0; }
+        .editor .sheet { grid-row: 1; grid-column: 1; container-type: inline-size; min-width: 0; }
         .preview-container {
-            position: relative; display: grid; justify-items: center; border-radius: var(--radius-lg);
-            min-height: 200px; aspect-ratio: 16/10; width: 100%; overflow: hidden; background: #362918 url('images/youtube-cinematic-bg.jpg') center/cover;
+            position: relative; isolation: isolate; border-radius: var(--radius-lg);
+            aspect-ratio: 16/9; width: 100%; overflow: hidden;
+            background: #234443 url('images/preview-lake.webp') center/cover;
         }
+        .preview-container[data-scene="light"] { background: #efefed; }
+        .preview-container[data-scene="dark"] { background: #101416; }
+        .preview-container::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; box-shadow: inset 0 0 0 1px rgb(128 128 128 / .24); }
         .preview-subtitle-box {
-            position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 86%;
-            display: flex; flex-direction: column; align-items: center; gap: .12em; padding: .35em .8em;
-            text-align: center; transition: bottom var(--motion-fast), top var(--motion-fast);
+            position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90%;
+            display: flex; flex-direction: column; align-items: center; gap: .12em; padding: .3em .72em;
+            text-align: center;
         }
-        .preview-subtitle-box > span { max-width: 100%; }
-        .preview-meta { justify-content: space-between; gap: 8px; color: var(--text-sub); font-size: 13px; }
-        .preview-meta strong { color: var(--text-main); font-weight: 600; }
-        .preview-actions { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
-        .preview-actions .text-btn:first-child { color: var(--text-sub); }
-        .preview-actions .text-btn:first-child:hover { color: var(--text-main); background: var(--bg-soft); }
+        .preview-subtitle-box > span { max-width: 100%; text-wrap: balance; }
+        .preview-meta h3, .studio-presets h3, .cinema h2 { font-size: 15px; font-weight: 600; letter-spacing: -.015em; margin: 0; }
+        .preview-meta { justify-content: space-between; gap: 8px; }
+        .preview-stack .preview-meta { margin-bottom: -6px; }
+        .scene-row { padding-top: 8px; font-size: 13px; gap: 4px; color: var(--text-sub); flex-wrap: wrap; }
+        .scene-row > span { margin-right: auto; }
+        .scene[aria-pressed="true"] { color: var(--primary); background: var(--primary-light); font-weight: 600; }
+        .scene { min-height: 32px; border-radius: 6px; padding-inline: 10px; }
+        .studio-presets { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 16px; }
+        .preset-label { min-height: 32px; margin: -4px 0 8px; }
+        .preset-row { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+        .preset-row button { min-height: 52px; gap: 8px; padding: 8px 4px; color: var(--text-main); background: var(--bg-card); border: 1px solid var(--border); font-size: 13px; font-weight: 550; }
+        .preset-row button:hover { border-color: var(--ui-control); }
+        .preset-row button[aria-pressed="true"] { background: var(--primary-light); color: var(--primary); border-color: currentColor; }
+        .preset-row button span { display: grid; place-content: center; min-width: 32px; height: 26px; border-radius: 5px; font-size: 16px; color: white; letter-spacing: -.03em; }
+        #styleCinema span { background: #657673; text-shadow: 0 1px 2px black; }
+        #styleFocus span { background: #101010; font-weight: 700; }
+        #styleWarm span { background: #19243a; color: #ffe39a; font-weight: 600; }
+        #styleNotice { font-size: 13px; color: var(--text-sub); margin-top: 8px; }
+        #styleNotice:empty { display: none; }
+        #previewDubLink { justify-self: start; text-align: left; margin-left: -8px; }
+        .cinema { width: min(1100px, 94vw, calc((100dvh - 152px) * 16 / 9)); min-width: min(280px, 95vw); max-height: 96dvh; padding: 16px; color: var(--text-main); background: var(--bg-card); border-radius: var(--radius-lg); border: 1px solid var(--border); }
+        .cinema::backdrop { background: rgb(8 12 14 / .8); }
+        .cinema .preview-meta { margin-bottom: 12px; }
+        body:has(.cinema[open]) { overflow: hidden; }
+        #studioStage:empty { aspect-ratio: 16/9; }
+        @media (max-height: 764px) { .preview-stack:has(#legibilityHint:not([hidden])) { position: static; } }
+        .preview-stack .field-hint.warn { margin: 0; }
         .mode-btn { flex: 1; min-height: 34px; }
         .segmented-control { flex-wrap: wrap; }
         .segmented-control .mode-btn { flex: 1 0 auto; }
@@ -361,21 +433,53 @@
         .sc-label { min-width: 148px; }
         .sc-row .btn { min-height: 34px; }
         .pos-pick-btn { border-color: var(--ui-control); gap: 8px; justify-content: center; }
-        .pos-screen { width: 24px; height: 16px; }
+        .pos-screen { width: 24px; height: 16px; background: transparent; border: 1.5px solid currentColor; }
+        .pos-screen i { background: currentColor; height: 2px; }
         .form-group:has(.pos-pick) { grid-column: 1 / -1; }
+        .theme-btn { gap: 6px; padding-inline: 10px; }
         .toggle input[type="checkbox"] { height: 24px; width: 40px; }
         .toggle input[type="checkbox"]::after { height: 18px; width: 18px; }
         .more > summary { min-height: 32px; }
         details.more > summary { display: flex; }
         .toggle-hint, .cost-kpi-sub { font-size: 13px; }
         .card:has(#geminiStrongModel) .more:has(.form-group.is-off) { display: none; }
-        @container (max-width: 340px) { .form-grid { grid-template-columns: minmax(0, 1fr); } }
+        .save-feedback[data-state="error"] > svg { display: none; }
+        .nav-tab.active, .nav-about.active { color: var(--primary); background: color-mix(in srgb, var(--primary-light) 78%, var(--bg-page)); }
+        .ready-chip:hover .ready-name { text-decoration: underline; text-underline-offset: 3px; }
+        .sheet .card { padding-block: 20px; }
+        .pos-pick-btn[aria-pressed="true"] { color: var(--primary); }
+        .editor .color-palette { gap: 14px; padding-inline: 4px; }
+        .form-select option, .form-select optgroup { color: var(--text-main); background-color: var(--bg-card); }
+        .preview-stack { container-type: inline-size; }
+        .preview-meta, .type-head, .scene-row { min-width: 0; }
+        @container (max-width: 394px) {
+            .preset-row button { flex-direction: column; gap: 4px; }
+            .scene-row > span { display: none; }
+            .scene { flex: 1 0 auto; padding-inline: 6px; }
+            .sheet .size-picker { grid-template-columns: 36px minmax(0,1fr) 36px; }
+        }
+        @media (max-height: 684px) { .preview-stack { position: static; } }
+        @media (max-width: 880px) {
+            .theme-btn span { display: none; }
+            .theme-btn { padding-inline: 8px; min-width: 34px; }
+        }
+        @media (max-width: 390px) {
+            .brand-title { line-height: 1.2; }
+            .brand-icon { display: none; }
+            .scene-row > span { display: none; }
+            .cinema { padding: 10px; }
+        }
+        @media (forced-colors: active) {
+            .scene[aria-pressed="true"], .preset-row button[aria-pressed="true"] { outline: 2px solid Highlight; }
+            .form-select { padding-right: 4px; }
+        }
+        @container (max-width: 396px) { .form-grid { grid-template-columns: minmax(0, 1fr); } }
         @media (max-width: 1080px) {
             .editor { grid-template-columns: minmax(0, 1fr); gap: 16px; }
             .preview-stack, .editor .sheet { position: static; grid-column: auto; grid-row: auto; }
             .preview-stack { gap: 12px; }
-            .preview-container { aspect-ratio: auto; height: 232px; }
-            .preview-actions { justify-content: flex-start; }
+            #studioStage .preview-container { aspect-ratio: auto; height: clamp(196px, 34vw, 316px); }
+            .studio-presets { padding-top: 12px; }
             .layout-main { grid-template-columns: 192px minmax(0, 1fr); gap: 24px; }
             .header-content, .layout-main { width: calc(100% - 40px); }
         }
@@ -396,8 +500,10 @@
             .card { padding-block: 16px; }
         }
         @media (max-width: 620px) {
+            .theme-btn span { display: none; }
+            .theme-btn { min-width: 32px; }
             .header-content { flex-wrap: wrap; gap: 8px; padding-block: 12px; }
-            .brand { flex: 1; min-width: max-content; }
+            .brand { flex: 1; min-width: min-content; gap: 8px; }
             .brand-sub, .finder-btn span { display: none; }
             .finder-btn { padding: 8px; border: 1px solid var(--border); }
             .theme-btn, .mode-btn { padding: 4px 8px; }
@@ -408,13 +514,15 @@
             .sc-label { flex-basis: 100%; }
             .input-row { flex-wrap: wrap; }
             .input-row .form-input { flex: 1 1 170px; }
-            .preview-container { height: 196px; }
+            .type-head, .studio-presets .preset-label { margin-bottom: 12px; }
             .preview-meta { flex-wrap: wrap; }
             .finder { margin-top: 4dvh; }
         }
         @media (max-width: 420px) {
-            .theme-pick { width: 100%; }
+            .theme-pick { width: auto; }
             .theme-btn { flex: 1; }
+            .brand-title { font-size: 15px; }
+            .brand-icon { width: 30px; height: 30px; }
             .app-header { position: static; }
             .secondary-nav button svg { display: none; }
             .secondary-nav button { padding-inline: 4px; }
@@ -461,9 +569,9 @@
                 <span>Tìm cài đặt</span><kbd id="finderKey" aria-hidden="true">Ctrl K</kbd>
             </button>
             <div class="theme-pick" role="group" aria-label="Giao diện sáng tối">
-                <button type="button" class="theme-btn" data-theme-set="light" title="Luôn dùng giao diện sáng">Sáng</button>
-                <button type="button" class="theme-btn" data-theme-set="dark" title="Luôn dùng giao diện tối">Tối</button>
-                <button type="button" class="theme-btn" data-theme-set="auto" title="Theo cài đặt sáng/tối của máy">Theo máy</button>
+                <button type="button" class="theme-btn" data-theme-set="light" title="Luôn dùng giao diện sáng" aria-label="Sáng"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><span>Sáng</span></button>
+                <button type="button" class="theme-btn" data-theme-set="dark" title="Luôn dùng giao diện tối" aria-label="Tối"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20.9 13A9 9 0 0 1 11 3a9 9 0 1 0 9.9 10Z"/></svg><span>Tối</span></button>
+                <button type="button" class="theme-btn" data-theme-set="auto" title="Theo cài đặt sáng/tối của máy" aria-label="Theo máy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3.5h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1ZM12 17v3m-4 0h8"/></svg><span>Theo máy</span></button>
             </div>
         </div>
     </header>
@@ -500,6 +608,7 @@
             <div class="section-head">
                 <h2 id="panelTitle" tabindex="-1">Phụ đề</h2>
                 <div class="save-feedback" id="saveFeedback">
+                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 18H6a4 4 0 0 1-.5-8 7 7 0 0 1 13-1 5 5 0 0 1-.5 9h-1M9 15l2 2 4-4"/></svg>
                     <span id="saveStatus" role="status" aria-live="polite" aria-atomic="true">Tự động lưu</span>
                     <button type="button" class="text-btn" id="retrySave" hidden>Thử lại</button>
                 </div>
@@ -510,61 +619,104 @@
                 <div class="editor">
                     <div class="preview-stack">
                         <div class="preview-meta">
-                            <strong>Xem trước</strong>
-                            <span id="previewDubBadge" hidden></span>
+                            <h3>Xem trước</h3>
+                            <button type="button" id="zoomPreview" class="quiet" aria-haspopup="dialog" aria-controls="cinema">
+                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+                                Phóng to
+                            </button>
                         </div>
-                        <div class="preview-container" id="previewContainer">
-                            <div class="preview-subtitle-box" id="previewBox"><span class="orig-line" id="previewOrigLine" style="display: none;">But for me personally, the most important thing is consistency.</span><span class="vi-line" id="previewViLine">Nhưng với cá nhân tôi,<br>điều quan trọng nhất là sự nhất quán.</span></div>
+                        <div id="studioStage">
+                            <div id="previewSurface">
+                                <div class="preview-container" id="previewContainer">
+                                    <div class="preview-subtitle-box" id="previewBox">
+                                        <span class="orig-line" lang="en" id="previewOrigLine" style="display: none;">A veil of mist still hangs over the lake.</span>
+                                        <span class="vi-line" id="previewViLine">Làn sương mỏng vẫn phủ trên mặt hồ.</span>
+                                    </div>
+                                </div>
+                                <div class="scene-row" role="group" aria-label="Nền xem thử, không ảnh hưởng đến video">
+                                    <span>Thử trên nền</span>
+                                    <button type="button" class="scene" id="sceneLake" aria-pressed="true">Phong cảnh</button>
+                                    <button type="button" class="scene" id="sceneLight" aria-pressed="false">Sáng</button>
+                                    <button type="button" class="scene" id="sceneDark" aria-pressed="false">Tối</button>
+                                </div>
+                            </div>
                         </div>
                         <div class="segmented-control" role="group" aria-label="Nội dung phụ đề">
                             <button type="button" id="subModeSingle" class="mode-btn active" aria-pressed="true">Chỉ bản dịch</button>
                             <button type="button" id="subModeDual" class="mode-btn" aria-pressed="false">Song ngữ</button>
                         </div>
                         <div class="field-hint warn" id="legibilityHint" role="status" hidden></div>
-                        <div class="preview-actions">
-                            <button type="button" class="text-btn" id="resetDefaultBtn">Đặt lại kiểu phụ đề</button>
-                            <button type="button" class="text-btn" id="undoStyle" hidden>Hoàn tác</button>
+                        <div class="studio-presets">
+                            <div class="preset-label">
+                                <h3 id="presetTitle">Kiểu có sẵn</h3>
+                                <button type="button" class="text-btn" id="undoStyle" hidden>Hoàn tác</button>
+                            </div>
+                            <div class="preset-row" role="group" aria-labelledby="presetTitle">
+                                <button type="button" id="styleCinema" aria-label="Điện ảnh" aria-pressed="false" title="Chữ trắng có viền, không nền"><span aria-hidden="true">Aa</span>Điện ảnh</button>
+                                <button type="button" id="styleFocus" aria-label="Dễ đọc" aria-pressed="false" title="Chữ trắng trên nền đen đậm"><span aria-hidden="true">Aa</span>Dễ đọc</button>
+                                <button type="button" id="styleWarm" aria-label="Vàng ấm" aria-pressed="false" title="Chữ vàng nhạt trên nền xanh đen"><span aria-hidden="true">Aa</span>Vàng ấm</button>
+                            </div>
+                            <p id="styleNotice" role="status"></p>
                         </div>
+                        <button type="button" id="previewDubLink" class="quiet" hidden>
+                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"><path d="M3 10v4m5-9v14m5-17v20m5-16v12m4-8v4"/></svg>
+                            <span id="previewDubBadge" hidden></span>
+                            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+                        </button>
                     </div>
                     <div class="sheet">
                         <div class="card">
-                            <h3 class="card-title">Kiểu chữ</h3>
+                            <div class="type-head"><h3 class="card-title">Kiểu chữ</h3><button type="button" class="quiet" id="resetDefaultBtn" title="Đặt lại kiểu phụ đề" aria-label="Đặt lại kiểu phụ đề"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3.2 10a9 9 0 1 1 .8 6"/></svg>Đặt lại</button></div>
                             <div class="form-grid">
                                 <div class="form-group">
                                     <label class="form-label" for="subFontFamily">Phông chữ</label>
-                                    <select id="subFontFamily" class="form-select"></select>
-                                    <div class="field-hint" id="fontStatus">Phông web được tải kèm bộ dấu tiếng Việt khi bạn chọn.</div>
+                                    <select id="subFontFamily" class="form-select" aria-describedby="fontStatus"></select>
+                                    <div class="field-hint" role="status" id="fontStatus"></div>
                                 </div>
                                 <div class="form-group">
                                     <label class="form-label" for="subFontSize">Cỡ chữ</label>
-                                    <select id="subFontSize" class="form-select">
-                                        <option value="60">60%</option>
-                                        <option value="70">70%</option>
-                                        <option value="80">80%</option>
-                                        <option value="90">90%</option>
-                                        <option value="100" selected>100% (Khuyên dùng)</option>
-                                        <option value="110">110%</option>
-                                        <option value="120">120%</option>
-                                        <option value="130">130%</option>
-                                        <option value="140">140%</option>
-                                        <option value="150">150%</option>
-                                        <option value="170">170%</option>
-                                        <option value="190">190%</option>
-                                        <option value="210">210%</option>
-                                        <option value="240">240%</option>
-                                        <option value="270">270%</option>
+                                    <div class="size-picker">
+                                        <button type="button" id="smallerSize" title="Giảm cỡ chữ" aria-label="Giảm cỡ chữ"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></button>
+                                        <select id="subFontSize" class="form-select" title="Cỡ chữ khuyên dùng là 100%">
+                                            <option value="50">50%</option>
+                                            <option value="60">60%</option>
+                                            <option value="70">70%</option>
+                                            <option value="80">80%</option>
+                                            <option value="90">90%</option>
+                                            <option value="100" selected>100%</option>
+                                            <option value="110">110%</option>
+                                            <option value="120">120%</option>
+                                            <option value="130">130%</option>
+                                            <option value="140">140%</option>
+                                            <option value="150">150%</option>
+                                            <option value="160">160%</option>
+                                            <option value="170">170%</option>
+                                            <option value="180">180%</option>
+                                            <option value="190">190%</option>
+                                            <option value="200">200%</option>
+                                            <option value="210">210%</option>
+                                            <option value="220">220%</option>
+                                            <option value="230">230%</option>
+                                            <option value="240">240%</option>
+                                            <option value="250">250%</option>
+                                            <option value="260">260%</option>
+                                            <option value="270">270%</option>
+                                            <option value="280">280%</option>
+                                            <option value="290">290%</option>
+                                            <option value="300">300%</option>
                                     </select>
-                                    <div class="field-hint">Co giãn theo khung video, không tràn dòng.</div>
+                                        <button type="button" id="largerSize" title="Tăng cỡ chữ" aria-label="Tăng cỡ chữ"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14"/></svg></button>
+                                    </div>
                                 </div>
                                 <div class="form-group form-wide">
-                                    <span class="form-label">Màu chữ</span>
+                                    <span class="form-label">Màu chữ <span class="color-name" id="selectedColor"></span></span>
                                     <div class="color-palette" id="fontColorPalette" role="group" aria-label="Màu chữ">
                                         <button type="button" class="color-dot active" style="background:#ffffff;" data-color="#ffffff" title="Trắng" aria-label="Trắng" aria-pressed="true"></button>
                                         <button type="button" class="color-dot" style="background:#ffeb3b;" data-color="#ffeb3b" title="Vàng tươi" aria-label="Vàng tươi" aria-pressed="false"></button>
                                         <button type="button" class="color-dot" style="background:#00e5ff;" data-color="#00e5ff" title="Xanh ngọc" aria-label="Xanh ngọc" aria-pressed="false"></button>
                                         <button type="button" class="color-dot" style="background:#69f0ae;" data-color="#69f0ae" title="Xanh lá" aria-label="Xanh lá" aria-pressed="false"></button>
                                         <button type="button" class="color-dot" style="background:#ff9800;" data-color="#ff9800" title="Cam" aria-label="Cam" aria-pressed="false"></button>
-                                        <button type="button" class="color-dot" style="background:#000000; border: 1px solid #94a3b8;" data-color="#000000" title="Đen" aria-label="Đen" aria-pressed="false"></button>
+                                        <button type="button" class="color-dot" style="background:#000000;" data-color="#000000" title="Đen" aria-label="Đen" aria-pressed="false"></button>
                                         <div class="color-dot-custom" id="fontColorCustom" title="Chọn màu tùy ý">
                                             <input type="color" id="subFontColorPicker" aria-label="Chọn màu chữ tùy ý" value="#ffffff">
                                         </div>
@@ -572,7 +724,7 @@
                                 </div>
                             </div>
                             <details class="more">
-                                <summary>Độ đậm, viền chữ, giãn dòng</summary>
+                                <summary>Độ đậm, viền và giãn dòng</summary>
                                 <div class="form-grid">
                                     <div class="form-group">
                                         <label class="form-label" for="subFontWeight">Độ đậm</label>
@@ -589,7 +741,7 @@
                                         <label class="form-label" for="subLineHeight">Giãn dòng</label>
                                         <select id="subLineHeight" class="form-select">
                                             <option value="1.25">Gọn (1,25)</option>
-                                            <option value="1.38" selected>Chuẩn cho dấu tiếng Việt (1,38)</option>
+                                            <option value="1.38" selected>Chuẩn (1,38)</option>
                                             <option value="1.5">Thoáng (1,5)</option>
                                         </select>
                                     </div>
@@ -616,9 +768,9 @@
                                     <select id="subOrigScale" class="form-select">
                                         <option value="65">65%</option>
                                         <option value="72">72%</option>
-                                        <option value="80" selected>80% (Khuyên dùng)</option>
+                                        <option value="80" selected>80%</option>
                                         <option value="90">90%</option>
-                                        <option value="100">100% (Bằng dòng chính)</option>
+                                        <option value="100">100%</option>
                                     </select>
                                 </div>
                                 <div class="form-group">
@@ -646,8 +798,8 @@
                                     </select>
                                 </div>
                                 <div class="form-group">
-                                    <label class="form-label" for="subOffset">Khoảng cách lề <span class="value-pill" id="subOffsetVal">1%</span></label>
-                                    <input type="range" id="subOffset" class="form-slider" min="0" max="20" value="1">
+                                    <label class="form-label" for="subOffset">Cách mép video <span class="value-pill" id="subOffsetVal">1%</span></label>
+                                    <input type="range" id="subOffset" class="form-slider" min="0" max="40" value="1">
                                 </div>
                                 <div class="form-group">
                                     <label class="form-label" for="subBgColor">Màu nền</label>
@@ -659,7 +811,7 @@
                                     </select>
                                 </div>
                                 <div class="form-group">
-                                    <label class="form-label" for="subBgOpacity">Độ đậm của nền <span class="value-pill" id="subBgOpacityVal">75%</span></label>
+                                    <label class="form-label" for="subBgOpacity">Độ đậm nền <span class="value-pill" id="subBgOpacityVal">75%</span></label>
                                     <input type="range" id="subBgOpacity" class="form-slider" min="0" max="100" step="5" value="75">
                                 </div>
                                 <div class="form-group">
@@ -1012,7 +1164,7 @@
                 <div class="card">
                     <div class="card-header">
                         <h3 class="card-title">Thông tin phiên bản</h3>
-                        <span class="header-badge" title="Cập nhật lúc 01:52 02/01/2027">Phiên bản v3.5.3 · cập nhật 01:52 02/01/2027</span>
+                        <span class="header-badge" title="Cập nhật lúc 02:18 02/01/2027">Phiên bản v3.5.4 · cập nhật 02:18 02/01/2027</span>
                         <p class="card-desc" id="historySummary">Mỗi bản ghi rõ đã sửa gì, kèm số đo trước và sau.</p>
                     </div>
                     <div class="form-group">
@@ -1024,6 +1176,14 @@
 
         </section>
     </main>
+
+    <dialog class="cinema" id="cinema" aria-labelledby="cinemaTitle">
+        <div class="preview-meta">
+            <h2 id="cinemaTitle">Xem thử phụ đề</h2>
+            <button type="button" id="closeCinema" class="quiet" autofocus>Đóng <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
+        <div id="cinemaStage"></div>
+    </dialog>
 
     <dialog id="settingsFinder" class="finder" aria-labelledby="finderTitle">
         <div class="finder-row">

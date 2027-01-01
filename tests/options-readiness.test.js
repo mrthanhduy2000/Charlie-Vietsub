@@ -521,3 +521,92 @@ test("Gemini readiness only covers the current key and selected model", async t 
     assert.equal(get("readyGemini").dataset.state, "warn");
     assert.equal(get("testAiKeyBtn").getAttribute("aria-busy"), "false");
 });
+
+
+test("font labels fit the picker and every size step has a distinct preview", async t => {
+    const page = runOptionsPage({ subStyle: { fontFamily: "lexend", fontSize: 60 } });
+    t.after(page.close);
+    await page.ready();
+    const get = id => page.sandbox.document.getElementById(id);
+    const fonts = get("subFontFamily").children.flatMap(group => group.options);
+    assert.equal(fonts.find(option => option.value === "lexend").textContent, "Lexend");
+    assert.ok(fonts.every(option => option.textContent.length <= 16));
+    assert.match(get("subFontFamily").title, /Lexend/);
+    const previewSize = () => Number.parseFloat(get("previewBox").style.fontSize);
+    const samples = [previewSize()];
+    for (let i = 0; i < 6; i++) {
+        get("largerSize").fire("click");
+        samples.push(previewSize());
+    }
+    assert.ok(samples.slice(1).every((n, i) => n > samples[i]));
+    await settled();
+    assert.equal(page.patches.length, 1);
+    assert.deepEqual(Object.keys(page.patches[0].subStyle), ["fontSize"]);
+    assert.equal(page.patches[0].subStyle.fontSize, 120);
+    for (let i = 0; i < 9; i++) get("smallerSize").fire("click");
+    assert.equal(get("subFontSize").value, "50");
+    assert.equal(get("smallerSize").disabled, true);
+    get("subFontSize").value = "300";
+    get("subFontSize").fire("change");
+    assert.equal(get("largerSize").disabled, true);
+});
+
+test("preview scenes and expanding the sample never edit subtitle settings", async t => {
+    const page = runOptionsPage();
+    t.after(page.close);
+    await page.ready();
+    const get = id => page.sandbox.document.getElementById(id);
+    const modal = get("cinema");
+    modal.showModal = () => { modal.open = true; };
+    modal.close = () => { modal.open = false; modal.fire("close"); };
+    get("sceneLight").fire("click");
+    assert.equal(get("previewContainer").dataset.scene, "light");
+    get("zoomPreview").fire("click");
+    assert.ok(modal.open);
+    assert.equal(get("cinemaStage").children.at(-1), get("previewSurface"));
+    get("sceneDark").fire("click");
+    get("closeCinema").fire("click");
+    assert.equal(get("studioStage").children.at(-1), get("previewSurface"));
+    assert.equal(page.sandbox.document.activeElement, get("zoomPreview"));
+    assert.equal(get("sceneLight").getAttribute("aria-pressed"), "false");
+    assert.equal(get("sceneDark").getAttribute("aria-pressed"), "true");
+    get("previewDubLink").fire("click");
+    assert.equal(page.sandbox.document.activeElement, get("dubLocalVoice"));
+    await settled();
+    assert.equal(page.patches.length, 0);
+});
+
+test("a preset and undo preserve language order, voice, original text and custom dimensions", async t => {
+    const start = { fontColor: "#ff9800", fontFamily: "lexend", position: "top", offset: 9, fontSize: 137, origScale: 90 };
+    const page = runOptionsPage({ subStyle: start, dualMode: true, originalFirst: true, dubLocalVoice: "Kim Thanh" });
+    t.after(page.close);
+    await page.ready();
+    const get = id => page.sandbox.document.getElementById(id);
+    get("styleWarm").setAttribute("aria-label", "Vàng ấm");
+    get("styleWarm").fire("click");
+    assert.equal(get("styleWarm").getAttribute("aria-pressed"), "true");
+    assert.match(get("styleNotice").textContent, /Vàng ấm/);
+    await settled();
+    get("styleWarm").fire("click");
+    await settled();
+    assert.equal(page.patches.length, 1);
+    assert.equal(page.patches[0].subStyle.fontColor, "#ffe39a");
+    get("undoStyle").fire("click");
+    await settled();
+    assert.equal(page.patches.length, 2);
+    assert.equal(page.patches[1].subStyle.fontColor, "#ff9800");
+    assert.equal(page.sandbox.document.activeElement, get("styleWarm"));
+    assert.equal(get("undoStyle").hidden, true);
+    for (const patch of page.patches) {
+        assert.deepEqual(Object.keys(patch), ["subStyle"]);
+        for (const k of Object.keys(start)) if (k !== "fontColor") assert.ok(!(k in patch.subStyle));
+    }
+    assert.equal(get("subModeDual").getAttribute("aria-pressed"), "true");
+    assert.equal(get("previewOrigLine").style.order, "0");
+    assert.equal(get("subFontSize").value, "137");
+    assert.equal(get("subFontFamily").value, "lexend");
+    get("styleCinema").fire("click");
+    assert.equal(get("subBgOpacity").value, 0);
+    get("styleFocus").fire("click");
+    assert.equal(get("subBgOpacity").value, 90);
+});

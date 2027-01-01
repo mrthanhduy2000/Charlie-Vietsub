@@ -15,6 +15,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     const foldText = text => String(text || "").toLowerCase().normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").trim();
     const destinations = [
+        ["tab-subtitle", "zoomPreview", "Phóng to phụ đề mẫu", "xem trước phóng to thử nền"],
+        ["tab-subtitle", "styleCinema", "Kiểu có sẵn", "điện ảnh vàng ấm dễ đọc mẫu"],
         ["tab-subtitle", "subModeDual", "Song ngữ", "bản dịch hai dòng gốc tiếng Anh"],
         ["tab-subtitle", "subFontSize", "Cỡ chữ", "kích thước to nhỏ"],
         ["tab-subtitle", "subFontFamily", "Phông chữ", "font kiểu chữ"],
@@ -167,9 +169,10 @@ document.addEventListener("DOMContentLoaded", async () => {
             for (const f of S.FONTS.filter(test)) {
                 const o = document.createElement("option");
                 o.value = f.id;
-                o.textContent = f.label;
+                o.textContent = f.family || "Hệ thống";
+                o.title = f.label;
                 if (f.local && !S.isLocalFontAvailable(document, f.family)) {
-                    o.textContent += " (máy này không có)";
+                    o.title += " (máy này không có)";
                 }
                 og.appendChild(o);
             }
@@ -180,7 +183,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         for (const k of S.STROKES) {
             const o = document.createElement("option");
             o.value = k.id;
-            o.textContent = k.label;
+            o.textContent = k.label.split(" (")[0];
+            o.title = k.label;
             subStrokeStyle.appendChild(o);
         }
     }
@@ -206,7 +210,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     });
 
-    const PREVIEW_VI = "Nhưng với cá nhân tôi, điều quan trọng nhất là sự nhất quán.";
+    const PREVIEW_VI = "Làn sương mỏng vẫn phủ trên mặt hồ.";
 
     function setLines(el, lines) {
         el.replaceChildren();
@@ -216,12 +220,87 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
-    // Kiểm tra phông thật sự hiển thị được, báo rõ cho người dùng
+    // A preset only touches appearance. Keep fonts, size, position and both language choices.
+    const presetBase = { fontColor: "#ffffff", strokeColor: "#000000", bgColor: "#000000" };
+    const looks = [
+        [$("styleCinema"), { ...presetBase, fontWeight: "500", strokeStyle: "thin", bgOpacity: 0 }],
+        [$("styleFocus"), { ...presetBase, fontWeight: "700", strokeStyle: "none", bgOpacity: 90 }],
+        [$("styleWarm"), { ...presetBase, fontColor: "#ffe39a", fontWeight: "600", strokeStyle: "shadow", bgColor: "#0f172a", bgOpacity: 80 }]
+    ];
+    const notice = $("styleNotice");
+    const activeLook = (style, attributes) => Object.entries(attributes).every(([key, value]) => value === style[key]);
+    function reflectStyle(style) {
+        for (const [button, patch] of looks) {
+            button.setAttribute("aria-pressed", String(activeLook(style, patch)));
+        }
+        $("smallerSize").disabled = style.fontSize <= 50;
+        $("largerSize").disabled = style.fontSize >= 300;
+        updateRange(subBgOpacity);
+        updateRange(subOffset);
+    }
+    function updateRange(slider) {
+        if (!slider) return;
+        const min = Number(slider.min || 0), max = Number(slider.max || 100);
+        const percent = (Number(slider.value) - min) * 100 / (max - min);
+        slider.style.setProperty?.("--fill", Math.max(0, Math.min(100, percent)) + "%");
+        slider.setAttribute("aria-valuetext", slider.value + "%");
+    }
+    function stepSize(step) {
+        const next = Math.max(50, Math.min(300, Number(currentStyle.fontSize) + step));
+        if (next === currentStyle.fontSize) return;
+        clearStyleUndo();
+        currentStyle.fontSize = next;
+        subFontSize.value = String(next);
+        if (subFontSize.value !== String(next)) populateStyleInputs();
+        else updatePreview();
+        scheduleSave();
+    }
+    $("smallerSize").addEventListener("click", () => stepSize(-10));
+    $("largerSize").addEventListener("click", () => stepSize(10));
+    let undoTarget = resetDefaultBtn;
+    for (const [button, patch] of looks) {
+        button.addEventListener("click", () => {
+            if (activeLook(currentStyle, patch)) return;
+            previousStyle = { ...currentStyle };
+            currentStyle = { ...currentStyle, ...patch };
+            undoTarget = button;
+            undoStyle.hidden = false;
+            notice.textContent = "Đã áp dụng kiểu " + button.getAttribute("aria-label") + ".";
+            populateStyleInputs();
+            scheduleSave();
+        });
+    }
+
+    // Keep the same preview node and scene when zooming. These controls never write settings.
+    const cinema = $("cinema"), stage = $("studioStage"), surface = $("previewSurface");
+    const sceneChoices = [["sceneLake", "lake"], ["sceneLight", "light"], ["sceneDark", "dark"]];
+    for (const [id, scene] of sceneChoices) {
+        $(id).addEventListener("click", () => {
+            $("previewContainer").dataset.scene = scene;
+            for (const [other] of sceneChoices) $(other).setAttribute("aria-pressed", String(other === id));
+        });
+    }
+    $("zoomPreview").addEventListener("click", () => {
+        if (cinema.open) return;
+        $("cinemaStage").appendChild(surface);
+        cinema.showModal();
+        queuePreview();
+    });
+    $("closeCinema").addEventListener("click", () => cinema.close());
+    cinema.addEventListener("close", () => {
+        stage.appendChild(surface);
+        queuePreview();
+        $("zoomPreview").focus({ preventScroll: true });
+    });
+    let lastWrap = "";
+    let previewFrame = 0;
+
     let fontCheckSeq = 0;
     function refreshFontStatus() {
         if (!fontStatus) return;
         const f = S.getFont(currentStyle.fontFamily);
         const seq = ++fontCheckSeq;
+        subFontFamily.title = f.label;
         if (f.stack) {
             fontStatus.className = "field-hint ok";
             fontStatus.textContent = "Dùng phông hệ thống.";
@@ -231,6 +310,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         fontStatus.textContent = f.web ? "Đang tải phông tiếng Việt…" : "Đang kiểm tra phông trên máy...";
         S.ensureFont(document, f.id, currentStyle.fontWeight).then(ok => {
             if (seq !== fontCheckSeq) return;
+            lastWrap = "";
             if (ok) {
                 fontStatus.className = "field-hint ok";
                 fontStatus.textContent = f.web
@@ -239,8 +319,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             } else {
                 fontStatus.className = "field-hint warn";
                 fontStatus.textContent = f.web
-                    ? `⚠ Không tải được "${f.family}" (mạng hoặc trang chặn). Phụ đề vẫn hiển thị bằng phông dự phòng đủ dấu tiếng Việt.`
-                    : `⚠ Máy này không có "${f.family}", phụ đề sẽ dùng phông dự phòng. Nên chọn một phông web ở nhóm trên.`;
+                    ? `Chưa tải được ${f.family}. Đang dùng phông dự phòng. Hãy kiểm tra mạng hoặc chọn phông trên máy.`
+                    : `Máy thiếu ${f.family}. Đang dùng phông dự phòng. Bạn có thể chọn phông khác.`;
             }
             updatePreview();
         });
@@ -251,6 +331,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!previewBox) return;
         const s = S.normalizeStyle(currentStyle);
 
+        reflectStyle(s);
         // 1. Mode (Single vs Dual)
         const dual = s.mode === "dual";
         subModeDual.classList.toggle("active", dual);
@@ -266,23 +347,28 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (legib) {
             const issue = S.legibilityIssue(s);
             legib.hidden = !issue;
-            legib.textContent = issue ? "⚠ " + issue.message : "";
+            legib.textContent = issue ? issue.message : "";
         }
 
         // 2. Position & Offset
         subOffsetVal.textContent = `${s.offset}%`;
+        const container = previewBox.parentElement;
+        const width = container?.clientWidth || 0;
+        const margin = Math.round(Math.max(10, width * 0.035));
         if (s.position === "top") {
-            previewBox.style.top = `calc(${s.offset}% + 38px)`;
+            previewBox.style.top = `calc(${s.offset}% + ${margin}px)`;
             previewBox.style.bottom = "auto";
         } else {
-            previewBox.style.bottom = `calc(${s.offset}% + 36px)`;
+            previewBox.style.bottom = `calc(${s.offset}% + ${margin}px)`;
             previewBox.style.top = "auto";
         }
 
         // 3. Typography: dùng đúng hàm như trên trang video
         previewBox.style.fontFamily = S.fontStack(s.fontFamily);
         previewBox.style.fontWeight = s.fontWeight;
-        const fontPx = Math.max(12, 15.5 * S.sizeFactor(s.fontSize));
+        // The video player has a safety floor. The editor must still distinguish small sizes.
+        const referenceWidth = Math.max(800, width);
+        const fontPx = referenceWidth * 0.026 * S.sizeFactor(s.fontSize);
         previewBox.style.fontSize = fontPx.toFixed(1) + "px";
         previewBox.style.lineHeight = String(s.lineHeight);
         previewBox.style.textShadow = S.textShadow(s);
@@ -299,24 +385,24 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Ngắt dòng bằng chính thuật toán tiếng Việt của tiện ích; nếu khung xem
         // trước hẹp hơn dòng thì ngắt lại theo cú pháp (như trên YouTube), không
         // để trình duyệt tự xuống dòng tạo từ mồ côi.
-        let lines = SEG ? SEG.breakLines(PREVIEW_VI) : [PREVIEW_VI];
-        const container = previewBox.parentElement;
-        if (SEG && container?.clientWidth) {
-            const avail = container.clientWidth * 0.86 - fontPx * 1.6;
-            const ctx = (updatePreview._ctx = updatePreview._ctx || document.createElement("canvas").getContext("2d"));
-            ctx.font = `${s.fontWeight} ${fontPx}px ${S.fontStack(s.fontFamily)}`;
-            let widest = 0, widestLen = 1;
-            for (const l of lines) {
-                const w = ctx.measureText(l).width;
-                if (w > widest) { widest = w; widestLen = l.length; }
+        const wrapKey = [width, s.fontFamily, fontPx, s.fontWeight, englishPrimary, s.origScale].join("|");
+        if (wrapKey !== lastWrap) {
+            const appearance = S.lineAppearance(s, englishPrimary);
+            const textPx = fontPx * appearance.scale;
+            let lines = SEG ? SEG.breakLines(PREVIEW_VI) : [PREVIEW_VI];
+            if (SEG && width) {
+                const available = width * .9 - fontPx * 1.44;
+                const ctx = updatePreview._ctx ||= document.createElement("canvas").getContext("2d");
+                ctx.font = (englishPrimary ? 400 : s.fontWeight) + " " + textPx + "px " + S.fontStack(s.fontFamily);
+                const ratio = Math.max(...lines.map(line => ctx.measureText(line).width / Math.max(1, available)));
+                if (ratio > 1) {
+                    const maxLineChars = Math.max(10, Math.floor(Math.max(...lines.map(line => line.length)) / ratio));
+                    lines = SEG.breakLines(PREVIEW_VI, { maxLineChars, maxLines: 4 });
+                }
             }
-            if (widest > avail) {
-                const maxChars = Math.max(12, Math.floor(avail / (widest / widestLen)) - 1);
-                lines = SEG.breakLines(PREVIEW_VI, { maxLineChars: maxChars, maxLines: 4 });
-            }
+            setLines(previewViLine, lines);
+            lastWrap = wrapKey;
         }
-        previewViLine.style.whiteSpace = "normal";
-        setLines(previewViLine, lines);
 
         // 4. Background & Border
         previewBox.style.backgroundColor = S.backgroundColor(s);
@@ -324,7 +410,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Fit the sample as a whole even at the largest bilingual type setting.
         // This affects only the preview, never the viewer's chosen size on video.
         if (container?.clientWidth) {
-            const usable = container.clientHeight * (1 - s.offset / 100) - 48;
+            const usable = container.clientHeight * (1 - s.offset / 100) - margin - 8;
             const scale = Math.min(1, Math.max(1, usable) / Math.max(previewBox.offsetHeight, 1));
             previewBox.style.transformOrigin = s.position === "top" ? "top center" : "bottom center";
             previewBox.style.transform = "translateX(-50%) scale(" + scale + ")";
@@ -374,7 +460,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         el.addEventListener(evt, () => {
             currentStyle[key] = parse(el.value);
             if (after) after();
-            updatePreview();
+            if (evt === "input") queuePreview();
+            else updatePreview();
         });
     };
 
@@ -403,16 +490,20 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!fontColorPalette) return;
         const c = String(color || "").toLowerCase();
         let preset = false;
+        let label = c.toUpperCase();
         fontColorPalette.querySelectorAll(".color-dot").forEach(d => {
             const on = d.dataset.color.toLowerCase() === c;
             d.classList.toggle("active", on);
             d.setAttribute("aria-pressed", String(on));
+            if (on) label = d.getAttribute("aria-label");
             preset = preset || on;
         });
+        $("selectedColor").textContent = label;
         // the wheel wears the viewer's own colour while it is the one in use
         if (fontColorCustom) {
             fontColorCustom.classList.toggle("active", !preset && !!c);
             fontColorCustom.style.background = !preset && c ? c : "";
+            if (!preset && /^#[0-9a-f]{6}$/.test(c)) fontColorCustom.style.setProperty?.("--check", S.contrastRatio(c, "#ffffff") >= 4.5 ? "#ffffff" : "#111111");
         }
     }
 
@@ -439,6 +530,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let previousStyle = null;
     function clearStyleUndo() {
         previousStyle = null;
+        notice.textContent = "";
         undoStyle.hidden = true;
     }
     // An intervening edit from this page or another surface takes priority.
@@ -453,13 +545,15 @@ document.addEventListener("DOMContentLoaded", async () => {
         currentStyle = previousStyle;
         clearStyleUndo();
         populateStyleInputs();
-        resetDefaultBtn.focus();
+        undoTarget.focus();
         scheduleSave();
     });
     if (resetDefaultBtn) {
         resetDefaultBtn.addEventListener("click", () => {
             if (confirm("Khôi phục kiểu phụ đề về cấu hình mặc định?")) {
                 previousStyle = { ...currentStyle };
+                undoTarget = resetDefaultBtn;
+                notice.textContent = "Đã đặt lại kiểu phụ đề.";
                 undoStyle.hidden = false;
                 currentStyle = { ...defaultSubStyle };
                 populateStyleInputs();
@@ -470,7 +564,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     populateStyleInputs();
-    let previewFrame = 0;
     function queuePreview() {
         if (previewFrame || !$("tab-subtitle").classList.contains("active")) return;
         if (!window.requestAnimationFrame) return updatePreview();
@@ -1349,7 +1442,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (!slider || !label) return;
         slider.value = Math.round(val * 100);
         label.textContent = `${slider.value}%`;
-        slider.addEventListener("input", () => { label.textContent = `${slider.value}%`; });
+        updateRange(slider);
+        slider.addEventListener("input", () => { updateRange(slider); label.textContent = `${slider.value}%`; });
     };
     bindPct(duckSlider, duckValue, dubSaved.dubDuck);
     bindPct(volSlider, volValue, dubSaved.dubVolume);
@@ -1518,7 +1612,11 @@ document.addEventListener("DOMContentLoaded", async () => {
                 : ((localVoiceSel && localVoiceSel.value) || COST.LOCAL_TTS.defaultVoice);
         badge.textContent = `Lồng tiếng: ${giong}`;
         badge.hidden = !on;
+        $("previewDubLink").hidden = !on;
     }
+    $("previewDubLink").addEventListener("click", () => {
+        goToSetting({ panel: "tab-dubbing", target: "dubLocalVoice" });
+    });
     [autoDubBox, providerSel, localVoiceSel, gVoiceSel, voiceSel].forEach(el => el && el.addEventListener("change", veNhanLongTieng));
     veNhanLongTieng();
 
@@ -1887,6 +1985,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         renderReadiness();
         renderGlossarySummary();
         renderGlossaryCustomStatus();
+        updateRange(duckSlider);
+        updateRange(volSlider);
         if (duckValue && duckSlider) duckValue.textContent = `${duckSlider.value}%`;
         if (volValue && volSlider) volValue.textContent = `${volSlider.value}%`;
     }
@@ -1904,6 +2004,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const inGlossary = ["glossaryFilter", "userKeep", "userNormalize"].includes(target);
         // Never turn on a provider, a paid feature or a glossary just to reveal a field.
         if (inGlossary && !enabledBox?.checked) control = enabledBox;
+        if (target === "dubLocalVoice" && control?.closest(".is-off")) control = providerSel || autoDubBox;
         if (control?.closest(".is-off")) {
             control = optUseAiBox;
             selectPanel("tab-gemini", false);
@@ -2039,7 +2140,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
     if (statusEl) {
-        statusEl.textContent = "Mọi thay đổi được tự lưu và áp dụng ngay";
+        statusEl.textContent = "Tự động lưu";
         statusEl.classList.add("show");
     }
 });

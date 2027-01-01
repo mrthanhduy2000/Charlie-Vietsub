@@ -4,6 +4,16 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.5.4", luc: "02/01/2027", ten: "Xem thử phụ đề trên nhiều nền và chọn nhanh kiểu chữ",
+            y: [
+                "Chọn Điện ảnh, Dễ đọc hoặc Vàng ấm rồi hoàn tác nếu cần. Giữ nguyên phông, cỡ chữ, vị trí và ngôn ngữ.",
+                "Xem thử trên cảnh hồ, nền sáng hoặc tối. Phóng to để kiểm tra dấu tiếng Việt và độ tương phản. Nút trừ và cộng chỉnh nhanh cỡ chữ.",
+                "Bảng điều khiển cho chọn dòng nào nằm trên, xem phần trăm đã dịch và mở nhanh phím tắt hoặc giọng đọc.",
+                "Bản chép lời đánh dấu cụm từ tìm thấy. Chọn Về hiện tại để theo dõi lại video. Có thể tua bài đọc bằng phím mũi tên và giữ Shift để tua chậm hơn.",
+                "Khi Chrome chưa lưu được khóa Gemini vừa kiểm tra, thử lưu lại mà không cần gửi lại cùng yêu cầu nếu khóa và mô hình vẫn giữ nguyên."
+            ]
+        },
+        {
             v: "3.5.3", luc: "02/01/2027", ten: "Điều khiển video nhanh hơn, tìm cài đặt theo tên",
             y: [
                 "Bảng điều khiển ưu tiên dịch, dừng và song ngữ. Khi dịch lại, bạn thấy trước cảnh báo chi phí. Mục Công cụ gom các thao tác ít dùng.",

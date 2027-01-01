@@ -14,22 +14,23 @@ function fakeDom(ids) {
         els[id] = {
             id, value: "", textContent: "", className: "", hidden: false, disabled: false, dataset: {},
             classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, contains(c) { return this._s.has(c); } },
-            addEventListener(t, fn) { listeners[t] = fn; }, focus() {}, listeners
+            addEventListener(t, fn) { listeners[t] = fn; }, focus() { this.focused = true; }, contains() { return false; }, listeners
         };
     }
     return els;
 }
 
 function run({ reply, stored = {}, writeError = false }) {
-    const els = fakeDom(["apiKey", "btnTest", "keyStatus", "stepKey", "voiceStatus", "voiceHelp", "voiceCmd", "stepVoice", "btnVoice", "stepper", "dotKey", "dotVoice"]);
+    const els = fakeDom(["apiKey", "btnTest", "keyStatus", "stepKey", "voiceStatus", "voiceHelp", "voiceCmd", "stepVoice", "btnVoice", "stepper", "dotKey", "dotVoice", "btnEditKey", "keyEditor"]);
     const saved = {};
+    let changed;
     const sandbox = {
         document: { getElementById: id => els[id] },
         window: {},
         chrome: {
             runtime: { lastError: null, sendMessage: (msg, cb) => Promise.resolve(reply(msg)).then(cb) },
-            storage: { sync: { set: async o => {
-                if (writeError) throw new Error("quota");
+            storage: { onChanged: { addListener(fn) { changed = fn; } }, sync: { set: async o => {
+                if (typeof writeError === "function" ? writeError() : writeError) throw new Error("quota");
                 Object.assign(saved, o);
             }, get: (d, cb) => cb({ ...d, ...stored }) } }
         },
@@ -37,7 +38,7 @@ function run({ reply, stored = {}, writeError = false }) {
     };
     sandbox.window = sandbox;
     vm.runInNewContext(R("onboarding.js"), sandbox);
-    return { els, saved };
+    return { els, saved, changed };
 }
 const tick = () => new Promise(r => setTimeout(r, 10));
 
@@ -231,4 +232,92 @@ test("onboarding: the key remains focusable, duplicate validation is suppressed 
     els.apiKey.listeners.input();
     assert.equal(els.apiKey.ariaInvalid, "false");
     assert.equal(els.keyStatus.textContent, "");
+});
+
+test("onboarding: replacing a saved key requires an explicit edit and Escape discards only the draft", () => {
+    const { els, saved } = run({ reply: () => ({ running: false }), stored: { geminiApiKey: "original" } });
+    assert.equal(els.keyEditor.hidden, true);
+    els.btnEditKey.listeners.click();
+    assert.equal(els.apiKey.focused, true);
+    assert.equal(els.apiKey.value, "");
+    assert.equal(els.keyEditor.hidden, false);
+    els.apiKey.value = "draft";
+    els.stepKey.listeners.keydown({ key: "Escape", isComposing: true });
+    assert.equal(els.apiKey.value, "draft");
+    els.stepKey.listeners.keydown({ key: "Escape", preventDefault() {} });
+    assert.equal(els.apiKey.value, "");
+    assert.equal(els.keyEditor.hidden, true);
+    assert.equal(els.btnEditKey.focused, true);
+    assert.equal(els.btnEditKey.ariaExpanded, "false");
+    assert.equal(saved.geminiApiKey, undefined);
+});
+
+test("onboarding: retry Chrome storage without a second paid call only for the same tested draft", async () => {
+    for (const edit of [false, true]) {
+        let calls = 0, writes = 0;
+        const { els, saved } = run({ writeError: () => ++writes === 1, reply: m =>
+            m.action === "testKey" ? { ok: true, model: "model-" + (++calls) } : { running: true }
+        });
+        els.apiKey.value = "first";
+        await els.btnTest.listeners.click();
+        assert.equal(els.btnTest.textContent, "Thử lưu lại");
+        if (edit) {
+            els.apiKey.value = "second";
+            els.apiKey.listeners.input();
+        }
+        await els.btnTest.listeners.click();
+        assert.equal(calls, edit ? 2 : 1);
+        assert.equal(saved.geminiApiKey, edit ? "second" : "first");
+        assert.ok(els.keyStatus.textContent.includes("model-" + calls));
+        assert.equal(els.keyEditor.hidden, true);
+        assert.equal(els.apiKey.value, "");
+    }
+});
+
+test("onboarding: changing the configured model invalidates a pending local retry", async () => {
+    let checks = 0, writes = 0;
+    const { els, changed } = run({ writeError: () => ++writes === 1,
+        reply: m => m.action === "testKey" ? { ok: true, model: "model-" + (++checks) } : { running: false } });
+    els.apiKey.value = "draft";
+    await els.btnTest.listeners.click();
+    changed({ geminiModel: { newValue: "updated" } }, "sync");
+    assert.equal(els.btnTest.textContent, "Kiểm tra và lưu");
+    await els.btnTest.listeners.click();
+    assert.equal(checks, 2);
+});
+
+test("onboarding: sync while testing prevents a stale save without disclosing keys", async () => {
+    let complete;
+    const { els, saved, changed } = run({ reply: m => m.action === "testKey"
+        ? new Promise(resolve => { complete = resolve; }) : { running: true } });
+    els.apiKey.value = "draft";
+    const check = els.btnTest.listeners.click();
+    changed({ geminiApiKey: { newValue: "other-secret" } }, "sync");
+    complete({ ok: true });
+    await check;
+    assert.equal(saved.geminiApiKey, undefined);
+    assert.equal(els.apiKey.value, "draft");
+    assert.doesNotMatch(els.keyStatus.textContent, /draft|other-secret/);
+    assert.match(els.keyStatus.textContent, /nơi khác/);
+    assert.equal(els.apiKey.readOnly, false);
+    els.btnEditKey.listeners.click();
+    changed({ geminiApiKey: { oldValue: "other-secret" } }, "sync");
+    assert.equal(els.keyEditor.hidden, false);
+    assert.equal(els.btnEditKey.hidden, true);
+});
+
+test("onboarding: manual voice checks omit diagnostics and repeated clicks share an in-flight retry", async () => {
+    const pending = [];
+    const { els } = run({ reply: m => {
+        assert.equal(m.playback, true);
+        return new Promise(resolve => pending.push(resolve));
+    } });
+    const retry = els.btnVoice.listeners.click();
+    els.btnVoice.listeners.click();
+    assert.equal(pending.length, 2);
+    assert.equal(els.btnVoice.ariaDisabled, "true");
+    pending[1]({ running: true });
+    await retry;
+    assert.equal(els.btnVoice.ariaDisabled, "false");
+    pending[0]({ running: false });
 });

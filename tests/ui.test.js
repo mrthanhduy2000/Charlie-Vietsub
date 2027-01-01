@@ -1083,6 +1083,85 @@ test("transcript filters Vietnamese without accents, navigates once per list and
     assert.equal(sb.CST_TRANSCRIPT.isOpen(), false);
 });
 
+test("player menus focus the first switch and follow live theme changes across reopen", () => {
+    const { doc } = miniDom();
+    let theme;
+    const sb = vm.createContext({ document: doc, chrome: { storage: { onChanged: { addListener(fn) { theme = fn; } } } } });
+    vm.runInContext(R("player-ui.js"), sb);
+    const kit = sb.CST_PLAYER_UI;
+    const leaving = doc.body.appendChild(doc.createElement("div"));
+    leaving.className = "cst-yt-menu";
+    leaving.dataset.cstLeaving = "1";
+    let menu, row;
+    const btn = kit.taoNut(doc, { onClick() {
+        menu = doc.body.appendChild(doc.createElement("div"));
+        menu.className = "cst-yt-menu";
+        menu.dataset.cstTheme = "light";
+        row = menu.appendChild(doc.createElement("button"));
+        row.className = "cst-row";
+        btn.setAttribute("aria-expanded", "true");
+    } });
+    const launch = () => btn.listeners.click[0]({ preventDefault() {}, stopPropagation() {} });
+    launch();
+    assert.equal(doc.activeElement, row);
+    const panel = doc.body.appendChild(doc.createElement("div"));
+    panel.className = "cst-tr-panel";
+    theme({ uiTheme: { newValue: "dark" } }, "local");
+    assert.equal(menu.dataset.cstTheme, "light");
+    theme({ uiTheme: { newValue: "dark" } }, "sync");
+    assert.equal(panel.dataset.cstTheme, "dark");
+    assert.equal(menu.dataset.cstTheme, "dark");
+    assert.equal(leaving.dataset.cstTheme, undefined);
+    menu.remove();
+    launch();
+    assert.equal(menu.dataset.cstTheme, "dark");
+    theme({ uiTheme: {} }, "sync");
+    assert.equal(panel.dataset.cstTheme, "auto");
+    assert.equal(kit.currentTheme("dark"), "auto");
+});
+
+test("transcript highlights user text safely and returns to the current cue in one action", t => {
+    const dom = miniDom(), sb = loadYouTube(dom);
+    t.after(() => { sb.donTimers(); sb.CST_TRANSCRIPT.close(); });
+    const player = dom.doc.querySelector("#movie_player");
+    const lines = [{ vi: "<b>Đầu tư</b>", start: 0, end: 1 }, { vi: "Câu sau", start: 1, end: 2 }];
+    const panel = sb.CST_TRANSCRIPT.toggle({ box: () => player, videoEl: () => ({ currentTime: 1.5 }), lines: () => lines });
+    const search = panel.querySelector(".cst-tr-search"), follow = panel.querySelector(".cst-tr-follow");
+    search.value = "dau tu";
+    search.fire("input");
+    assert.equal(follow.attrs["aria-pressed"], "false");
+    assert.equal(panel.querySelector("mark").textContent, "Đầu tư");
+    assert.equal(panel.querySelector(".cst-tr-vi").textContent, lines[0].vi);
+    assert.equal(panel.querySelector("b"), null);
+    follow.fire("click");
+    assert.equal(search.value, "");
+    assert.equal(follow.attrs["aria-pressed"], "true");
+    assert.equal(panel.querySelectorAll(".cst-tr-row")[1].attrs["aria-current"], "true");
+    assert.equal(panel.querySelector("mark"), null);
+});
+
+test("reader previews held arrows, supports fine seeking and commits once per gesture", () => {
+    const { doc } = miniDom(), sb = vm.createContext({});
+    vm.runInContext(R("reading.js"), sb);
+    const seek = doc.createElement("input"), previews = [], commits = [];
+    seek.value = "5000";
+    sb.CST_READING.bindSeekKeys(seek, () => previews.push(seek.value), () => commits.push(seek.value));
+    const press = (type, key, shiftKey = false) => seek.listeners[type][0]({ key, shiftKey, preventDefault() {}, stopPropagation() {} });
+    press("keydown", "ArrowRight");
+    press("keydown", "ArrowRight");
+    assert.deepEqual(previews, ["5100", "5200"]);
+    assert.deepEqual(commits, []);
+    press("keyup", "ArrowRight");
+    press("keydown", "ArrowLeft", true);
+    seek.fire("blur");
+    press("keyup", "ArrowLeft");
+    assert.deepEqual(commits, ["5200", "5190"]);
+    seek.value = "10000";
+    press("keydown", "ArrowRight");
+    press("keyup", "ArrowRight");
+    assert.equal(commits.length, 2);
+});
+
 test("transcript skips repeated row scans but handles overlaps, gaps and backward seeks", t => {
     const dom = miniDom(), sb = loadYouTube(dom);
     t.after(() => { sb.donTimers(); sb.CST_TRANSCRIPT.close(); });

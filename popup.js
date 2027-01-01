@@ -6,6 +6,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const btnLabel = document.getElementById("btnLabel");
     const dualModeBox = document.getElementById("dualMode");
     const origFirstBox = document.getElementById("originalFirst");
+    const viFirstBox = document.getElementById("viFirst");
     const dubbingBox = document.getElementById("dubbingMode");
     const subOptionsWrapper = document.getElementById("subOptionsWrapper");
     const statusContainer = document.getElementById("statusContainer");
@@ -84,7 +85,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     origFirstBox.checked = Boolean(saved.originalFirst);
     dubbingBox.checked = saved.dubEnabled !== false;
 
-    // Keep the secondary switch out of the tab order in single-language mode.
+    // Both radio buttons express one stored preference, including after a rollback.
     function updateSubOptions() {
         const isDual = dualModeBox.checked;
         subOptionsWrapper.setAttribute?.("aria-hidden", String(!isDual));
@@ -93,7 +94,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         } else {
             subOptionsWrapper.classList.remove("expanded");
         }
-        origFirstBox.disabled = !settingsReady || !isDual;
+        viFirstBox.checked = !origFirstBox.checked;
+        viFirstBox.disabled = origFirstBox.disabled = !settingsReady || !isDual;
     }
     updateSubOptions();
 
@@ -120,7 +122,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         try { actual = (await chrome.storage.sync.get({ [key]: actual }))[key]; } catch { /* Keep the last confirmed value. */ }
         if (patchSeq[key] !== seq) return;
         box.checked = !!actual;
-        if (key === "dualMode") updateSubOptions();
+        if (key === "dualMode" || key === "originalFirst") updateSubOptions();
         if (key === "dubEnabled") veSanSang();
         showStatus(saveError, "error");
     }
@@ -131,9 +133,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         updateSubOptions();
     });
 
-    origFirstBox.addEventListener("change", () => {
-        saveSyncPatch("originalFirst", { originalFirst: origFirstBox.checked }, origFirstBox);
-    });
+    for (const option of [viFirstBox, origFirstBox]) {
+        option.addEventListener("change", () => {
+            if (!option.checked || option.disabled) return;
+            origFirstBox.checked = option === origFirstBox;
+            updateSubOptions();
+            saveSyncPatch("originalFirst", { originalFirst: origFirstBox.checked }, origFirstBox);
+        });
+    }
 
     dubbingBox.addEventListener("change", () => {
         saveSyncPatch("dubEnabled", { dubEnabled: dubbingBox.checked }, dubbingBox);
@@ -146,11 +153,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             for (const key of ["dualMode", "originalFirst", "dubEnabled"]) {
                 if (changes[key]) saved[key] = changes[key].newValue ?? (key === "dubEnabled");
             }
-            if (changes.dualMode) {
-                dualModeBox.checked = !!changes.dualMode.newValue;
-                updateSubOptions();
-            }
+            if (changes.dualMode) dualModeBox.checked = !!changes.dualMode.newValue;
             if (changes.originalFirst) origFirstBox.checked = !!changes.originalFirst.newValue;
+            if (changes.dualMode || changes.originalFirst) updateSubOptions();
             if (changes.dubEnabled) dubbingBox.checked = changes.dubEnabled.newValue !== false;
             if (changes.dubEnabled || changes.geminiApiKey || changes.useAi || changes.dubSystemFallback || changes.costMode || changes.dubMaxRate) veSanSang();
         });
@@ -194,6 +199,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             const meter = $("nowMeter");
             meter?.setAttribute?.("aria-valuenow", String(pct));
             meter?.setAttribute?.("aria-valuetext", `${done} trên ${total} đoạn, ${pct}%`);
+            setText("nowPercent", `${pct}%`);
+            $("nowProgress").classList.toggle("complete", done === total);
             $("nowBar").style.width = `${pct}%`;
             setText("nowCount", done === total ? "Đã dịch xong" : `Đã dịch ${done}/${total} đoạn`);
         }
@@ -205,14 +212,21 @@ document.addEventListener("DOMContentLoaded", async () => {
         return true;
     }
 
+    const voiceSettings = document.getElementById("voiceSettings");
+    voiceSettings?.addEventListener("click", () => openOptionsPageSafely("tab-dubbing"));
     let isYoutubeWatch = false, supportedTab = true;
+    let tabNoun = noun, tabLabel = "";
     function veTrangThai(st) {
         const oldVoice = pageStatus?.dub;
         pageStatus = st;
-        if (st?.reading) {
-            noun = "bài đọc";
-            liveStatusText.textContent = "Bài đọc Coursera";
-        }
+        const reading = !!st?.reading;
+        noun = reading ? "bài đọc" : tabNoun;
+        const label = reading ? "Bài đọc Coursera" : tabLabel;
+        if (label && liveStatusText.textContent !== label) liveStatusText.textContent = label;
+        if (voiceSettings) voiceSettings.hidden = reading;
+        const dubLabel = document.getElementById("dubLabel");
+        const caption = reading ? "Lồng tiếng video" : "Lồng tiếng Việt";
+        if (dubLabel && dubLabel.textContent !== caption) dubLabel.textContent = caption;
         if (diagnosticsBtn) diagnosticsBtn.hidden = !st;
         const retryHint = document.getElementById("retryHint");
         if (retryHint) retryHint.hidden = !st?.active;
@@ -221,7 +235,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         translateBtn.disabled = !supportedTab || !settingsReady;
         translateBtn.title = st?.active ? "Dịch lại từ đầu có thể phát sinh thêm chi phí Gemini." : "";
         if (readySeq && (oldVoice?.on !== st?.dub?.on || oldVoice?.live !== st?.dub?.live)) veSanSang();
-        if (st && !st.active && !st.busy) setIdleLabel(`Bắt đầu dịch ${noun}`);
+        if (supportedTab && !st?.active && !st?.busy) setIdleLabel(`Bắt đầu dịch ${noun}`);
         const stop = document.getElementById("stopBtn");
         if (stop) {
             stop.hidden = !(st && st.active);
@@ -285,6 +299,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             liveStatusText.textContent = coursera ? "Bài giảng Coursera" : youtube ? "Video YouTube" : "Trang hiện tại";
             isYoutubeWatch = youtube && /\/(watch|shorts|embed|live)\b/.test(tab.url);
         }
+        tabLabel = liveStatusText.textContent;
+        tabNoun = noun;
         const st = await docTrangThaiTrang(tab);
         veTrangThai(st);
         // Read again while the translation is still going: the "Đã dịch x/y đoạn" bar was a snapshot
@@ -640,6 +656,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const keyboardMark = document.getElementById("keyboardMark");
             hintEl.textContent = "";
             if (set.length) {
+                hintEl.classList.add("has-keys");
                 hintEl.append("Phím tắt: ");
                 set.forEach((a, i) => {
                     if (i) hintEl.append(" · ");
@@ -648,14 +665,15 @@ document.addEventListener("DOMContentLoaded", async () => {
                     hintEl.append(k, " " + names[a.id]);
                 });
             } else {
-                const link = document.createElement("button");
-                link.type = "button";
-                link.className = "link-btn";
-                link.textContent = "Đặt phím tắt";
-                link.addEventListener("click", () => openOptionsPageSafely("shortcutList"));
                 keyboardMark.hidden = false;
-                hintEl.append(keyboardMark, link);
+                hintEl.append(keyboardMark);
             }
+            const link = document.createElement("button");
+            link.type = "button";
+            link.className = "link-btn";
+            link.textContent = set.length ? "Sửa phím tắt" : "Đặt phím tắt";
+            link.addEventListener("click", () => openOptionsPageSafely("shortcutList"));
+            hintEl.append(link);
         }
     }
 

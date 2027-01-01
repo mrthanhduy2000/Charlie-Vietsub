@@ -32,12 +32,12 @@ under `tests/harness/` and the vm file lists in `cost`, `hardening` and `ui` tes
 |---|---|---|---|
 | `youtube.js` | 2703 | YouTube engine: bridge handshake, track pick, timedtext parse, self-drawn overlay, prefetch pool, controls + quick menu | none (same-world sibling of `content.js`, reads its `state`) |
 | `content.js` | 3546 | Coursera engine, also serving any other video page on demand ("generic", see `SUBTITLE.md`), **plus** the shared toast/messaging layer | `window.CST_UI`, `window.CST_LAST_AI_INFO` |
-| `options.html` | 1058 | Four work tabs plus History. Subtitle editor with live preview, a local settings finder, readiness buttons and a link to shortcuts. Advanced fields use native disclosures. | n/a |
+| `options.html` | 1218 | Four work tabs plus History. Subtitle editor with an expandable scene preview (images/preview-lake.webp), a local settings finder, readiness buttons and a link to shortcuts. Advanced fields use native disclosures. | n/a |
 | `dub-session.js` | 148 | Shared pure speech-session lifecycle, FIFO cursor, EOF clock, ad resume, async leases and diagnostics | `CST_DUB_SESSION` |
 | `dub-engine.js` | 3358 | TTS providers + scheduler + video-clock sync + audio ducking | `CST_DUB_ENGINE` |
 | `background.js` | 2602 | Service worker: the only place that talks to Gemini, does TTS, owns cache + cost ledger + per-key model access; reads who speaks (`analyzeSpeakers`, 2.5.2); opens Settings at `#welcome` after a first install | n/a (message router) |
-| `popup.css` | 321 | Popup styling only | n/a |
-| `options.js` | 2241 | Local label search, #shortcutList routing, lazy history, one-step style undo. Debounced autosave at 350 ms, flush on pagehide and retry on failure | n/a |
+| `popup.css` | 371 | Popup styling including the bilingual order picker | n/a |
+| `options.js` | 2342 | Local label search, #shortcutList routing, lazy history, style presets with one-step undo and a preview-only scene switch. Debounced autosave at 350 ms, flush on pagehide and retry on failure | n/a |
 | `settings-backup.js` | 102 | Pure build/parse of the settings backup file (all of `storage.sync`, key optional) | `CST_BACKUP` (options page only) |
 | `vi-segmenter.js` | 906 | Vietnamese cue segmentation + line breaking, two-stage dynamic programming over syllable gaps | `CST_VI_SEG` |
 | `dub-planner.js` | 1717 | Pure function: text -> speech script -> prosody and timing. No I/O | `CST_DUB_PLAN` |
@@ -52,14 +52,14 @@ under `tests/harness/` and the vm file lists in `cost`, `hardening` and `ui` tes
 | `dub-prosody.js` | 1026 | Pure prosody model (1.7.6): boundary value of every gap between words, pause roles and lengths, which of a take's stops to keep (dynamic program), breathing commas, the value of a segment cut; 1.8.0 clause frames (`constituents`), gap tiers, `signature` (VieNeu cache key), `tokenMap`. See `DUBBING.md` "Prosody model" | `CST_DUB_PROSODY` |
 | `dub-speech.js` | 4257 | Pure (1.7.8): English spans inside Vietnamese speech (lexicon, token shapes, evidence; 1.8.0 a three-state confidence score, 5+ letter codes) and the text VieNeu is sent for them (`render`: `<en>` tags, respellings, model numbers, at most 8 tags); `spanGaps` for the prosody model. Holds a generated block (`tools/build-speech-tables.js`). See `DUBBING.md` "English inside Vietnamese speech" | `CST_DUB_SPEECH` |
 | `cost-policy.js` | 397 | **Single source of truth** for the model catalog, cost modes, budgets, difficulty routing, local-TTS config | `CST_COST` |
-| `popup.js` | 663 | Popup logic; re-injects content scripts if they are missing | n/a |
+| `popup.js` | 681 | Popup logic; re-injects content scripts if they are missing | n/a |
 | `yt-bridge.js` | 323 | MAIN-world page bridge: reads YouTube's internal player response, fetches timedtext with the player's `pot` token | none (postMessage protocol only) |
 | `subtitle-style.js` | 391 | Shared subtitle font/stroke/position styling and its defaults | `CST_STYLE` |
-| `player-ui.js` | 420 | The product mark, the control-bar button and the quick-menu stylesheet, shared by both players | `CST_PLAYER_UI` |
+| `player-ui.js` | 448 | The product mark, the control-bar button and the quick-menu stylesheet, shared by both players | `CST_PLAYER_UI` |
 | `shortcuts.js` | 110 | The viewer's own keyboard shortcuts (none by default): record, validate, show the Mac or Windows way, match a keydown | `CST_SHORTCUTS` |
-| `transcript.js` | 528 | Transcript panel with seeking, follow mode, bilingual copying, term pairs, search and SRT export | `CST_TRANSCRIPT` |
+| `transcript.js` | 567 | Transcript panel with seeking, follow mode, bilingual copying, term pairs, search and SRT export | `CST_TRANSCRIPT` |
 | `chrome-shim.js` | 199 | Fakes `chrome.*` so `popup.html` / `options.html` open outside the extension. Self-disables inside it | `window.chrome` |
-| `popup.html` | 175 | Popup markup | n/a |
+| `popup.html` | 181 | Popup markup | n/a |
 | `vi-quality.js` | 1013 | Conservation anchors, window alignment and refinement acceptance before fluency scoring; uncertain semantics are not certified | `CST_QUALITY` |
 | `site-adapters.js` | 193 | Caption sources for sites with no `<track>`: WebVTT and HLS subtitle parsing, adds TextTracks to the `<video>` | `CST_SITES` |
 | `site-ted.js` | 47 | TED adapter (HLS subtitles from `__NEXT_DATA__` playerData) | registers on `CST_SITES` |

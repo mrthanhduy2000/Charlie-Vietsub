@@ -1,16 +1,17 @@
-# Handoff for 3.5.3
+# Handoff for 3.5.4
 
-## Interface
-- Use ui-tokens.css and theme-colors.css on extension pages. Player CSS and the
-  reading shadow root own their scopes. Keep the popup mark and tone consistent.
-- The settings finder indexes static labels only. The popup shortcut deep link
-  uses #shortcutList. History renders on demand in bounded pages. Reset and its
-  one-step undo affect subtitle styles only. Keep autosave limited to dirty fields.
-- The popup now puts translation before setup. Onboarding starts with a sample.
-  Keyboard tests cover focus return, search and cue highlights at boundaries.
-- Check Chrome at 320/376 px and laptop sizes, both themes, VoiceOver, zoom,
-  native fullscreen, sticky preview, update banners and reduced motion. Verify
-  real watch, reading and idle states. Offline tests do not cover a real session.
+## UI and interaction
+- The subtitle editor shares one preview node between the normal and modal view.
+  images/preview-lake.webp is packaged locally. Test backgrounds never save.
+  Use the full preview scale for small sizes. Keep the player safety floor.
+- Appearance presets share reset's undo, without changing size, placement or mode.
+  Native select changes, steppers and style patches must preserve custom values.
+- Popup order radios share originalFirst. Menu and transcript follow live themes.
+  A search hit renders through text nodes. Reader keyboard seeking commits on release.
+- Onboarding retries only a failed write of a tested draft. Never echo a stored key.
+- Layout checks use Chrome when available on Linux or via CST_LAYOUT_CHROME.
+  Manual checks still needed on macOS with VoiceOver, 200% zoom, native fullscreen,
+  real services, different contrast modes, sticky preview and keyboard navigation.
 
 ## Previous checks to carry forward
 - Standard Flash 3.8 prices changed Jan 1. Preserve historical USD. Check a
