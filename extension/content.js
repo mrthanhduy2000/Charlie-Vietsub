@@ -838,7 +838,7 @@ function pageVideoTitle() {
 async function requestUnit(req, opts = {}) {
     // Nội dung đã là tiếng Việt (track gắn nhãn sai, phụ đề trộn): giữ nguyên, không gọi Gemini
     const LANG = window.CST_LANG;
-    if (LANG && !opts.refine) {
+    if (LANG && !opts.refine && !req.reading) {
         const d = LANG.detectText(req.sentences.join(" "));
         if (d.lang === "vi" && d.confidence >= 0.9) return { ok: true, engine: "same-language", translations: req.sentences.slice(), terms: [] };
     }
@@ -872,6 +872,7 @@ async function requestUnit(req, opts = {}) {
     const placeholders = prot.terms.map((term, id) => ({ id, term }));
     const msg = {
         action: "translateUnit",
+        ...(req.reading ? { reading: true } : {}),
         sentences: prot.texts,
         source: req.sentences,
         protectFp: state.glossaryFp,
@@ -1013,6 +1014,7 @@ async function refineUnit(req, first, quality, plan) {
 // chay nen va goi onRefined khi co ban tot hon.
 async function translateWindow(session, idxs, opts = {}) {
     const req = session.buildRequest(idxs);
+    if (session.reading) req.reading = true;
     req.isCurrent = session.isCurrent;
     req.sourceLang = session.sourceLang || session.meta?.lang;
     if (session.noCache) req.noCache = true;
@@ -1029,7 +1031,8 @@ async function translateWindow(session, idxs, opts = {}) {
     // quality check judges the mended text: a head repeat always left its first unit "abnormally
     // short", a severity-3 issue, and Balanced mode paid a refine for what is fixed for nothing (2.3.2)
     const originalTranslations = first.translations;
-    first.translations = localFixes(first.translations, req.sentences);
+    // Adjacent table cells can repeat words intentionally.
+    if (!req.reading) first.translations = localFixes(first.translations, req.sentences);
     // Cross-item repairs can move words between providers. Keep a mixed window pending
     // conservatively if a repair changed its alignment; never certify fallback text as Gemini.
     if (first.fallbackIndexes?.length && first.translations.some((v, i) => v !== originalTranslations[i])) {
@@ -3167,8 +3170,37 @@ async function loadSettings() {
     }
 }
 
+let courseReader = null, signalCourseReady;
+const courseReady = new Promise(resolve => { signalCourseReady = resolve; });
+function readingRoute() {
+    return getCurrentSite() === "coursera" && window.CST_READING?.lessonPath(location.pathname);
+}
+function startCourseReader() {
+    if (getCurrentSite() !== "coursera" || !window.CST_READING) return;
+    courseReader = window.CST_READING.watch({
+        gen: CS_GEN, auto: () => state.autoTranslate, dual: () => state.dualMode,
+        dead: () => state.dead, title: pageVideoTitle, explain: e => cstExplainError(e).text,
+        send: sendMessageOnce,
+        async session(units, current, fresh) {
+            ensureGlossaryReady();
+            const meta = courseraMeta();
+            const session = await createContextSession(meta, meta.courseKey);
+            session.setUnits(units);
+            session.sourceLang = window.CST_LANG?.detectText(units.join(" ")).lang === "en" ? "en" : "";
+            session.isCurrent = current;
+            session.noCache = fresh;
+            session.reading = true;
+            return session;
+        },
+        translate: (session, ids) => translateWindow(session, ids, { realtime: false })
+    });
+}
+
 async function init() {
     await loadSettings();
+    try { startCourseReader(); }
+    catch (e) { console.warn("Charlie: chưa mở được bài đọc", e.message); }
+    finally { signalCourseReady(); }
 
     // Lắng nghe thay đổi cài đặt từ options để cập nhật ngay
     try {
@@ -3262,6 +3294,7 @@ async function init() {
         if (ok) return;
         clearInterval(kt);
         state.dead = true;
+        courseReader?.dispose();
         // The navigation poll and the generic-page retries too: left running, a lecture change after
         // Reload made this dead copy build its button again and hide the live one (csHideOlderGen)
         state.intervals.forEach(id => clearInterval(id));
@@ -3278,6 +3311,7 @@ async function init() {
 // Chỉ khi phụ đề KHÔNG phải tiếng Việt và nhận diện đủ chắc (nhận diện trên máy,
 // không gọi Gemini). Tắt "Tự động dịch" thì vẫn bấm nút dịch tay được.
 async function courseraAutoTranslate() {
+    if (readingRoute()) return null;
     // generic pages: the viewer just asked for a translation, nothing to decide automatically,
     // except on sites with an adapter (site-*.js), which are translated on arrival like Coursera
     if (getCurrentSite() !== "coursera" && !csAdapterSite()) return null;
@@ -3380,6 +3414,19 @@ async function courseraAutoTranslateNow() {
 // the voice on and off, or open the quick menu, on the page being watched. Always answered with a
 // small toast so the viewer knows the key was taken.
 async function xuLyPhimTat(command, site) {
+    if (readingRoute()) {
+        const reader = courseReader?.get(true);
+        if (!reader) return { ok: false };
+        if (command === "bat-tat-phu-de") {
+            const on = !reader.status().active;
+            reader.select(on ? state.dualMode ? "dual" : "vi" : "original");
+            return { ok: true, on };
+        }
+        if (command === "bat-tat-long-tieng") reader.toggleVoice();
+        else if (command === "mo-bang-dieu-khien") reader.host.scrollIntoView({ block: "start" });
+        else return { ok: false };
+        return { ok: true };
+    }
     const dubApi = window.CST_DUB;
     if (command === "mo-bang-dieu-khien") {
         if (site === "youtube" && typeof ytMoMenuNhanh === "function") {
@@ -3460,6 +3507,15 @@ let cstShortcuts = {};
 })();
 
 async function translateFromPopup(request, site) {
+    if (readingRoute()) {
+        await courseReady;
+        const reader = courseReader?.get(true);
+        if (!reader) return { status: "failed", message: "Chưa thấy nội dung bài đọc. Chờ trang tải xong rồi thử lại." };
+        const status = reader.status();
+        if (status.busy) return { status: "busy", reading: true };
+        reader.select(request.dualMode ? "dual" : "vi", !!request.retranslate && status.active && !status.error);
+        return { status: "success", reading: true };
+    }
     const youtube = site === "youtube" && typeof yt !== "undefined";
     if (youtube ? yt.busy : csTranslating()) return { status: "busy" };
     const active = youtube ? yt.active : state.active;
@@ -3517,6 +3573,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
     }
     if (request.method === "phimTat") {
+        if (readingRoute() && request.onlyOff && request.command === "bat-tat-phu-de") {
+            courseReader?.get()?.select("original");
+            sendResponse({ ok: true, on: false });
+            return true;
+        }
         // The popup's stop button can outlive the active session it observed.
         if (request.onlyOff === true && request.command === "bat-tat-phu-de" &&
             (site === "youtube" ? typeof yt === "undefined" || !yt.active : !state.active)) {
@@ -3532,6 +3593,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return true;
     }
     if (request.method === "getStatus") {
+        if (readingRoute()) {
+            sendResponse(courseReader?.get()?.status() || { site, reading: true, active: false, busy: false, dub: { on: false } });
+            return true;
+        }
         // Bảng điều khiển hiện trạng thái THẬT của trang đang xem: đang dịch tới đâu, đang đọc
         // bằng giọng nào (trước đây chỉ có bật/tắt nên bấm xong không biết chuyện gì đang xảy ra)
         const dubApi = window.CST_DUB;

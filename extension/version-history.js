@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.4.5", luc: "01/01/2027", ten: "Dịch và nghe bài đọc Coursera bằng Charlie",
+            y: [
+                "Charlie nhận diện bài đọc có hoặc không có âm thanh, dịch theo đoạn bằng Gemini và giữ cấu trúc đề mục, danh sách, bảng cùng liên kết.",
+                "Chọn Tiếng Việt, Song ngữ hoặc Bản gốc. Dùng Nghe tiếng Việt để đọc từ đoạn bạn chọn bằng VieNeu. Khi phát âm thanh gốc, giọng Việt tự dừng.",
+                "Nếu dịch bị gián đoạn, bấm Thử lại để tiếp tục từ phần còn thiếu."
+            ]
+        },
+        {
             v: "3.4.4", luc: "01/01/2027", ten: "Dịch từ phụ đề gốc khi Coursera chỉ có bản Việt tự động",
             y: [
                 "Khi bài giảng có phụ đề nguồn và bản tiếng Việt được Coursera đánh dấu là tự động, Charlie dịch từ phụ đề nguồn và dùng bản dịch của mình để lồng tiếng.",
