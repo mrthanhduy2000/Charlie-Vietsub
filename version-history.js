@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.5.1", luc: "02/01/2027", ten: "Đổi tốc độ mượt hơn khi Chrome dùng trình phát dự phòng",
+            y: [
+                "Charlie luôn dùng âm thanh ban đầu để đổi tốc độ cho giọng đọc WAV, giữ đúng vị trí nghe và trạng thái tạm dừng. Không tạo lại giọng hay tăng tốc hai lần trên cùng một đoạn.",
+                "Chuẩn bị sớm đoạn tiếp theo khi gặp tiêu đề ngắn trên trình phát dự phòng."
+            ]
+        },
+        {
             v: "3.5.0", luc: "02/01/2027", ten: "Giữ giọng tự nhiên hơn khi nghe nhanh",
             y: [
                 "Charlie xử lý nhịp đọc tiếng Việt trước khi phát để hạn chế tiếng rè, âm bị rung và đổi cao độ khi nghe ở các tốc độ khác 1×.",

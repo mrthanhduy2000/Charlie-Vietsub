@@ -985,9 +985,15 @@ function pcmReader({ native = false, hold = 0 } = {}) {
     S.AudioContext = class { constructor() { return ctx; } };
     S.Blob = Blob;
     S.Audio = class {
-        constructor(url) { this.url = url; this.duration = 1; clips.push(this); }
-        async play() {}
-        pause() {}
+        constructor(url) {
+            this.url = url;
+            this.duration = 1.5 / voice.rate;
+            this.currentTime = 0;
+            this.paused = true;
+            clips.push(this);
+        }
+        async play() { this.paused = false; }
+        pause() { this.paused = true; }
         removeAttribute() {}
         load() {}
     };
@@ -1065,4 +1071,55 @@ test("Suspended Web Audio plays the processed WAV at unity speed and retains ori
     assert.equal(voice.times(.2).elapsed, 1.5);
     assert.equal(voice.times(.8).elapsed, 6);
     voice.stop();
+});
+
+test("Native WAV switches use the original, preserve the fraction and do not resume paused speech", async () => {
+    const { voice, clips, requests } = pcmReader({ native: true });
+    await new Promise(setImmediate);
+    const first = clips[0];
+    first.currentTime = .25;
+    voice.setRate(1.25);
+    await new Promise(setImmediate);
+    const second = clips.at(-1);
+    assert.ok(first.paused && !second.paused);
+    assert.equal(second.playbackRate, 1);
+    assert.equal(second.currentTime, .3);
+    assert.equal(voice.cursor, .05);
+    const A = require("../dub-audio.js");
+    const rendered = async el => A.decodeWav(await (await fetch(el.url)).arrayBuffer()).samples;
+    const out = await rendered(second);
+    assert.equal(out.length, 19200);
+    voice.toggle();
+    voice.setRate(1);
+    await new Promise(setImmediate);
+    const original = clips.at(-1);
+    assert.equal(voice.state, "paused");
+    assert.ok(original.paused);
+    assert.equal(original.currentTime, .375);
+    const pcm = await rendered(original);
+    assert.equal(pcm.length, 24000);
+    const expected = A.decodeWav(A.encodeWav(A.speechTempo(pcm, 16000, 1.25), 16000)).samples;
+    assert.deepEqual(out, expected);
+    voice.toggle();
+    await new Promise(setImmediate);
+    assert.ok(!original.paused);
+    assert.deepEqual(requests, ["Một", "Hai", "Ba", "Bốn"]);
+    original.onended();
+    await new Promise(setImmediate);
+    assert.equal(voice.index, 1);
+    assert.equal(requests.at(-1), "Năm");
+    voice.stop();
+});
+
+test("Native title warm-up can be stopped while the next phrase is pending", async () => {
+    const { voice, clips, release } = pcmReader({ native: true, hold: 2 });
+    await new Promise(setImmediate);
+    assert.equal(voice.state, "loading");
+    assert.ok(clips[0].paused);
+    voice.stop();
+    release();
+    await new Promise(setImmediate);
+    assert.equal(voice.state, "idle");
+    assert.equal(clips.length, 1);
+    assert.ok(clips[0].paused);
 });

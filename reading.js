@@ -429,7 +429,7 @@
     // then, with native speed control only for formats we cannot decode.
     function readingClip(result, speed, ctx) {
         const A = root.CST_DUB_AUDIO;
-        let bytes = A.base64ToBytes(result.audio), ratio = 1;
+        let bytes = A.base64ToBytes(result.audio), ratio = 1, sourceSeconds = 0;
         if (A.decodeWav && A.speechTempo) {
             try {
                 const pcm = A.decodeWav(bytes);
@@ -437,6 +437,7 @@
                     try { return { audio: pcmPlayer(ctx, pcm, speed), ratio }; }
                     catch { /* Fall back if this context cannot create the buffer. */ }
                 }
+                sourceSeconds = pcm.samples.length / pcm.sampleRate;
                 if (speed !== 1) {
                     const data = A.speechTempo(pcm.samples, pcm.sampleRate, speed);
                     if (data !== pcm.samples) {
@@ -455,7 +456,7 @@
             audio.preservesPitch = true;
             // Avoid even a tiny resampling request due to sample rounding.
             audio.defaultPlaybackRate = audio.playbackRate = ratio === 1 ? speed : 1;
-            return { audio, url, ratio };
+            return { audio, url, ratio, sourceSeconds, original: sourceSeconds ? result : null };
         } catch (err) { URL.revokeObjectURL(url); throw err; }
     }
 
@@ -480,8 +481,18 @@
         function setRate(value, chosen = true) {
             if (!speeds.includes(Number(value)) || !chosen && custom) return;
             custom = chosen;
+            if (speed === Number(value)) return;
             speed = Number(value);
-            if (player) player.playbackRate = speed / clip.ratio;
+            if (clip?.original) {
+                // Rebuild the fallback WAV from its original once. Applying a
+                // second stretch to already processed speech damages consonants.
+                const offset = player.onloadedmetadata || !player.duration ? clip.offset :
+                    clamp(player.currentTime / player.duration);
+                const result = clip.original;
+                discardClip(clip);
+                player = clip = null;
+                play({ result, offset });
+            } else if (player) player.playbackRate = speed;
             for (const item of ahead) {
                 if (!item.clip || item.rate === speed) continue;
                 if (item.clip.audio.dispose) {
@@ -492,6 +503,7 @@
                     item.clip = null;
                 }
             }
+            if (state === "playing") fill();
             tick();
         }
         function reset() {
@@ -543,23 +555,28 @@
                 try {
                     entry.clip = readingClip(result, speed, ctx);
                     entry.rate = speed;
-                    const length = entry.clip.audio.duration * entry.clip.ratio;
+                    const length = entry.clip.sourceSeconds || entry.clip.audio.duration * entry.clip.ratio;
                     if (Number.isFinite(length) && length > 0) rows[entry.i].lengths[entry.k] = length;
                 } catch { return; } // Retry decoding at consumption.
                 fill();
             });
         }
-        async function play() {
+        async function play(replacement) {
             const id = ++rev;
             const valid = () => id === rev && live();
             let offset;
-            [index, part, offset] = line.locate(cursor);
-            for (const el of media()) el.pause();
-            sync.write(cursor, true);
-            if (!ahead[0]?.clip) {
-                state = "loading";
-                notify();
+            if (replacement) {
+                offset = replacement.offset;
+                cursor = line.position(index, part, offset);
+            } else {
+                [index, part, offset] = line.locate(cursor);
+                for (const el of media()) el.pause();
+                if (!ahead[0]?.clip) {
+                    state = "loading";
+                    notify();
+                }
             }
+            sync.write(cursor, true);
             if (!ctx && root.AudioContext && root.CST_DUB_AUDIO?.speechTempo) {
                 try { ctx = new root.AudioContext(); } catch { /* Native fallback. */ }
             }
@@ -567,9 +584,9 @@
                 config ||= await settings();
                 if (!valid()) return;
                 if (!rows[index].value) { state = pending() ? "waiting" : "idle"; notify(); return; }
-                [index, part, offset] = line.locate(cursor);
-                const current = ahead.shift() || load(index, part);
-                const result = await current.promise;
+                if (!replacement) [index, part, offset] = line.locate(cursor);
+                const current = replacement || ahead.shift() || load(index, part);
+                const result = replacement ? replacement.result : await current.promise;
                 if (!valid()) { discardClip(current.clip); return; }
                 if (!result?.audio) throw Error("voice");
                 if (current.clip && current.rate !== speed) {
@@ -577,6 +594,7 @@
                     current.clip = null;
                 }
                 clip = current.clip || readingClip(result, speed, ctx);
+                clip.offset = offset;
                 const audio = player = clip.audio;
                 audio.volume = Math.max(0, Math.min(1, config.dubVolume ?? 1));
                 const [i, k] = nextStep(index, part);
@@ -611,8 +629,10 @@
                     play();
                 };
                 audio.onerror = () => { if (valid()) { reset(); state = "error"; notify(); } };
-                if (audio.dispose && state === "loading" && !ahead.length && speed > 1 &&
-                    (1 - offset) * audio.duration < 2 * speed) {
+                if (state === "paused" || state === "blocked") return;
+                const sourceSeconds = clip.sourceSeconds || (audio.dispose ? audio.duration : 0);
+                if (sourceSeconds && state === "loading" && !ahead.length && speed > 1 &&
+                    (1 - offset) * sourceSeconds < 2 * speed) {
                     fill(true);
                     if (ahead.length) {
                         // Bound cold-start latency even if synthesis stalls.

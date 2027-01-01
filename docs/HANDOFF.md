@@ -1,9 +1,10 @@
-# Handoff for 3.5.0
+# Handoff for 3.5.1
 
 ## Coursera readings
 - reading.js owns article playback. See SUBTITLE.md for the position model.
 - Check fast reading through a short title, speed changes, seeks and pause.
-  PCM uses speechTempo before playback. The bounded queue is reading-only.
+  Both PCM paths retime the original. Include suspended Web Audio and paused
+  native rate changes. Keep the bounded queue in the article reader only.
 - Confirmed sticky controls and two-way seeks on short and long readings.
   The original position is approximate. Never clip the voice to that duration.
 - Check the separate reading voice, pronunciation of names and clause rhythm.

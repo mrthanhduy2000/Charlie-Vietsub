@@ -20,7 +20,9 @@ Gemini errors instead of falling back to a third-party translator. VieNeu plays 
 prepares up to three future clips serially, stopping once it has about eight seconds.
 Fast, short cold starts wait up to one second for the next phrase. For PCM, use
 speechTempo on the original samples and play the result at unity speed. Keep source
-seconds for seeks and progress. Native audio covers suspended contexts and other formats. The reading transport maps a weighted source-text
+seconds for seeks and progress. Native audio covers suspended contexts and other formats.
+For native WAV rate changes, rebuild from the original bytes with the same phrase
+fraction and pause state. Avoid another synthesis call or a second tempo pass. The reading transport maps a weighted source-text
 cursor to the paused article audio and accepts native seeks. This is an approximate
 position, never a subtitle cue or a deadline. Native play takes over without mixing.
 Measure clip durations when available and estimate missing durations for the remaining
