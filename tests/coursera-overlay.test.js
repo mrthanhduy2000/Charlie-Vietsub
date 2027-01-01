@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const read = f => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
 const plain = x => JSON.parse(JSON.stringify(x));
 
-function env(extra = []) {
+function env(extra = [], readerOnly = false) {
     const noop = () => {};
     const node = tag => ({
         tag, style: {}, className: "", children: [], dataset: {}, parentElement: null, clientWidth: 0, clientHeight: 0, isConnected: true,
@@ -31,7 +31,12 @@ function env(extra = []) {
     };
     S.window = S; S.globalThis = S;
     vm.createContext(S);
-    for (const f of ["glossary.js", "cst-cache.js", "cost-policy.js", "lang-detect.js", "vi-segmenter.js", "subtitle-style.js", "context-engine.js", "vi-quality.js", "content.js", ...extra]) vm.runInContext(read(f), S);
+    // The transport fixtures do not need a fresh copy of the entire
+    // extension and its global listeners in each VM context.
+    const base = readerOnly ? ["cost-policy.js", "lang-detect.js", "vi-segmenter.js"] :
+        ["glossary.js", "cst-cache.js", "cost-policy.js", "lang-detect.js", "vi-segmenter.js",
+            "subtitle-style.js", "context-engine.js", "vi-quality.js", "content.js"];
+    for (const f of [...base, ...extra]) vm.runInContext(read(f), S);
     return { S, node, call: code => vm.runInContext(code, S) };
 }
 
@@ -367,8 +372,8 @@ test("Coursera recovers a missing script once per document and ignores live or u
 });
 
 // No browser, live API, downloaded content or user voice files needed.
-function readerEnv() {
-    const E = env(["reading.js"]);
+function readerEnv(integration = false) {
+    const E = env(["reading.js"], !integration);
     return { ...E, R: E.S.CST_READING };
 }
 
@@ -520,7 +525,7 @@ test("Readings use independent prose instructions and do not collide with subtit
 });
 
 test("Reader button routes real course units through the configured translation bridge", async () => {
-    const { S, call } = readerEnv(), { element: el } = readerDoc();
+    const { S, call } = readerEnv(true), { element: el } = readerDoc();
     S.location.pathname = "/learn/another-subject/supplement/unit/reading";
     S.location.href = "https://www.coursera.org" + S.location.pathname;
     const source = el("div", el("p", "This course provides an introduction to personal financial planning."));
@@ -744,7 +749,7 @@ test("The article preset is Kim Thanh and changing it retires the old lookahead 
 });
 
 test("Reading scripts preserve full paragraphs, punctuation and names, with no forced mid-unit stops on the prosody fixtures", () => {
-    const { S } = env(["dub-planner.js", "dub-prosody.js", "dub-speech.js", "reading.js"]);
+    const { S } = env(["dub-planner.js", "dub-prosody.js", "dub-speech.js", "reading.js"], true);
     const R = S.CST_READING;
     const corpus = Object.values(require("./prosody-corpus.js")).flat().map(x => x[2].replace(/ [|/] /gu, " "));
     const heading = R.readingScript({ text: "A choice", speech: ["Một lựa chọn"] }, 0);
@@ -855,4 +860,87 @@ test("Autoplay denial preserves the translated take and retries in the click wit
     assert.equal(h.clips.length, 1);
     assert.equal(h.requests.length, 2, "only the next passage is synthesized");
     h.reader.dispose();
+});
+
+function discussionFixture() {
+    const { doc, element: el } = readerDoc();
+    const source = el("div", el("h1", "Introduce yourself"), el("p", "Optionally, share a professional goal."));
+    const draft = el("div", "A private draft that must never leave the editor.");
+    const post = el("div", el("p", "A reply from another learner. ".repeat(20)));
+    const box = {
+        querySelectorAll: sel => sel.includes(":scope > div > span > .rc-CML") ? [source] : [],
+        querySelector: sel => sel.includes("textbox") ? draft : null
+    };
+    source.closest = post.closest = () => null;
+    source.compareDocumentPosition = other => other === draft ? 4 : 2;
+    doc.querySelectorAll = sel => sel.includes('data-testid="DiscussionPrompt"') ? [box] :
+        sel.includes("cml-viewer") ? [post, source] : [];
+    return { doc, source, box, post, draft };
+}
+
+test("Discussion prompts only use the instructor CML before the editor, never arbitrary articles or longer replies", () => {
+    const { R } = readerEnv(), { doc, source, box, post } = discussionFixture();
+    const path = "/learn/any-course/discussionPrompt/any-item/topic";
+    assert.equal(R.find(doc, path), source);
+    assert.equal(R.find(doc, "/learn/other/discussionprompt/xyz/start"), source);
+    assert.equal(R.find(doc, "/learn/other/discussion/topic"), null);
+    assert.equal(R.find(doc, "/learn/other/quiz/xyz/discussionPrompt/mixed"), null);
+    source.compareDocumentPosition = () => 2;
+    assert.equal(R.find(doc, path), null);
+    source.compareDocumentPosition = () => 4;
+    source.closest = () => post;
+    assert.equal(R.find(doc, path), null);
+    source.closest = () => null;
+    box.querySelectorAll = () => [source, post];
+    assert.equal(R.find(doc, path), null);
+    box.querySelectorAll = () => [];
+    assert.equal(R.find(doc, path), null);
+});
+
+test("Discussion instructions and cache entries stay separate and use the requested Gemini model for every tier", async () => {
+    const { sandbox: bg } = require("./bg-env.js").bgEnv();
+    const request = { reading: true, discussionPrompt: true, sentences: ["Share an example."],
+        context: { topic: "Planning", prevSource: "Optional topics", nextSource: "How to respond" } };
+    const ordinary = { ...request, discussionPrompt: false };
+    const { sys, user } = bg.buildUnitPrompt(request);
+    assert.match(sys, /tự chọn/);
+    assert.match(sys, /Không trả lời thay/);
+    for (const s of Object.values(request.context)) assert.ok(user.includes(s));
+    assert.notEqual(await bg.unitCacheKey(request, "same"), await bg.unitCacheKey(ordinary, "same"));
+    for (const tier of ["cheap", "strong"]) {
+        const [id] = bg.unitModels(request, tier, {}, () => false);
+        assert.equal(id, "gemini-3.1-flash-lite");
+        assert.equal(bg.unitModels(request, tier, {}, model => model === id).length, 0);
+    }
+});
+
+test("An audio-free discussion sends only the prompt and course context, leaving the answer untouched", async () => {
+    const { S, call } = readerEnv(true);
+    const { doc, source, draft } = discussionFixture();
+    const before = draft.textContent;
+    S.location.pathname = "/learn/business-finance/discussionPrompt/any-id/intro";
+    S.location.href = "https://www.coursera.org" + S.location.pathname;
+    S.document.title = "Introduce yourself | Coursera";
+    S.document.querySelectorAll = doc.querySelectorAll;
+    S.removeEventListener = () => {};
+    S.innerHeight = 800;
+    const messages = [];
+    S.chrome.runtime.sendMessage = (m, cb) => {
+        if (m.action === "translateUnit") messages.push(m);
+        cb?.({ ok: true, engine: "gemini", fromCache: true,
+            translations: ["Giới thiệu bản thân", "Bạn có thể chia sẻ một mục tiêu nghề nghiệp nếu muốn."] });
+    };
+    call("state.autoTranslate = false; startCourseReader(); signalCourseReady()");
+    const result = await call('translateFromPopup({dualMode: false}, "coursera")');
+    await new Promise(setImmediate);
+    assert.equal(result.status, "success");
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].discussionPrompt, true);
+    assert.equal(messages[0].reading, true);
+    assert.deepEqual(plain(messages[0].source), ["Introduce yourself", "Optionally, share a professional goal."]);
+    assert.match(messages[0].context.topic, /business finance/);
+    assert.doesNotMatch(JSON.stringify(messages), /private draft|another learner/);
+    assert.match(source.host.shadow.textContent, /nếu muốn/);
+    assert.equal(draft.textContent, before);
+    call("courseReader.dispose()");
 });

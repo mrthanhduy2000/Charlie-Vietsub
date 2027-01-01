@@ -1,4 +1,4 @@
-# Handoff for 3.4.8
+# Handoff for 3.4.9
 
 ## Coursera readings
 - reading.js owns article playback. See SUBTITLE.md for the position model.
@@ -8,6 +8,8 @@
   Test changes during playback and confirm the next clip uses the same preset.
 - Verify cold entry, reload, SPA navigation, background tabs and explicit native
   play. The isolated reading script also runs at document_start on Coursera.
+- Check discussion prompts with and without replies. Only the instructor CML
+  before the composer is eligible. Never fall back to article or forum content.
 - Keep automatic Vietnamese out of English lectures. Check worker recovery.
 
 ## Release checks

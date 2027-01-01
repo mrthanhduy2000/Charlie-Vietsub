@@ -4,6 +4,13 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.4.9", luc: "02/01/2027", ten: "Dịch và đọc đề thảo luận Coursera",
+            y: [
+                "Charlie nhận diện phần đề của giảng viên, dịch theo ngữ cảnh khóa học bằng Gemini 3.1 Flash-Lite và đọc tiếng Việt ngay cả khi không có âm thanh gốc.",
+                "Giữ nguyên ô soạn trả lời và các bài đăng của học viên. Charlie chỉ dịch đề, không viết hay gửi câu trả lời."
+            ]
+        },
+        {
             v: "3.4.8", luc: "02/01/2027", ten: "Tự nghe bài đọc bằng tiếng Việt",
             y: [
                 "Khi mở, tải lại hoặc chuyển bài đọc Coursera, Charlie chặn âm thanh gốc tự phát và bắt đầu đọc khi bản dịch sẵn sàng. Giữ giọng và tốc độ đã chọn.",

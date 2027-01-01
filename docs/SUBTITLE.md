@@ -25,6 +25,9 @@ time. Reading speed and voice (readingRate, readingVoice) are independent
 of video dubbing. The reader uses the catalogue reading preset by default and
 ranks phrase boundaries with the existing prosody model before synthesis. Navigation stops the reader.
 Original mode restores the host DOM. Do not target tests, forums or submissions.
+On discussionPrompt routes accept only the prompt viewer in the dedicated
+instructor slot, separate from the editor. Reuse reading narration without a
+native audio companion. Isolate prompt instructions, model and translation keys.
 
 ## Coursera flow (`content.js`)
 
