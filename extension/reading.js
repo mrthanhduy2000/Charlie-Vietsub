@@ -1,5 +1,4 @@
-// Untimed course material. The source document is never rewritten and narration
-// uses an independent paragraph cursor, not an invented media time line.
+// Untimed course readings share one seekable cursor with the optional original audio.
 (function (root) {
     "use strict";
     const block = "h1,h2,h3,h4,h5,h6,p,li,th,td,blockquote,figcaption,caption,dt,dd";
@@ -74,7 +73,7 @@
                         if (!/^https?:\/\//i.test(a.href) || links.has(a.href)) continue;
                         links.add(a.href);
                         const link = make("a");
-                        link.textContent = clean(a.textContent) || a.href;
+                        link.textContent = clean(textOf(a)) || a.href;
                         link.href = a.href;
                         link.target = "_blank";
                         link.rel = "noopener noreferrer";
@@ -135,12 +134,109 @@
         return batches;
     }
 
-    function narrator({ rows, live, notify, send, settings, media, pending = () => true }) {
+    const clamp = x => Math.min(1, Math.max(0, Number(x) || 0));
+    const speeds = [0.75, 1, 1.1, 1.25, 1.4, 1.5, 1.75, 2];
+    const clock = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+    const weight = s => Math.max(1, clean(s).split(/\s+/u).length);
+    function scale(items) {
+        const offsets = [0];
+        for (const item of items) offsets.push(offsets.at(-1) + weight(item));
+        const total = offsets.at(-1);
+        return {
+            at(i, fraction) { return (offsets[i] + clamp(fraction) * (offsets[i + 1] - offsets[i])) / total; },
+            locate(fraction) {
+                const n = clamp(fraction) * total;
+                const i = offsets.findIndex((end, j) => j > 0 && end > n + 1e-9);
+                return i < 0 ? [items.length - 1, 1] :
+                    [i - 1, clamp((n - offsets[i - 1]) / (offsets[i] - offsets[i - 1]))];
+            }
+        };
+    }
+
+    // The source cursor is stable while translations arrive. It never sets a
+    // deadline on speech. A native seek and a reader seek use the same inverse.
+    function timeline(rows) {
+        const source = scale(rows.map(r => r.text || r.value));
+        function prepare(i) {
+            const r = rows[i];
+            if (r.value && r.spoken !== r.value) {
+                r.spoken = r.value;
+                r.speech = split(r.value, 210);
+                r.parts = scale(r.speech);
+                r.lengths = r.speech.map(s => Math.max(1, weight(s) / 3.6));
+            }
+            return r;
+        }
+        function locate(fraction) {
+            const [i, within] = source.locate(fraction);
+            const row = prepare(i);
+            return [i, ...(row.parts ? row.parts.locate(within) : [0, within])];
+        }
+        function position(i, k, offset) {
+            const r = prepare(i);
+            return source.at(i, r.parts ? r.parts.at(k, offset) : offset);
+        }
+        function times(fraction) {
+            const [i, k, offset] = locate(fraction);
+            let elapsed = 0, total = 0;
+            rows.forEach((_, j) => {
+                const row = prepare(j);
+                const lengths = row.lengths || [weight(row.text) / 2.4];
+                lengths.forEach((length, n) => {
+                    total += length;
+                    if (j < i || j === i && n < k) elapsed += length;
+                    else if (j === i && n === k) elapsed += length * offset;
+                });
+            });
+            return { elapsed, total };
+        }
+        return { locate, position, times, prepare, start: i => source.at(i, 0) };
+    }
+
+    // Keep the original silent and seekable. Ignore only echoes of our own
+    // writes. Do not forge media events, play the course or mark an item done.
+    function companion(getAudio) {
+        let written, owner;
+        function audio() {
+            const a = getAudio();
+            if (a !== owner) { owner = a; written = undefined; }
+            return a;
+        }
+        function duration() {
+            const t = audio()?.duration;
+            return Number.isFinite(t) && t > 0 ? t : 0;
+        }
+        function read() {
+            return duration() ? clamp(audio().currentTime / duration()) : 0;
+        }
+        function write(fraction, force) {
+            const a = audio(), d = duration();
+            if (!d || !a.paused || a.seeking && !echo(a)) return;
+            const t = Math.min(d - Math.min(.05, d / 2), clamp(fraction) * d);
+            if (Math.abs(a.currentTime - t) < (force ? .02 : .5)) return;
+            try { written = t; a.currentTime = t; } catch { written = undefined; }
+        }
+        function echo(a) {
+            return a === owner && a.paused && Math.abs(a.currentTime - written) < .04;
+        }
+        return { audio, duration, read, write, echo, release() { written = undefined; } };
+    }
+
+    function narrator({ rows, live, notify, send, settings, media, pending = () => true, tick = () => {}, sync = companion(() => null) }) {
         let index = 0, part = 0, rev = 0, state = "idle", player, url, config, job, buffer;
+        const line = timeline(rows);
+        let cursor = 0, speed = 1.25, custom = false;
+        function setRate(value, chosen = true) {
+            if (!speeds.includes(Number(value)) || !chosen && custom) return;
+            custom = chosen;
+            speed = Number(value);
+            if (player) player.playbackRate = speed;
+            tick();
+        }
         function reset() {
             rev++;
             if (player) {
-                player.onended = player.onerror = null;
+                player.onloadedmetadata = player.ontimeupdate = player.onended = player.onerror = null;
                 player.pause();
                 player.removeAttribute("src");
                 player.load();
@@ -154,7 +250,7 @@
         function stop() {
             reset();
             state = "idle";
-            part = 0;
+            index = part = cursor = 0;
             notify();
         }
         function nextStep(i, k) {
@@ -163,7 +259,7 @@
         function load(i, k) {
             const row = rows[i];
             if (!row?.value) return null;
-            row.speech ||= split(row.value, 210);
+            line.prepare(i);
             const token = job = "read-" + crypto.randomUUID();
             const text = root.CST_DUB_PLAN.adaptForSpeech(row.speech[k]);
             const speak = root.CST_DUB_SPEECH.vieneuText(text);
@@ -175,14 +271,17 @@
         async function play() {
             const id = ++rev;
             const valid = () => id === rev && live();
-            if (index >= rows.length) { index = 0; stop(); return; }
+            let offset;
+            [index, part, offset] = line.locate(cursor);
             for (const el of media()) el.pause();
+            sync.write(cursor, true);
             state = "loading";
             notify();
             try {
                 config ||= await settings();
                 if (!valid()) return;
                 if (!rows[index].value) { state = pending() ? "waiting" : "idle"; notify(); return; }
+                [index, part, offset] = line.locate(cursor);
                 const current = buffer?.i === index && buffer.k === part ? buffer : load(index, part);
                 buffer = null;
                 const result = await current.promise;
@@ -192,18 +291,43 @@
                 url = URL.createObjectURL(new Blob([bytes], { type: result.mimeType || "audio/wav" }));
                 const audio = player = new Audio(url);
                 audio.volume = Math.max(0, Math.min(1, config.dubVolume ?? 1));
+                audio.preservesPitch = true;
+                audio.defaultPlaybackRate = audio.playbackRate = speed;
                 const [i, k] = nextStep(index, part);
+                const ready = () => {
+                    if (!valid() || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                    audio.onloadedmetadata = null;
+                    rows[index].lengths[part] = audio.duration;
+                    if (offset) audio.currentTime = Math.min(offset * audio.duration, Math.max(0, audio.duration - .02));
+                    tick();
+                };
+                audio.onloadedmetadata = ready;
+                ready();
+                audio.ontimeupdate = () => {
+                    if (!valid() || state !== "playing" || audio.onloadedmetadata || !audio.duration) return;
+                    cursor = line.position(index, part, audio.currentTime / audio.duration);
+                    sync.write(cursor);
+                    tick();
+                };
                 audio.onended = () => {
                     if (!valid()) return;
                     URL.revokeObjectURL(url);
                     player = url = null;
-                    index = i;
-                    part = k;
+                    if (i === rows.length) {
+                        reset();
+                        cursor = 1;
+                        state = "ended";
+                        sync.write(cursor, true);
+                        notify();
+                        return;
+                    }
+                    cursor = line.position(i, k, 0);
                     play();
                 };
                 audio.onerror = () => { if (valid()) { reset(); state = "error"; notify(); } };
                 await audio.play();
                 if (!valid()) { audio.pause(); return; }
+                sync.write(cursor, true);
                 state = "playing";
                 notify();
                 buffer = load(i, k);
@@ -211,16 +335,36 @@
                 if (valid()) { reset(); state = "error"; notify(); }
             }
         }
-        function jump(i) {
+        function seek(value, run = ["playing", "loading", "waiting"].includes(state), fromNative = false) {
             reset();
-            index = Math.min(Math.max(0, i), rows.length - 1);
-            part = 0;
-            play();
+            cursor = clamp(value);
+            [index, part] = line.locate(cursor);
+            if (!fromNative) sync.write(cursor, true);
+            if (run && cursor < 1) play();
+            else {
+                state = cursor === 1 ? "ended" : fromNative ? "original" : "cued";
+                notify();
+            }
+        }
+        function jump(i) {
+            seek(line.start(Math.min(Math.max(0, i), rows.length - 1)), true);
+        }
+        function follow() {
+            if (state !== "original") reset();
+            cursor = sync.read();
+            const old = index;
+            [index, part] = line.locate(cursor);
+            const changed = state !== "original" || old !== index;
+            state = "original";
+            if (changed) notify();
+            else tick();
         }
         function toggle() {
             if (state === "playing") {
+                player.ontimeupdate?.();
                 player.pause();
                 state = "paused";
+                sync.write(cursor, true);
                 notify();
             } else if (state === "paused") {
                 for (const el of media()) el.pause();
@@ -228,24 +372,41 @@
                 state = "playing";
                 notify();
                 player.play().catch(() => { if (id === rev) { reset(); state = "error"; notify(); } });
-            } else if (state === "loading" || state === "waiting") stop();
-            else play();
+            } else if (state === "loading" || state === "waiting") seek(cursor, false);
+            else {
+                if (state === "idle" || state === "original") cursor = sync.read();
+                if (state === "ended" || cursor >= .99999) cursor = 0;
+                play();
+            }
         }
-        return { toggle, jump, stop, get index() { return index; }, get state() { return state; },
+        return { toggle, jump, seek, stop, follow, setRate, times: f => line.times(f),
+            get cursor() { return cursor; }, get rate() { return speed; },
+            get index() { return index; }, get state() { return state; },
             progress() { if (state === "waiting" && rows[index]?.value) play(); } };
     }
 
     const styles = `
-        :host{display:block;min-width:0;max-width:100%;color:inherit;font:inherit;--accent:#1759cb;--bg:#f3f7ff;--ink:#132c50;--line:#c4d4ef}
-        [hidden]{display:none!important}
-        .tools{position:sticky;top:8px;z-index:4;display:flex;align-items:center;gap:6px;flex-wrap:wrap;
-            padding:10px 12px;margin:10px 0 18px;border:1px solid var(--line);border-radius:14px;
-            color:var(--ink);background:var(--bg);font:14px/1.45 system-ui,sans-serif}
-        strong{font-size:15px;margin-right:auto}button{font:inherit;color:inherit;background:transparent;
-            border:1px solid var(--line);padding:6px 10px;border-radius:9px;cursor:pointer;min-height:34px}
-        button:hover,button[aria-pressed=true],button.play{background:var(--accent);border-color:var(--accent);color:white}
-        button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
-        button:disabled{cursor:default;opacity:.42}.info{flex-basis:100%;font-size:13px;overflow-wrap:anywhere}
+        :host{display:block;min-width:0;max-width:100%;color:inherit;font:inherit;--accent:#145bc7;--bg:#eff5ff;
+            --ink:#142d51;--line:#c6d5ea;--paper:#fff;--quiet:#485f7c;--fill:#2563eb;container-type:inline-size}
+        [hidden],.info:empty{display:none!important}
+        .tools{position:sticky;top:var(--dock,6px);z-index:4;padding:10px 14px;margin:8px 0 18px;
+            border:1px solid var(--line);border-radius:16px;color:var(--ink);background:var(--paper);
+            box-shadow:0 4px 16px #0b1a3614;font:14px/1.35 system-ui,sans-serif}
+        .top,.controls,.modes{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+        .top{gap:10px}.modes{gap:2px;border-radius:10px;padding:3px;background:var(--bg);margin-left:auto}
+        strong{font-size:15px;letter-spacing:-.3px}.position{font-weight:600;color:var(--quiet);font-size:13px}
+        button,select{font:inherit;font-weight:550;color:inherit;background:transparent;border:0;padding:6px 9px;
+            border-radius:8px;cursor:pointer;min-height:32px}
+        button:hover,select:hover{background:var(--bg)}button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 5px #10204c22}
+        .modes button{font-size:13px;min-height:28px;padding:4px 10px}
+        .controls{flex-wrap:nowrap;gap:8px;margin-top:7px;font-variant-numeric:tabular-nums}
+        button.play{background:var(--accent);color:white;min-width:118px;border-radius:24px;padding:9px 12px}
+        button.play:hover{filter:brightness(1.12)}button:disabled{cursor:default;opacity:.4}
+        .step{width:32px;padding:0;font-size:18px}.speed{background:var(--bg);padding:5px 6px;color:var(--ink)}
+        .speed option{background:var(--paper)}.time{font-size:13px;white-space:nowrap}
+        .seek{flex:1;min-width:64px;cursor:pointer;height:28px;margin:0;accent-color:var(--fill)}
+        .info,.left{font-size:12px;color:var(--quiet);overflow-wrap:anywhere}.info{display:block;margin-top:5px}
+        :focus-visible{outline:3px solid var(--fill);outline-offset:2px}
         article{font:inherit;line-height:1.68;overflow-wrap:anywhere}p,li{margin:0 0 .8em}ol,ul{padding-left:1.6em}
         h1,h2,h3,h4,h5,h6{line-height:1.3;margin:1.3em 0 .65em}h1{font-size:1.55em}h2{font-size:1.32em}
         .line,.original,.translation{display:block}.line{padding:3px;position:relative;border-radius:7px;scroll-margin:150px}
@@ -257,8 +418,13 @@
         .table{overflow:auto;margin:1em 0}table{border-collapse:collapse;width:100%;font-size:.96em}
         td,th{border:1px solid var(--line);padding:8px;text-align:left;vertical-align:top;min-width:74px}
         th{background:var(--bg);color:var(--ink)}pre{overflow:auto}
-        @media(prefers-color-scheme:dark){:host{--bg:#14233c;--ink:#eef5ff;--line:#536882;--accent:#285fc1}}
-        @media(max-width:600px){.tools{top:0;gap:4px;padding:7px}.tools strong{flex-basis:100%}button{padding:5px 7px}}
+        @media(prefers-color-scheme:dark){:host{--bg:#1e304b;--ink:#f1f6ff;--line:#354c68;--accent:#205abf;
+            --quiet:#b1c4df;--paper:#101b2c;--fill:#83b6ff;color-scheme:dark}}
+        @container(max-width:680px){.tools{padding:8px 10px}.controls,.top{gap:4px}.left{display:none}
+            .controls{flex-wrap:wrap}.seek{order:2;flex-basis:50%}.time{order:3}.speed{margin-left:auto}
+            .modes button{padding:4px 6px}.top strong{font-size:13px}}
+        @container(max-width:530px){.top strong{display:none}.modes{margin-left:0}.position{margin-right:auto}
+            .seek{flex-basis:calc(100% - 142px)}.play{font-size:13px}.modes button{font-size:12px}}
     `;
 
     function mount(source, api) {
@@ -277,7 +443,10 @@
         };
         const tools = node("div", "tools"), article = node("article"), info = node("span", "info");
         info.setAttribute("role", "status");
-        tools.append(node("strong", "", "Charlie Vietsub"));
+        const top = node("div", "top"), modes = node("div", "modes"), controls = node("div", "controls");
+        const position = node("span", "position"), left = node("span", "left"), time = node("span", "time");
+        top.append(node("strong", "", "Charlie"), position, left, modes);
+        tools.append(top, controls, info);
         tree.append(node("style", "", styles), tools, article);
         const { rows, units } = build(doc, source, article);
         if (!rows.length) return null;
@@ -292,30 +461,95 @@
             else if (originalDisplay) source.style.setProperty("display", originalDisplay, priority);
             else source.style.removeProperty("display");
         }
-        const hasAssets = !!source.querySelector("img,video,audio,iframe,math,canvas,svg,[role=math],.katex");
+        const hasAssets = !!source.querySelector("img,video,audio,iframe,math,canvas,[role=math],.katex")
+            || [...source.querySelectorAll("svg")].some(svg => {
+                const link = svg.closest?.("a[href]");
+                const small = ["width", "height"].every(k => {
+                    const size = Number(svg.getAttribute(k));
+                    return size > 0 && size <= 24;
+                });
+                return !small || !link || !clean(link.textContent) || svg.closest("figure") || svg.hasAttribute("aria-label");
+            });
+        const sync = companion(() => {
+            const players = doc.querySelectorAll('[data-testid="audio-player"] audio');
+            if (players.length === 1) return players[0];
+            const candidates = doc.querySelectorAll("audio");
+            return candidates.length === 1 ? candidates[0] : null;
+        });
         const live = () => !disposed && !api.dead() && source.isConnected && host.isConnected && location.pathname === path;
         const voice = narrator({
-            rows, live, notify: update, send: api.send, pending: () => busy,
+            rows, live, sync, tick, notify: update, send: api.send, pending: () => busy,
             settings: () => chrome.storage.sync.get({ dubLocalVoice: "", dubVolume: 1 }),
-            media: () => doc.querySelectorAll("audio,video")
+            media: () => sync.audio() ? [sync.audio()] : []
         });
-        const button = (label, fn, cls) => {
+        const button = (label, fn, cls, parent = controls) => {
             const b = node("button", cls, label);
             b.type = "button";
             b.addEventListener("click", fn);
-            tools.append(b);
+            parent.append(b);
             return b;
         };
         const choices = {};
         for (const [key, label] of [["vi", "Tiếng Việt"], ["dual", "Song ngữ"], ["original", "Bản gốc"]]) {
-            choices[key] = button(label, () => select(key));
+            choices[key] = button(label, () => select(key), "", modes);
         }
-        const prev = button("Trước", () => voice.jump(voice.index - 1));
+        const prev = button("⏮︎", () => voice.jump(voice.index - 1), "step");
         const play = button("Nghe tiếng Việt", () => voice.toggle(), "play");
-        const next = button("Sau", () => voice.jump(voice.index + 1));
-        const stop = button("Dừng", () => voice.stop());
-        const retry = button("Thử lại", () => translate(false));
-        tools.append(info);
+        const next = button("⏭︎", () => voice.jump(voice.index + 1), "step");
+        const seek = node("input", "seek");
+        seek.type = "range";
+        seek.min = 0;
+        seek.max = 10000;
+        seek.step = 1;
+        seek.setAttribute("aria-label", "Tua bài đọc");
+        const speed = node("select", "speed");
+        speed.setAttribute("aria-label", "Tốc độ đọc tiếng Việt");
+        speed.title = "Tốc độ đọc tiếng Việt";
+        for (const rate of speeds) {
+            const option = node("option", "", String(rate).replace(".", ",") + "×");
+            option.value = String(rate);
+            speed.append(option);
+        }
+        controls.append(seek, time, speed);
+        const stop = button("■", () => { voice.stop(); sync.write(0, true); }, "step");
+        const retry = button("Thử lại", () => translate(false), "retry", top);
+        for (const [b, title] of [[prev, "Đoạn trước"], [next, "Đoạn sau"], [stop, "Dừng và về đầu bài"]]) {
+            b.title = title;
+            b.setAttribute("aria-label", title);
+        }
+        let dragging = false;
+        function tick() {
+            if (disposed || mode === "original") return;
+            const f = dragging ? clamp(Number(seek.value) / 10000) : voice.cursor;
+            const { elapsed, total } = voice.times(f);
+            const d = sync.duration();
+            if (!dragging) seek.value = Math.round(f * 10000);
+            const label = d ? (voice.state === "original" ? "Gốc " : "Gốc ≈ ") + clock(d * f) + " / " + clock(d)
+                : "≈ " + clock(elapsed) + " / " + clock(total);
+            time.textContent = label;
+            time.title = d ? "Vị trí tương ứng theo độ dài văn bản. Bài không có mốc từng đoạn." : "Thời gian đọc ước tính";
+            seek.setAttribute("aria-valuetext", label);
+            speed.value = String(voice.rate);
+            left.textContent = voice.state === "original" ? "Bản gốc" :
+                (d ? "Việt ≈ " + clock(elapsed) + "  ·  " : "") + "Còn ≈ " + clock(Math.max(0, total - elapsed) / voice.rate);
+            left.title = "Thời gian nghe tiếng Việt ước tính ở tốc độ đã chọn";
+        }
+        speed.addEventListener("change", () => {
+            voice.setRate(speed.value);
+            chrome.storage.sync.set({ readingRate: voice.rate }).catch(() => {});
+        });
+        chrome.storage.sync.get({ readingRate: 1.25 }).then(v => {
+            if (live()) voice.setRate(v.readingRate, false);
+        }).catch(() => {});
+        seek.addEventListener("input", () => { dragging = true; tick(); });
+        seek.addEventListener("change", () => {
+            dragging = false;
+            const value = Number(seek.value) / 10000;
+            if (voice.state === "original" && sync.audio()?.paused === false && sync.duration()) {
+                try { sync.audio().currentTime = value * sync.duration(); } catch {}
+            } else voice.seek(value);
+        });
+        seek.addEventListener("pointercancel", () => { dragging = false; tick(); });
         let last = -1;
         rows.forEach((row, i) => {
             const b = node("button", "listen", "▶");
@@ -328,19 +562,21 @@
         });
         function update() {
             const active = mode !== "original";
-            const listening = !["idle", "error"].includes(voice.state);
+            const listening = !disposed && active && !["idle", "error", "ended"].includes(voice.state);
             for (const [key, b] of Object.entries(choices)) b.setAttribute("aria-pressed", String(key === mode));
             article.hidden = !active;
             article.className = mode;
             showSource(!active || hasAssets);
-            for (const b of [prev, play, next, stop]) b.hidden = !active;
-            stop.hidden = !active || !listening;
+            controls.hidden = position.hidden = left.hidden = !active;
+            position.textContent = "Đoạn " + (voice.index + 1) + "/" + rows.length;
+            stop.hidden = !listening || voice.state === "original";
+            tick();
             prev.disabled = voice.index <= 0;
             next.disabled = voice.index >= rows.length - 1;
             retry.hidden = !active || busy || !error;
             play.disabled = !busy && !rows[voice.index]?.value && !listening;
-            play.textContent = ({ playing: "Tạm dừng", paused: "Tiếp tục", loading: "Hủy tạo giọng",
-                waiting: "Hủy chờ", error: "Thử nghe lại" })[voice.state] || "Nghe tiếng Việt";
+            play.textContent = ({ playing: "Tạm dừng", paused: "Tiếp tục", loading: "Đang tạo…",
+                waiting: "Đang dịch…", error: "Thử nghe lại", ended: "Nghe lại", cued: "Tiếp tục" })[voice.state] || "Nghe tiếng Việt";
             if (last !== (listening ? voice.index : -1)) {
                 rows[last]?.el.classList.remove("current");
                 last = listening ? voice.index : -1;
@@ -348,7 +584,9 @@
                     const target = rows[last].el;
                     target.classList.add("current");
                     const rect = target.getBoundingClientRect();
-                    if (rect.top < 120 || rect.bottom > innerHeight) target.scrollIntoView({ block: "center" });
+                    const parent = tools.getBoundingClientRect();
+                    const bottom = Math.min(root.innerHeight - 80, scroller?.getBoundingClientRect().bottom ?? Infinity);
+                    if (rect.top < parent.bottom + 8 || rect.bottom > bottom) target.scrollIntoView({ block: "center" });
                 }
             }
             const messages = [];
@@ -356,10 +594,8 @@
             else {
                 if (busy) messages.push("Đang dịch " + completed + "/" + rows.length + " đoạn");
                 else if (error) messages.push(error);
-                else messages.push("Đã sẵn sàng " + completed + "/" + rows.length + " đoạn");
-                if (model) messages.push(model);
+                tools.title = model ? "Dịch bằng " + model : "";
                 if (voice.state === "error") messages.push("Không phát được giọng Việt. Kiểm tra VieNeu trên máy rồi thử lại.");
-                if (listening) messages.push((voice.state === "waiting" ? "Đợi bản dịch" : "Đoạn") + " " + (voice.index + 1));
                 if (hasAssets) messages.push("Xem hình và tài liệu trong bản gốc bên dưới.");
             }
             info.textContent = messages.join(" · ");
@@ -383,7 +619,9 @@
             const current = () => token === epoch && live();
             busy = true;
             error = "";
-            if (fresh) { voice.stop(); results.length = 0; model = ""; }
+            if (fresh) { voice.stop(); results.length = 0; model = "";
+                for (const row of rows) row.parts = row.spoken = row.speech = row.lengths = null;
+            }
             paint();
             try {
                 const batches = windows(units, results);
@@ -419,16 +657,57 @@
             mode = target;
             update();
             if (mode !== "original" && !busy && (fresh || completed < rows.length)) translate(fresh);
+            if (mode !== "original" && voice.state === "idle" && sync.read()) voice.follow();
         }
+        // Coursera pins a wrapper with a negative top inside a padded scroller.
+        // Match the actual sticky edge, including zoom and layout changes.
+        let pinned, resize, scroller;
+        function dock() {
+            scroller = host.parentElement;
+            while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+            let wrapper = sync.audio()?.parentElement;
+            while (wrapper && getComputedStyle(wrapper).position !== "sticky") wrapper = wrapper.parentElement;
+            if (wrapper !== pinned) {
+                resize?.disconnect();
+                pinned = wrapper;
+                if (pinned && root.ResizeObserver) {
+                    resize = new ResizeObserver(dock);
+                    resize.observe(pinned);
+                }
+            }
+            const top = pinned ? pinned.getBoundingClientRect().height + (parseFloat(getComputedStyle(pinned).top) || 0) : 0;
+            tools.style.setProperty("--dock", Math.max(6, top + 4) + "px");
+        }
+        const events = ["play", "seeking", "timeupdate", "loadedmetadata", "durationchange", "ended"];
         const onMedia = e => {
-            if (/^(AUDIO|VIDEO)$/.test(e.target?.tagName) && voice.state !== "idle") voice.stop();
+            if (!live()) return;
+            const original = sync.audio();
+            if (e.type === "loadedmetadata" || e.type === "durationchange") { dock(); tick(); }
+            if (mode === "original") return;
+            if (e.target !== original) {
+                if (e.type === "play" && /^(AUDIO|VIDEO)$/.test(e.target?.tagName)) voice.stop();
+                return;
+            }
+            if (e.type === "play" && !original.paused) {
+                sync.release();
+                voice.follow();
+            } else if (e.type === "seeking" && !sync.echo(original)) {
+                if (original.paused) voice.seek(sync.read(), undefined, true);
+                else voice.follow();
+            } else if ((e.type === "timeupdate" && !original.paused) || (e.type === "ended" && voice.state === "original")) {
+                voice.follow();
+            } else if (e.type === "loadedmetadata" && voice.state === "idle" && sync.read()) voice.follow();
         };
         const onHide = () => voice.stop();
         source.before(host);
-        doc.addEventListener("play", onMedia, true);
+        dock();
+        for (const event of events) doc.addEventListener(event, onMedia, true);
+        root.addEventListener("resize", dock);
         root.addEventListener("pagehide", onHide);
         paint();
-        if (api.auto()) select(api.dual() ? "dual" : "vi");
+        if (api.auto()) {
+            select(api.dual() ? "dual" : "vi");
+        }
         return {
             source, path, host, select, live,
             status: () => ({ site: "coursera", reading: true, title: api.title(), active: mode !== "original",
@@ -441,7 +720,9 @@
                 disposed = true;
                 epoch++;
                 voice.stop();
-                doc.removeEventListener("play", onMedia, true);
+                for (const event of events) doc.removeEventListener(event, onMedia, true);
+                resize?.disconnect();
+                root.removeEventListener("resize", dock);
                 root.removeEventListener("pagehide", onHide);
                 showSource(true);
                 host.remove();
@@ -483,5 +764,5 @@
             dispose() { clearInterval(timer); clear(); }
         };
     }
-    root.CST_READING = { watch, mount, find, lessonPath, build, split, windows, narrator, passthrough };
+    root.CST_READING = { watch, mount, find, lessonPath, build, split, windows, narrator, passthrough, timeline, companion };
 })(globalThis);
