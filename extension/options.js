@@ -14,47 +14,131 @@ document.addEventListener("DOMContentLoaded", async () => {
     };
     const foldText = text => String(text || "").toLowerCase().normalize("NFD")
         .replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").trim();
+    const finderLabels = { ...panelLabels, theme: "Giao diện" };
+    const finderSelectors = {
+        themeLight: "[data-theme-set=\"light\"]",
+        themeDark: "[data-theme-set=\"dark\"]",
+        themeAuto: "[data-theme-set=\"auto\"]",
+        positionTop: "[data-pos=\"top\"]",
+        positionBottom: "[data-pos=\"bottom\"]",
+        colorffffff: "[data-color=\"#ffffff\"]",
+        colorffeb3b: "[data-color=\"#ffeb3b\"]",
+        color00e5ff: "[data-color=\"#00e5ff\"]",
+        color69f0ae: "[data-color=\"#69f0ae\"]",
+        colorff9800: "[data-color=\"#ff9800\"]",
+        color000000: "[data-color=\"#000000\"]"
+    };
+    const searchTerm = value => foldText(value).replace(/[^a-z0-9]+/g, " ").trim();
     const destinations = [
-        ["tab-subtitle", "zoomPreview", "Phóng to phụ đề mẫu", "xem trước phóng to thử nền"],
-        ["tab-subtitle", "styleCinema", "Kiểu có sẵn", "điện ảnh vàng ấm dễ đọc mẫu"],
-        ["tab-subtitle", "subModeDual", "Song ngữ", "bản dịch hai dòng gốc tiếng Anh"],
-        ["tab-subtitle", "subFontSize", "Cỡ chữ", "kích thước to nhỏ"],
-        ["tab-subtitle", "subFontFamily", "Phông chữ", "font kiểu chữ"],
-        ["tab-subtitle", "subFontColorPicker", "Màu chữ", "màu sắc"],
-        ["tab-subtitle", "subStrokeStyle", "Viền chữ và bóng", "độ đậm giãn dòng"],
-        ["tab-subtitle", "subOffset", "Vị trí phụ đề", "khoảng cách trên dưới lề"],
-        ["tab-subtitle", "subBgOpacity", "Nền phụ đề", "màu độ mờ độ đậm bo góc"],
-        ["tab-subtitle", "resetDefaultBtn", "Đặt lại kiểu phụ đề", "khôi phục mặc định"],
-        ["tab-dubbing", "dubLocalVoice", "Giọng đọc", "VieNeu Kim Thanh chính chọn giọng"],
-        ["tab-dubbing", "testVoice", "Nghe thử giọng", "kiểm tra âm thanh"],
-        ["tab-dubbing", "autoDub", "Tự động lồng tiếng", "bật tắt"],
-        ["tab-dubbing", "dubMaxRate", "Tốc độ đọc", "nhanh chậm nhịp"],
-        ["tab-dubbing", "dubSpeakers", "Nhiều người nói", "giọng thứ hai nhận diện"],
-        ["tab-dubbing", "dubVolume", "Âm lượng lồng tiếng", "to nhỏ"],
-        ["tab-dubbing", "dubDuck", "Âm lượng tiếng gốc", "nhạc nền"],
-        ["tab-dubbing", "dubPrepareWait", "Chờ giọng đọc", "phát video"],
-        ["tab-dubbing", "dubSystemFallback", "Giọng dự phòng", "trình duyệt"],
-        ["tab-gemini", "geminiApiKeyInput", "Khóa API Gemini", "key kết nối kiểm tra Google"],
-        ["tab-gemini", "geminiModelSelect", "Mô hình dịch", "model Gemini AI"],
+        ["tab-subtitle", "zoomPreview", "Phóng to phụ đề mẫu", "xem trước toàn màn hình xem thử mở rộng"],
+        ["tab-subtitle", "studioSample", "Câu mẫu", "nội dung mẫu đoạn mẫu lời xem trước câu ngắn câu dài nhiều dấu"],
+        ["tab-subtitle", "studioScale", "Tỷ lệ xem trước", "thu phóng kích thước khung zoom tỉ lệ mẫu thử kiểu chữ như trình phát"],
+        ["tab-subtitle", "sceneLake", "Hồ nước", "nền xem trước phong cảnh mẫu"],
+        ["tab-subtitle", "sceneLight", "Bài giảng", "cảnh sáng nền sáng xem trước"],
+        ["tab-subtitle", "sceneDark", "Cảnh tối", "nền tối xem trước"],
+        ["tab-subtitle", "sceneDetail", "Cảnh nhiều chi tiết", "nền phức tạp xem trước"],
+        ["tab-subtitle", "subModeSingle", "Chỉ bản dịch", "một dòng đơn ngữ tiếng Việt"],
+        ["tab-subtitle", "subModeDual", "Song ngữ", "hai dòng tiếng Anh bản gốc bilingual"],
+        ["tab-subtitle", "flipLines", "Đổi thứ tự hai dòng", "đổi thứ tự đảo dòng tiếng Anh ở trên tiếng Việt ở trên bản gốc trước song ngữ"],
+        ["tab-subtitle", "styleCinema", "Điện ảnh", "kiểu có sẵn phim cinema trắng có viền"],
+        ["tab-subtitle", "styleFocus", "Dễ đọc", "kiểu có sẵn rõ chữ tương phản cao"],
+        ["tab-subtitle", "styleWarm", "Vàng ấm", "kiểu có sẵn dịu mắt chữ vàng nhạt"],
+        ["tab-subtitle", "saveLook", "Lưu kiểu riêng", "kiểu cá nhân lưu mẫu yêu thích"],
+        ["tab-subtitle", "useLook", "Dùng kiểu riêng", "khôi phục áp dụng mẫu cá nhân đã lưu"],
+        ["tab-subtitle", "undoStyle", "Hoàn tác", "quay lại undo kiểu trước đó"],
+        ["tab-subtitle", "resetDefaultBtn", "Đặt lại kiểu phụ đề", "khôi phục mặc định reset"],
+        ["tab-subtitle", "subFontSize", "Cỡ chữ", "kích thước chữ to nhỏ phóng to font size"],
+        ["tab-subtitle", "subFontFamily", "Phông chữ", "font kiểu chữ họ phông"],
+        ["tab-subtitle", "subFontColorPicker", "Màu chữ", "màu sắc chữ chính tùy chỉnh color"],
+        ["tab-subtitle", "subFontWeight", "Độ đậm chữ", "in đậm độ dày nét chữ đậm nhạt weight bold"],
+        ["tab-subtitle", "subLineHeight", "Giãn dòng", "khoảng cách dòng chiều cao dòng dãn hàng line height"],
+        ["tab-subtitle", "subStrokeStyle", "Viền chữ và bóng", "đổ bóng nét viền kiểu viền stroke outline"],
+        ["tab-subtitle", "subStrokeColor", "Màu viền", "màu đường viền chữ bóng"],
+        ["tab-subtitle", "subOrigScale", "Cỡ chữ dòng phụ", "kích thước dòng gốc song ngữ tỷ lệ"],
+        ["tab-subtitle", "subOrigColor", "Màu chữ dòng phụ", "màu dòng gốc song ngữ"],
+        ["tab-subtitle", "positionTop", "Vị trí phía trên", "trên cùng lề trên phía trên"],
+        ["tab-subtitle", "positionBottom", "Vị trí phía dưới", "dưới cùng lề dưới phía dưới"],
+        ["tab-subtitle", "subOffset", "Khoảng cách đến mép", "lề độ lệch khoảng cách trên dưới dịch chuyển vị trí offset"],
+        ["tab-subtitle", "subBgColor", "Màu nền", "phông nền màu hộp nền phụ đề"],
+        ["tab-subtitle", "subBgOpacity", "Độ đậm của nền", "độ mờ nền trong suốt opacity"],
+        ["tab-subtitle", "subBorderRadius", "Bo góc", "độ bo tròn góc nền bán kính radius"],
+        ["tab-subtitle", "subPinBottom", "Ghim phụ đề", "ghim dưới cố định vị trí đáy"],
+        ["theme", "themeLight", "Giao diện sáng", "chủ đề màu ban ngày light mode"],
+        ["theme", "themeDark", "Giao diện tối", "chủ đề màu ban đêm dark mode"],
+        ["theme", "themeAuto", "Giao diện theo máy", "chủ đề tự động sáng tối hệ thống"],
+        ["tab-subtitle", "colorffffff", "Màu trắng", "màu chữ có sẵn"],
+        ["tab-subtitle", "colorffeb3b", "Màu vàng tươi", "màu chữ có sẵn"],
+        ["tab-subtitle", "color00e5ff", "Màu xanh ngọc", "màu chữ có sẵn"],
+        ["tab-subtitle", "color69f0ae", "Màu xanh lá", "màu chữ có sẵn"],
+        ["tab-subtitle", "colorff9800", "Màu cam", "màu chữ có sẵn"],
+        ["tab-subtitle", "color000000", "Màu đen", "màu chữ có sẵn"],
+        ["tab-dubbing", "dubLocalVoice", "Giọng đọc", "VieNeu Kim Thanh chính chọn giọng miền Nam Bắc Trung thuyết minh"],
+        ["tab-dubbing", "testVoice", "Nghe thử giọng", "kiểm tra âm thanh phát thử tiếng nói"],
+        ["tab-dubbing", "autoDub", "Tự động lồng tiếng", "bật tắt dịch giọng đọc tiếng Việt"],
+        ["tab-dubbing", "dubMaxRate", "Tốc độ đọc", "nhanh chậm nhịp tốc độ giọng giới hạn"],
+        ["tab-dubbing", "dubSpeakers", "Nhiều người nói", "hội thoại phân vai theo người một giọng"],
+        ["tab-dubbing", "dubLocalVoice2", "Giọng thứ hai", "giọng phụ nhiều người thứ 2"],
+        ["tab-dubbing", "dubSpeakerAi", "Nhận diện người nói", "Gemini AI ai đang nói nhiều người phân biệt"],
+        ["tab-dubbing", "dubVolume", "Âm lượng lồng tiếng", "to nhỏ tiếng Việt volume"],
+        ["tab-dubbing", "dubDuck", "Âm lượng tiếng gốc", "nhạc nền tiếng gốc nhỏ ducking"],
+        ["tab-dubbing", "dubPrepareWait", "Chờ giọng đọc", "phát video đợi chuẩn bị"],
+        ["tab-dubbing", "dubSystemFallback", "Giọng dự phòng", "trình duyệt hệ thống thay thế"],
+        ["tab-gemini", "optUseAi", "Dịch bằng Gemini", "bật tắt Google Dịch AI"],
+        ["tab-gemini", "geminiApiKeyInput", "Khóa API Gemini", "key kết nối Google AI Studio api key nhập khóa"],
+        ["tab-gemini", "testAiKeyBtn", "Kiểm tra khóa", "kiểm tra key thử kết nối Gemini"],
+        ["tab-gemini", "geminiModelSelect", "Mô hình dịch", "model Gemini tự động AI"],
+        ["tab-gemini", "customModelInput", "Tên mô hình riêng", "nhập model khác tùy chỉnh"],
         ["tab-gemini", "costMode", "Chế độ dịch", "tiết kiệm cân bằng cao cấp"],
-        ["tab-gemini", "autoTranslate", "Tự động dịch", "bật tắt"],
-        ["tab-gemini", "skipSameLang", "Dùng phụ đề có sẵn", "tiếng Việt bỏ qua"],
-        ["tab-gemini", "shortcutList", "Phím tắt", "bàn phím shortcut"],
-        ["tab-gemini", "glossaryFilter", "Nhóm thuật ngữ", "từ điển nhóm ngành"],
-        ["tab-gemini", "userKeep", "Từ giữ nguyên", "tên riêng"],
-        ["tab-gemini", "userNormalize", "Quy tắc dịch riêng", "thuật ngữ"],
-        ["tab-data", "costRefresh", "Chi phí Gemini", "token thống kê hôm nay"],
-        ["tab-data", "budgetDailyUsd", "Ngân sách ngày", "giới hạn chi tiêu USD"],
-        ["tab-data", "budgetVideoUsd", "Ngân sách video", "giới hạn chi tiêu USD"],
-        ["tab-data", "budgetStrict", "Dừng khi hết ngân sách", "giới hạn nghiêm ngặt"],
-        ["tab-data", "costUsdVnd", "Tỷ giá và phí", "quy đổi tiền Việt thuế VND"],
-        ["tab-data", "cacheRefresh", "Bộ nhớ đệm", "xóa giọng bản dịch cache"],
-        ["tab-data", "backupExport", "Sao lưu cài đặt", "xuất tệp dữ liệu"],
-        ["tab-data", "backupImport", "Khôi phục cài đặt", "nhập tệp sao lưu dữ liệu"],
-        ["tab-history", "historyFilter", "Lịch sử phiên bản", "giới thiệu cập nhật"]
+        ["tab-gemini", "geminiStrongModel", "Mô hình cho câu khó", "nâng cao model mạnh cao cấp"],
+        ["tab-gemini", "autoTranslate", "Tự động dịch", "bật tắt khi mở video"],
+        ["tab-gemini", "skipSameLang", "Dùng phụ đề có sẵn", "tiếng Việt bỏ qua dịch lại"],
+        ["tab-gemini", "shortcutList", "Phím tắt", "bàn phím shortcut tổ hợp tùy chỉnh"],
+        ["tab-gemini", "glossaryEnabled", "Bảo vệ thuật ngữ", "bật tắt từ điển"],
+        ["tab-gemini", "glossaryFilter", "Nhóm thuật ngữ", "từ điển nhóm ngành lọc lĩnh vực y khoa tài chính"],
+        ["tab-gemini", "glossarySelectAll", "Chọn tất cả nhóm ngành", "thuật ngữ kết quả"],
+        ["tab-gemini", "glossarySelectNone", "Bỏ chọn tất cả nhóm ngành", "thuật ngữ kết quả"],
+        ["tab-gemini", "userKeep", "Từ giữ nguyên", "tên riêng ngoại lệ thuật ngữ"],
+        ["tab-gemini", "userNormalize", "Quy tắc dịch riêng", "thuật ngữ thay thế chuẩn hóa"],
+        ["tab-data", "costRefresh", "Chi phí Gemini", "thống kê hôm nay tiền ước tính làm mới cập nhật"],
+        ["tab-data", "tokenDetails", "Lịch sử token", "token vào ra mô hình chi tiết theo ngày bảng giá"],
+        ["tab-data", "topVideos", "Video có chi phí cao nhất", "video tốn tiền nhất xếp hạng"],
+        ["tab-data", "budgetDailyUsd", "Ngân sách ngày", "mỗi ngày giới hạn chi tiêu USD"],
+        ["tab-data", "budgetVideoUsd", "Ngân sách video", "mỗi video giới hạn chi tiêu USD"],
+        ["tab-data", "budgetStrict", "Dừng khi hết ngân sách", "giới hạn nghiêm ngặt khóa Gemini"],
+        ["tab-data", "costUsdVnd", "Tỷ giá", "tỉ giá quy đổi tiền Việt đồng USD VND"],
+        ["tab-data", "costExtraPct", "Thuế và phí thẻ", "thuế phí ngân hàng tỷ giá"],
+        ["tab-data", "costReset", "Đặt lại bộ đếm", "xóa thống kê chi phí hôm nay"],
+        ["tab-data", "cacheRefresh", "Bộ nhớ đệm", "làm mới dung lượng bản dịch giọng cache"],
+        ["tab-data", "clearTrCache", "Xóa bản dịch", "bộ nhớ đệm cache"],
+        ["tab-data", "clearAudioCache", "Xóa giọng đọc", "bộ nhớ đệm âm thanh audio cache"],
+        ["tab-data", "clearReviewedVideos", "Xóa video đã rà soát", "bộ nhớ đệm bản lưu cache"],
+        ["tab-data", "clearAllCache", "Xóa hết bộ nhớ đệm", "xóa tất cả cache"],
+        ["tab-data", "backupIncludeKey", "Kèm khóa API Gemini", "bản sao lưu bao gồm key"],
+        ["tab-data", "backupExport", "Sao lưu cài đặt", "xuất tệp tải về dữ liệu backup"],
+        ["tab-data", "backupImport", "Khôi phục cài đặt", "nhập tệp sao lưu dữ liệu restore"],
+        ["tab-history", "historyFilter", "Lịch sử phiên bản", "giới thiệu tìm kiếm cập nhật thay đổi changelog"]
     ].map(([panel, target, name, words]) => ({
-        panel, target, name, index: foldText([name, words, panelLabels[panel]].join(" "))
+        panel, target, name,
+        title: searchTerm(name),
+        keywords: searchTerm(words),
+        section: searchTerm(finderLabels[panel])
     }));
+    function searchSettings(value) {
+        const query = searchTerm(value);
+        if (!query) return destinations;
+        const words = query.split(" ");
+        const score = entry => {
+            if (entry.title === query) return 0;
+            if (entry.title.startsWith(query)) return 1;
+            if (entry.title.includes(query)) return 2;
+            if (words.every(word => entry.title.includes(word))) return 3;
+            if (entry.keywords.includes(query)) return 4;
+            if (words.every(word => entry.title.includes(word) || entry.keywords.includes(word))) return 5;
+            return words.every(word => entry.title.includes(word) || entry.keywords.includes(word) || entry.section.includes(word)) ? 6 : -1;
+        };
+        return destinations.map(entry => ({ entry, rank: score(entry) }))
+            .filter(hit => hit.rank >= 0).sort((a, b) => a.rank - b.rank).map(hit => hit.entry);
+    }
     const panelTitle = document.getElementById("panelTitle");
     let onPanelShown = () => {};
     const tabList = document.querySelector(".nav-tabs");
@@ -171,6 +255,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 o.value = f.id;
                 o.textContent = f.family || "Hệ thống";
                 o.title = f.label;
+                if (!f.web) o.style.fontFamily = S.fontStack(f.id);
                 if (f.local && !S.isLocalFontAvailable(document, f.family)) {
                     o.title += " (máy này không có)";
                 }
@@ -203,12 +288,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         console.warn("Chưa đọc được cài đặt kiểu phụ đề:", e);
     }
 
-    chrome.storage.onChanged.addListener((changes, area) => {
-        if (area === "sync" && changes.originalFirst) {
-            originalFirst = !!changes.originalFirst.newValue;
-            updatePreview();
-        }
-    });
 
     const PREVIEW_VI = "Làn sương mỏng vẫn phủ trên mặt hồ.";
 
@@ -237,6 +316,17 @@ document.addEventListener("DOMContentLoaded", async () => {
         $("largerSize").disabled = style.fontSize >= 300;
         updateRange(subBgOpacity);
         updateRange(subOffset);
+        $("orderLabel").textContent = originalFirst ? "Tiếng Anh ở trên" : "Tiếng Việt ở trên";
+        $("flipLines").setAttribute("aria-label", $("orderLabel").textContent + ". Đổi thứ tự hai dòng");
+        $("bgSample").style.backgroundColor = style.bgColor;
+        $("zoomSize").value = String(style.fontSize);
+        $("zoomSizeLabel").textContent = style.fontSize + "%";
+        $("zoomBg").value = String(style.bgOpacity);
+        $("zoomBgLabel").textContent = style.bgOpacity + "%";
+        $("zoomInk").value = style.fontColor;
+        $("zoomDual").setAttribute("aria-pressed", String(style.mode === "dual"));
+        updateRange($("zoomSize"));
+        updateRange($("zoomBg"));
     }
     function updateRange(slider) {
         if (!slider) return;
@@ -245,41 +335,120 @@ document.addEventListener("DOMContentLoaded", async () => {
         slider.style.setProperty?.("--fill", Math.max(0, Math.min(100, percent)) + "%");
         slider.setAttribute("aria-valuetext", slider.value + "%");
     }
+    const undoStyle = $("undoStyle"), undoZoom = $("zoomUndo");
+    let previousStyle = null, undoTarget = null, gesture = null;
+    function clearStyleUndo() {
+        previousStyle = null;
+        gesture = null;
+        notice.textContent = "";
+        undoStyle.hidden = true;
+        undoZoom.disabled = true;
+    }
+    // Capture only fields this gesture changed. Repeated clicks and preview-only
+    // changes do not count as edits. A drag is one gesture until change/blur.
+    function changeStyle(patch, target, continuous = false) {
+        const keys = Object.keys(patch).filter(key => patch[key] !== currentStyle[key]);
+        if (!keys.length) return false;
+        if (!continuous || gesture !== target) {
+            previousStyle = Object.fromEntries(keys.map(key => [key, currentStyle[key]]));
+            undoTarget = target;
+            notice.textContent = "";
+        }
+        Object.assign(currentStyle, patch);
+        gesture = continuous ? target : null;
+        if (activeLook(currentStyle, previousStyle)) clearStyleUndo();
+        undoStyle.hidden = !previousStyle;
+        undoZoom.disabled = !previousStyle;
+        return true;
+    }
+    function undo() {
+        if (!previousStyle) return;
+        Object.assign(currentStyle, previousStyle);
+        clearStyleUndo();
+        populateStyleInputs();
+        if (cinema.open) $("zoomSize").focus();
+        else (cinema.contains?.(undoTarget) ? $("zoomPreview") : undoTarget)?.focus();
+        scheduleSave();
+    }
+    undoStyle.addEventListener("click", undo);
+    undoZoom.addEventListener("click", undo);
+    function applyLook(target, patch, label) {
+        if (!changeStyle(patch, target)) return;
+        notice.textContent = label;
+        populateStyleInputs();
+        scheduleSave();
+    }
     function stepSize(step) {
         const next = Math.max(50, Math.min(300, Number(currentStyle.fontSize) + step));
-        if (next === currentStyle.fontSize) return;
-        clearStyleUndo();
-        currentStyle.fontSize = next;
-        subFontSize.value = String(next);
-        if (subFontSize.value !== String(next)) populateStyleInputs();
-        else updatePreview();
+        if (!changeStyle({ fontSize: next }, $(step > 0 ? "largerSize" : "smallerSize"))) return;
+        selectNumber(subFontSize, next, "%");
+        updatePreview();
         scheduleSave();
     }
     $("smallerSize").addEventListener("click", () => stepSize(-10));
     $("largerSize").addEventListener("click", () => stepSize(10));
-    let undoTarget = resetDefaultBtn;
     for (const [button, patch] of looks) {
-        button.addEventListener("click", () => {
-            if (activeLook(currentStyle, patch)) return;
-            previousStyle = { ...currentStyle };
-            currentStyle = { ...currentStyle, ...patch };
-            undoTarget = button;
-            undoStyle.hidden = false;
-            notice.textContent = "Đã áp dụng kiểu " + button.getAttribute("aria-label") + ".";
-            populateStyleInputs();
-            scheduleSave();
-        });
+        button.addEventListener("click", () => applyLook(button, patch, button.getAttribute("aria-label")));
     }
+    // Keep one private appearance on this device. Never serialize the form, the
+    // language order, position, account fields or unknown settings from imports.
+    const localKey = "cstPersonalAppearance";
+    const lookKeys = ["fontFamily", "fontWeight", "fontSize", "fontColor", "strokeStyle",
+        "strokeColor", "lineHeight", "bgColor", "bgOpacity", "borderRadius", "origScale", "origColor"];
+    function appearanceFrom(style) {
+        if (!style || !lookKeys.every(k => Object.hasOwn(style, k))) return null;
+        const normalized = S.normalizeStyle(style);
+        if (!["fontColor","origColor","strokeColor","bgColor"].every(k =>
+            /^#[0-9a-f]{6}$/i.test(normalized[k]) || (k === "bgColor" && normalized[k] === "transparent"))) return null;
+        if (!/^[1-9]00$/.test(normalized.fontWeight)) return null;
+        return Object.fromEntries(lookKeys.map(k => [k, normalized[k]]));
+    }
+    const useLook = $("useLook"), saveLook = $("saveLook");
+    function readLook() {
+        try { return appearanceFrom(JSON.parse(localStorage.getItem(localKey))); } catch { return null; }
+    }
+    function showLook(look) {
+        useLook.hidden = !look;
+        saveLook.textContent = look ? "Cập nhật kiểu riêng" : "Lưu kiểu riêng";
+    }
+    showLook(readLook());
+    window.addEventListener("storage", e => { if (e.key === localKey) showLook(readLook()); });
+    saveLook.addEventListener("click", () => {
+        const look = appearanceFrom(currentStyle);
+        if (!look) { notice.textContent = "Hãy kiểm tra màu và độ đậm chữ trước khi lưu."; return; }
+        try {
+            const previous = readLook();
+            if (previous && activeLook(currentStyle, previous)) { notice.textContent = "Kiểu này đã được lưu."; return; }
+            if (previous && !confirm("Thay kiểu riêng trên máy này bằng kiểu hiện tại?")) return;
+            localStorage.setItem(localKey, JSON.stringify(look));
+            showLook(look);
+            notice.textContent = "Đã lưu kiểu riêng trên máy này.";
+        } catch { notice.textContent = "Chưa lưu được kiểu riêng. Hãy kiểm tra dung lượng rồi thử lại."; }
+    });
+    useLook.addEventListener("click", () => {
+        const look = readLook();
+        if (look) applyLook(useLook, look, "Kiểu riêng");
+        else { showLook(null); notice.textContent = "Chưa có kiểu riêng trên máy này."; saveLook.focus(); }
+    });
 
-    // Keep the same preview node and scene when zooming. These controls never write settings.
     const cinema = $("cinema"), stage = $("studioStage"), surface = $("previewSurface");
-    const sceneChoices = [["sceneLake", "lake"], ["sceneLight", "light"], ["sceneDark", "dark"]];
+    const sceneChoices = [["sceneLake", "lake"], ["sceneLight", "light"], ["sceneDark", "dark"], ["sceneDetail", "detail"]];
     for (const [id, scene] of sceneChoices) {
         $(id).addEventListener("click", () => {
             $("previewContainer").dataset.scene = scene;
             for (const [other] of sceneChoices) $(other).setAttribute("aria-pressed", String(other === id));
         });
     }
+    const samples = {
+        lake: [PREVIEW_VI, "A veil of mist still hangs over the lake."],
+        short: ["Trời vừa sáng.", "Daybreak."],
+        long: ["Khi thay đổi góc nhìn, chúng ta có thể nhận ra những chi tiết trước đây mình từng bỏ lỡ.",
+            "A change in perspective can reveal details that we may have missed before."],
+        tones: ["Những vệt nắng cuối chiều nghiêng xuống bến thuyền.", "Late sunlight falls across the landing."]
+    };
+    const scaleMode = $("studioScale"), sampleChoice = $("studioSample");
+    scaleMode.addEventListener("change", updatePreview);
+    sampleChoice.addEventListener("change", updatePreview);
     $("zoomPreview").addEventListener("click", () => {
         if (cinema.open) return;
         $("cinemaStage").appendChild(surface);
@@ -292,6 +461,44 @@ document.addEventListener("DOMContentLoaded", async () => {
         queuePreview();
         $("zoomPreview").focus({ preventScroll: true });
     });
+    for (const [id, key, parse, control] of [
+        ["zoomSize", "fontSize", Number, subFontSize],
+        ["zoomInk", "fontColor", String, subFontColorPicker],
+        ["zoomBg", "bgOpacity", Number, subBgOpacity]
+    ]) {
+        const slider = $(id);
+        slider.addEventListener("input", () => {
+            if (!changeStyle({ [key]: parse(slider.value) }, slider, true)) return;
+            if (control === subFontSize) selectNumber(control, currentStyle[key], "%");
+            else control.value = slider.value;
+            queuePreview();
+            scheduleSave();
+        });
+        slider.addEventListener("change", () => { gesture = null; });
+    }
+    $("zoomDual").addEventListener("click", () => {
+        changeStyle({ mode: currentStyle.mode === "dual" ? "single" : "dual" }, $("zoomDual"));
+        updatePreview();
+        scheduleSave();
+    });
+    $("flipLines").addEventListener("click", () => {
+        originalFirst = !originalFirst;
+        updatePreview();
+        scheduleSave();
+    });
+    $("cinemaRetry").addEventListener("click", () => saveNow());
+    function selectNumber(select, value, suffix) {
+        if (String(select.value) === String(value)) return;
+        if (![...select.options].some(o => Number(o.value) === Number(value))) {
+            const option = select.querySelector("option[data-custom]") || document.createElement("option");
+            option.dataset.custom = "1";
+            option.value = String(value);
+            option.textContent = String(value).replace(".", ",") + suffix;
+            if (!option.parentElement) select.appendChild(option);
+        }
+        select.value = String(value);
+    }
+
     let lastWrap = "";
     let previewFrame = 0;
 
@@ -368,7 +575,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         previewBox.style.fontWeight = s.fontWeight;
         // The video player has a safety floor. The editor must still distinguish small sizes.
         const referenceWidth = Math.max(800, width);
-        const fontPx = referenceWidth * 0.026 * S.sizeFactor(s.fontSize);
+        const actual = scaleMode.value === "player";
+        const fontPx = actual ? S.overlayFontPx(width, s.fontSize)
+            : referenceWidth * 0.026 * S.sizeFactor(s.fontSize);
         previewBox.style.fontSize = fontPx.toFixed(1) + "px";
         previewBox.style.lineHeight = String(s.lineHeight);
         previewBox.style.textShadow = S.textShadow(s);
@@ -385,11 +594,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         // Ngắt dòng bằng chính thuật toán tiếng Việt của tiện ích; nếu khung xem
         // trước hẹp hơn dòng thì ngắt lại theo cú pháp (như trên YouTube), không
         // để trình duyệt tự xuống dòng tạo từ mồ côi.
-        const wrapKey = [width, s.fontFamily, fontPx, s.fontWeight, englishPrimary, s.origScale].join("|");
+        const [vi, en] = samples[sampleChoice.value] || samples.lake;
+        const wrapKey = [vi, width, s.fontFamily, fontPx, s.fontWeight, englishPrimary, s.origScale].join("|");
         if (wrapKey !== lastWrap) {
             const appearance = S.lineAppearance(s, englishPrimary);
             const textPx = fontPx * appearance.scale;
-            let lines = SEG ? SEG.breakLines(PREVIEW_VI) : [PREVIEW_VI];
+            previewOrigLine.textContent = en;
+            let lines = SEG ? SEG.breakLines(vi) : [vi];
             if (SEG && width) {
                 const available = width * .9 - fontPx * 1.44;
                 const ctx = updatePreview._ctx ||= document.createElement("canvas").getContext("2d");
@@ -397,7 +608,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 const ratio = Math.max(...lines.map(line => ctx.measureText(line).width / Math.max(1, available)));
                 if (ratio > 1) {
                     const maxLineChars = Math.max(10, Math.floor(Math.max(...lines.map(line => line.length)) / ratio));
-                    lines = SEG.breakLines(PREVIEW_VI, { maxLineChars, maxLines: 4 });
+                    lines = SEG.breakLines(vi, { maxLineChars, maxLines: 4 });
                 }
             }
             setLines(previewViLine, lines);
@@ -412,6 +623,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (container?.clientWidth) {
             const usable = container.clientHeight * (1 - s.offset / 100) - margin - 8;
             const scale = Math.min(1, Math.max(1, usable) / Math.max(previewBox.offsetHeight, 1));
+            const rendered = (Math.round(fontPx * 10) / 10).toLocaleString("vi-VN") + " px";
+            const note = actual ? width + " px · " + rendered + (fontPx === S.MIN_FONT_PX ? " tối thiểu" : "") : "Mẫu " + rendered;
+            $("scaleNote").textContent = note + (scale < .999 ? " · thu còn " + Math.round(scale * 100) + "%" : "");
             previewBox.style.transformOrigin = s.position === "top" ? "top center" : "bottom center";
             previewBox.style.transform = "translateX(-50%) scale(" + scale + ")";
         }
@@ -427,26 +641,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (subOffset) subOffset.value = s.offset;
         if (subPinBottom) subPinBottom.checked = !!s.pinBottom;
         if (subFontFamily) subFontFamily.value = s.fontFamily;
-        if (subFontSize) {
-            if (![...subFontSize.options].some(o => Number(o.value) === Number(s.fontSize))) {
-                const o = document.createElement("option");
-                o.value = s.fontSize;
-                o.textContent = `${s.fontSize}%`;
-                subFontSize.appendChild(o);
-            }
-            subFontSize.value = String(s.fontSize);
-        }
+        selectNumber(subFontSize, s.fontSize, "%");
         if (subFontWeight) subFontWeight.value = s.fontWeight;
-        if (subLineHeight) subLineHeight.value = String(s.lineHeight);
+        if (subLineHeight) selectNumber(subLineHeight, s.lineHeight, "");
         if (subStrokeStyle) subStrokeStyle.value = s.strokeStyle;
         if (subStrokeColor) subStrokeColor.value = s.strokeColor;
         if (subFontColorPicker) subFontColorPicker.value = s.fontColor;
-        if (subOrigScale) subOrigScale.value = String(s.origScale);
+        if (subOrigScale) selectNumber(subOrigScale, s.origScale, "%");
         if (subOrigColor) subOrigColor.value = s.origColor;
 
         if (subBgColor) subBgColor.value = s.bgColor;
         if (subBgOpacity) subBgOpacity.value = s.bgOpacity;
-        if (subBorderRadius) subBorderRadius.value = s.borderRadius;
+        if (subBorderRadius) selectNumber(subBorderRadius, s.borderRadius, " px");
 
         markFontColor(s.fontColor);
 
@@ -457,8 +663,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Setup events for Subtitle Style Controls
     const bind = (el, evt, key, parse = v => v, after) => {
         if (!el) return;
+        if (evt === "input") el.addEventListener("change", () => { gesture = null; });
         el.addEventListener(evt, () => {
-            currentStyle[key] = parse(el.value);
+            if (!changeStyle({ [key]: parse(el.value) }, el, evt === "input")) return;
             if (after) after();
             if (evt === "input") queuePreview();
             else updatePreview();
@@ -466,13 +673,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     };
 
     if (subModeSingle && subModeDual) {
-        subModeSingle.addEventListener("click", () => { currentStyle.mode = "single"; updatePreview(); });
-        subModeDual.addEventListener("click", () => { currentStyle.mode = "dual"; updatePreview(); });
+        subModeSingle.addEventListener("click", () => { if (changeStyle({ mode: "single" }, subModeSingle)) updatePreview(); });
+        subModeDual.addEventListener("click", () => { if (changeStyle({ mode: "dual" }, subModeDual)) updatePreview(); });
     }
 
     bind(subPosition, "change", "position");
     bind(subOffset, "input", "offset", v => parseInt(v, 10));
-    if (subPinBottom) subPinBottom.addEventListener("change", () => { currentStyle.pinBottom = subPinBottom.checked; updatePreview(); });
+    if (subPinBottom) subPinBottom.addEventListener("change", () => { if (changeStyle({ pinBottom: subPinBottom.checked }, subPinBottom)) updatePreview(); });
     bind(subFontFamily, "change", "fontFamily", v => v, refreshFontStatus);
     bind(subFontSize, "change", "fontSize", v => parseInt(v, 10));
     bind(subFontWeight, "change", "fontWeight", v => v, refreshFontStatus);
@@ -508,8 +715,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
 
     if (subFontColorPicker) {
+        subFontColorPicker.addEventListener("change", () => { gesture = null; });
         subFontColorPicker.addEventListener("input", () => {
-            currentStyle.fontColor = subFontColorPicker.value;
+            if (!changeStyle({ fontColor: subFontColorPicker.value }, subFontColorPicker, true)) return;
             markFontColor(currentStyle.fontColor);
             updatePreview();
         });
@@ -518,7 +726,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (fontColorPalette) {
         fontColorPalette.querySelectorAll(".color-dot").forEach(dot => {
             dot.addEventListener("click", () => {
-                currentStyle.fontColor = dot.dataset.color;
+                if (!changeStyle({ fontColor: dot.dataset.color }, dot)) return;
                 markFontColor(currentStyle.fontColor);
                 if (subFontColorPicker) subFontColorPicker.value = dot.dataset.color;
                 updatePreview();
@@ -526,42 +734,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
 
-    const undoStyle = $("undoStyle");
-    let previousStyle = null;
-    function clearStyleUndo() {
-        previousStyle = null;
-        notice.textContent = "";
-        undoStyle.hidden = true;
-    }
-    // An intervening edit from this page or another surface takes priority.
-    const stylePanel = $("tab-subtitle");
-    stylePanel.addEventListener("input", clearStyleUndo, true);
-    stylePanel.addEventListener("change", clearStyleUndo, true);
-    stylePanel.addEventListener("click", event => {
-        if (event.target.closest(".mode-btn, .color-dot")) clearStyleUndo();
-    }, true);
-    undoStyle.addEventListener("click", () => {
-        if (!previousStyle) return;
-        currentStyle = previousStyle;
-        clearStyleUndo();
-        populateStyleInputs();
-        undoTarget.focus();
-        scheduleSave();
+    resetDefaultBtn.addEventListener("click", () => {
+        if (activeLook(currentStyle, defaultSubStyle)) return;
+        if (confirm("Khôi phục kiểu phụ đề mặc định?")) {
+            applyLook(resetDefaultBtn, defaultSubStyle, "Đã đặt lại kiểu phụ đề.");
+            undoStyle.focus();
+        }
     });
-    if (resetDefaultBtn) {
-        resetDefaultBtn.addEventListener("click", () => {
-            if (confirm("Khôi phục kiểu phụ đề về cấu hình mặc định?")) {
-                previousStyle = { ...currentStyle };
-                undoTarget = resetDefaultBtn;
-                notice.textContent = "Đã đặt lại kiểu phụ đề.";
-                undoStyle.hidden = false;
-                currentStyle = { ...defaultSubStyle };
-                populateStyleInputs();
-                scheduleSave();
-                undoStyle.focus();
-            }
-        });
-    }
 
     populateStyleInputs();
     function queuePreview() {
@@ -573,6 +752,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         });
     }
     window.addEventListener("resize", queuePreview);
+    if (window.ResizeObserver) new ResizeObserver(queuePreview).observe($("previewContainer"));
 
     // ========================================================
     // 3. GEMINI AI & MODEL SETTINGS
@@ -671,12 +851,32 @@ document.addEventListener("DOMContentLoaded", async () => {
             edit(true);
         });
     }
-    function moneyChanged() {
-        moneyO = COST.moneyOpts({ costUsdVnd: rateInput && rateInput.value, costExtraPct: extraInput && extraInput.value });
-        renderMoneyControls();
-        showCostStats(lastCost);
+    // Do not persist an empty field or a partial exchange rate while typing.
+    for (const [control, key, issue, minimum, maximum] of [
+        [rateInput, "rate", "rateIssue", COST.FX.min, COST.FX.max], [extraInput, "extraPct", "feeIssue", 0, 50]
+    ]) {
+        if (!control) continue;
+        const note = byId(issue);
+        control.addEventListener("input", () => {
+            const raw = String(control.value).trim(), n = Number(raw);
+            const invalid = !raw || !Number.isFinite(n) || n < minimum || n > maximum || control.validity?.badInput;
+            control.setAttribute("aria-invalid", String(!!invalid));
+            note.textContent = invalid ? "Nhập số từ " + toks(minimum) + " đến " + toks(maximum) + ". Vẫn giữ giá trị trước đó." : "";
+            if (invalid) return;
+            moneyO = COST.moneyOpts({
+                costUsdVnd: key === "rate" ? n : moneyO.rate,
+                costExtraPct: key === "extraPct" ? n : moneyO.extraPct
+            });
+            renderMoneyControls();
+            if (lastCost) showCostStats(lastCost);
+        });
+        control.addEventListener("blur", () => {
+            if (control.getAttribute("aria-invalid") !== "true") return;
+            control.value = moneyO[key];
+            control.setAttribute("aria-invalid", "false");
+            note.textContent = "";
+        });
     }
-    [rateInput, extraInput].forEach(el => el && el.addEventListener("input", moneyChanged));
     renderMoneyControls();
     const bgSend = msg => new Promise(resolve => {
         try { chrome.runtime.sendMessage(msg, r => resolve(chrome.runtime.lastError ? null : r)); } catch (e) { resolve(null); }
@@ -743,7 +943,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const eff = document.getElementById("modelEffective");
         if (eff && st && st.ok && st.hasKey && st.effective) {
             // the paid voice is off (cost-policy PAID_TTS): its model is not named here
-            eff.textContent = `Đang dùng: ${COST.modelLabel(st.effective.cheap) || "chưa có model khả dụng"}` +
+            eff.textContent = `Đang dùng: ${COST.modelLabel(st.effective.cheap) || "chưa có mô hình khả dụng"}` +
                 (st.effective.cheapRetry ? ` (lượt tới thử lại ${COST.modelLabel(st.effective.cheapRetry)} một lần)` : "") +
                 ` · câu khó: ${COST.modelLabel(st.effective.strong) || "không có"}`;
         } else if (eff) eff.textContent = "";
@@ -789,6 +989,19 @@ document.addEventListener("DOMContentLoaded", async () => {
         return geminiModelSelect.value;
     }
 
+    function connectionIssue(result) {
+        if (!result) return "Không kết nối được với Charlie. Nạp lại tiện ích rồi thử lại.";
+        switch (result.errorType) {
+            case "auth": return "Google không nhận khóa này. Kiểm tra khóa và quyền truy cập trong Google AI Studio.";
+            case "payment": return "Kiểm tra số dư và phương thức thanh toán của dự án trong Google AI Studio.";
+            case "precondition": return "Kiểm tra điều kiện khu vực và thanh toán của dự án.";
+            case "quota": return "Đã hết hạn mức hôm nay. Hãy thử lại khi hạn mức được cấp mới.";
+            case "rate_limit": return "Có quá nhiều yêu cầu cùng lúc. Chờ một lát rồi thử lại.";
+            case "network": case "timeout": return "Chưa nhận được phản hồi từ Google. Kiểm tra mạng rồi thử lại.";
+            case "not_found": case "unavailable_for_key": return "Khóa chưa dùng được mô hình này. Hãy chọn Tự động và kiểm tra lại.";
+            default: return "Thử lại sau hoặc kiểm tra quyền truy cập trong Google AI Studio.";
+        }
+    }
     function clearKeyResult() {
         if (aiKeyStatus) aiKeyStatus.textContent = "";
         geminiKeyInput?.setAttribute("aria-invalid", "false");
@@ -810,6 +1023,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
             if (testAiKeyBtn.disabled) return;
             clearKeyResult();
+            const keepFocus = document.activeElement === testAiKeyBtn;
             testAiKeyBtn.disabled = true;
             testAiKeyBtn.setAttribute("aria-busy", "true");
             aiKeyStatus.textContent = "Đang kiểm tra kết nối với Gemini…";
@@ -817,6 +1031,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             setReadyChip("readyGemini", "pending", "Đang kiểm tra khóa");
             const r = await bgSend({ action: "testKey", key, model });
             testAiKeyBtn.disabled = false;
+            if (keepFocus && document.activeElement === document.body) testAiKeyBtn.focus({ preventScroll: true });
             testAiKeyBtn.setAttribute("aria-busy", "false");
             if (key !== geminiKeyInput.value.trim() || model !== getEffectiveModel() || !optUseAiBox?.checked) {
                 clearKeyResult();
@@ -826,7 +1041,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             geminiTest = { key, model, ok: !!(r && r.ok) };
             renderReadiness();
             const skipped = r && r.skipped && r.skipped.length
-                ? `<br>• Không khả dụng với key này nên đã bỏ qua: <b>${r.skipped.map(x => esc(COST.modelLabel(x))).join(", ")}</b>` : "";
+                ? `<br>• Mô hình không dùng được với khóa này: <b>${r.skipped.map(x => esc(COST.modelLabel(x))).join(", ")}</b>` : "";
             if (r && r.ok) {
                 aiKeyStatus.style.color = "";
                 // One line for the result; the model id, latency and sample sit behind "Chi tiết"
@@ -836,18 +1051,19 @@ document.addEventListener("DOMContentLoaded", async () => {
                         <details class="key-details">
                             <summary>Chi tiết</summary>
                             <div class="cst-note-body">
-                                Model: <b>${esc(r.model)}</b>${skipped}<br>
+                                Mô hình: <b>${esc(r.model)}</b>${skipped}<br>
                                 Kết quả dịch mẫu: <i>"${esc(r.sample || "")}"</i>
                             </div>
                         </details>
                     </div>`;
             } else {
                 aiKeyStatus.style.color = "";
+                geminiKeyInput?.setAttribute("aria-invalid", String(r?.errorType === "auth"));
                 aiKeyStatus.innerHTML = `
                     <div class="cst-note err">
                         <div class="cst-note-title">✕ Chưa gọi được Gemini API</div>
                         <div class="cst-note-body">
-                            ${esc((r && r.error) || "Không liên lạc được với tiện ích (hãy mở trang này từ biểu tượng tiện ích)")}${skipped}
+                            ${esc(connectionIssue(r))}${skipped}
                         </div>
                     </div>`;
             }
@@ -863,7 +1079,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Money: text for sentences ("28.903 đ (1,11 USD)"), cell for tables (đồng over USD)
     const fm = x => COST.money(x, moneyO).text;
     const cell = x => { const m = COST.money(x, moneyO); return `${m.vnd}<span class="cost-money-sub">${m.usd}</span>`; };
-    const table = (caption, head, rows) => `<div class="cost-cap">${caption}</div><div class="cost-scroll"><table class="ver-table">` +
+    const table = (caption, head, rows) => `<div class="cost-cap">${caption}</div><div class="cost-scroll" tabindex="0" role="region" aria-label="${esc(caption)}"><table class="ver-table" aria-label="${esc(caption)}">` +
         `<tr>${head.map((h, i) => `<th${i ? ' class="num"' : ""}>${h}</th>`).join("")}</tr>` +
         rows.map(r => `<tr>${r.map((c, i) => `<td${i ? ' class="num"' : ""}>${c}</td>`).join("")}</tr>`).join("") + "</table></div>";
     // One bar per saved day, height = estimated USD from the same per-day history the table reads.
@@ -916,32 +1132,57 @@ document.addEventListener("DOMContentLoaded", async () => {
         const span = d - Number(days[0].slice(8, 10)) + 1;      // days since the first record, idle days included
         return { month: mo, first: days[0], total, span, projected: span >= 3 ? total + total / span * (inMonth - d) : null };
     }
-    let lastCost = null;
+    let lastCost = null, costRequest = 0;
     async function showCostStats(res) {
+        const load = byId("costLoadStatus"), kpiEl = byId("costKpis");
+        const sumEl = byId("costSummary"), tabEl = byId("costTables"), meter = byId("costMeter");
+        const repaint = !!res && res === lastCost;
+        const request = repaint ? costRequest : ++costRequest;
+        if (!res) kpiEl?.setAttribute("aria-busy", "true");
         const r = res || await bgSend({ action: "costStats" });
-        const sumEl = byId("costSummary"), tabEl = byId("costTables"), kpiEl = byId("costKpis"), meter = byId("costMeter");
-        if (!sumEl) return;
-        if (!r || !r.ok || !r.day || !r.budget) { sumEl.textContent = "Chưa tải được chi phí. Chọn Cập nhật số liệu để thử lại."; return; }
+        if (!sumEl || request !== costRequest) return;
+        if (!repaint) {
+            kpiEl?.setAttribute("aria-busy", "false");
+            const failed = !r?.ok || !r.day || !r.budget;
+            load.hidden = !failed;
+            load.textContent = failed
+                ? (lastCost ? "Đang hiện dữ liệu cũ. " : "") + "Chưa tải được chi phí. Chọn Cập nhật số liệu để thử lại."
+                : "";
+            if (failed) {
+                if (!lastCost) {
+                    tabEl.textContent = "Chưa đọc được lịch sử.";
+                    byId("costVideos").textContent = "Chưa đọc được chi phí video.";
+                }
+                return;
+            }
+        }
         lastCost = r;
         const d = r.day, b = r.budget, m = r.model;
         const dayUsd = (d.trUsd || 0) + (d.ttsUsd || 0);
         const mon = monthOf(r.history, r.today);
         if (kpiEl) kpiEl.innerHTML = [
-            kpi(`Hôm nay (${ddmm(d.day)})`, dayUsd, `${d.trCalls || 0} lượt · ${toks((d.inTok || 0) + (d.outTok || 0))} token`, trendVsPrevious(r.history, d.day, dayUsd)),
+            kpi(`Hôm nay (${ddmm(d.day)})`, dayUsd, `${d.trCalls || 0} lượt dịch`, trendVsPrevious(r.history, d.day, dayUsd)),
             mon ? kpi(`Tháng ${mon.month}`, mon.total, mon.first.endsWith("-01") ? "" : `ghi từ ${ddmm(mon.first)}`) : "",
             mon ? kpi("Dự kiến cả tháng", mon.projected, mon.projected == null ? "cần ít nhất 3 ngày số liệu" : `nếu dùng đều như ${mon.span} ngày qua`, null, mon.projected > 0 ? mon.total / mon.projected : null) : "",
             d.trCalls ? kpi("Trung bình mỗi lượt dịch", d.trUsd / d.trCalls, m ? esc(m.label) : "") : ""
         ].join("");
+        const counts = byId("tokenCounts");
+        counts.textContent = (d.inTok || d.outTok)
+            ? toks(d.inTok) + " vào · " + toks(d.outTok) + " ra · Tổng " + toks((d.inTok || 0) + (d.outTok || 0))
+            : "Chưa ghi nhận token hôm nay.";
+        byId("tokenSummary").hidden = false;
         if (meter) {
             meter.hidden = !b.dailyBudget;
             if (b.dailyBudget) {
                 const pct = Math.min(100, Math.round(b.spentDay / b.dailyBudget * 100));
+                meter.setAttribute("aria-valuenow", String(pct));
+                meter.setAttribute("aria-valuetext", Math.round(b.spentDay / b.dailyBudget * 100) + "% ngân sách ngày");
                 meter.firstElementChild.style.width = `${pct}%`;
                 meter.className = `cost-meter ${b.level === "ok" ? "" : b.level}`;
                 meter.title = `${pct}% ngân sách ngày`;
             }
         }
-        const line = (label, x) => {
+        const line = (label, x = {}) => {
             const parts = [`<b>${label}</b>: ${fm((x.trUsd || 0) + (x.ttsUsd || 0))}, ${x.trCalls || 0} lượt gọi Gemini tính tiền`];
             if (x.ttsCalls) parts.push(`giọng Gemini ${fm(x.ttsUsd)} (${x.ttsCalls} lượt)`);
             if (x.localSec) parts.push(`giọng VieNeu trên máy ${mins(x.localSec)} (miễn phí)`);
@@ -968,20 +1209,24 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (moneyO.extraPct) notes.push(`Mọi số tiền đã cộng ${String(moneyO.extraPct).replace(".", ",")}% thuế và phí.`);
         const price = m && m.how !== "unknown" && m.price;
         const checked = COST.PRICES_CHECKED.split("-").reverse().join("/");
-        sumEl.innerHTML = [
-            m ? `Model đang dịch: <b>${esc(m.label)}</b>${price ? `. Giá Google cho 1 triệu token: vào ${fm(price.in)}, ra ${fm(price.out)} (token ra gồm cả phần model "suy nghĩ")${m.how && m.how !== "exact" && m.base ? `, lấy theo giá của ${esc(nameOf(m.base))}` : ""}` : ". Chưa có giá của model này trong tiện ích"}${m.retry ? `. Lượt dịch tới sẽ thử lại ${esc(m.retryLabel || m.retry)} một lần: Google từng từ chối model này với key hiện tại, nếu vẫn bị từ chối thì dùng tiếp ${esc(m.label)}, không tốn tiền` : ""}. Bảng giá kiểm tra ngày ${checked}, <a href="${COST.PRICING_URL}" target="_blank" rel="noopener">xem giá mới nhất</a>.` : "Chưa có khóa API: không gọi Gemini, không tốn tiền.",
+        byId("costNotes").innerHTML = [
+            m ? `Mô hình dịch: <b>${esc(m.label)}</b>${price ? `. Giá Google cho 1 triệu token: vào ${fm(price.in)}, ra ${fm(price.out)} (token ra gồm cả phần model "suy nghĩ")${m.how && m.how !== "exact" && m.base ? `, lấy theo giá của ${esc(nameOf(m.base))}` : ""}` : ". Chưa có giá của model này trong tiện ích"}${m.retry ? `. Lượt dịch tới sẽ thử lại ${esc(m.retryLabel || m.retry)} một lần: Google từng từ chối model này với key hiện tại, nếu vẫn bị từ chối thì dùng tiếp ${esc(m.label)}, không tốn tiền` : ""}. Bảng giá kiểm tra ngày ${checked}, <a href="${COST.PRICING_URL}" target="_blank" rel="noopener">xem giá mới nhất</a>.` : "Chưa có thông tin mô hình cho lần cập nhật này.",
             line("Hôm nay, giờ máy", d),
             line("Từ lúc mở trình duyệt", r.session),
+            ...notes
+        ].map(x => `<div>${x}</div>`).join("");
+        sumEl.innerHTML = [
             b.dailyBudget ? `Đã dùng ${Math.round(b.spentDay / b.dailyBudget * 100)}% ngân sách ngày (${fm(b.dailyBudget)}).` : "Không giới hạn ngân sách ngày.",
             ...(b.pendingUsd ? [`Đang chờ xử lý khoảng ${fm(b.pendingUsd)}.`] : []),
             ...(b.level === "over" ? [b.strict || b.runaway ? "Đã chạm giới hạn, tạm dừng gọi Gemini." : "Đã chạm ngân sách, tạm dừng hiệu đính."] :
                 b.level === "warn" ? ["Sắp chạm ngân sách."] : []),
-            ...notes
+            ...(d.estCalls ? [toks(d.estCalls) + " lượt có số liệu token chưa đầy đủ. Xem chi tiết trong lịch sử."] : []),
+            ...(unsure.length || m?.how === "unknown" ? ["Một số đơn giá chưa xác định. Xem chi tiết trong lịch sử."] : [])
         ].map(x => `<div>${x}</div>`).join("");
 
         let html = "";
         const models = Object.entries(d.byModel || {}).filter(([, x]) => x.calls).sort((a, c) => c[1].usd - a[1].usd);
-        if (models.length) html += table("Hôm nay theo model", ["Model", "Lượt", "Token vào", "Token ra", "Chi phí"],
+        if (models.length) html += table("Hôm nay theo mô hình", ["Mô hình", "Lượt", "Token vào", "Token ra", "Chi phí"],
             models.map(([id, x]) => [esc(nameOf(id)), x.calls, toks(x.inTok), toks(x.outTok), cell(x.usd)]));
         // Split by token kind only with a single model: one price applies to every row
         const tokId = models.length ? models[0][0] : m && m.id;
@@ -1000,7 +1245,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 `<i style="width:${(n / all * 100).toFixed(2)}%;background:${col}" title="${esc(name)}: ${toks(n)}"></i>`).join("") + `</div>` +
                 `<div class="tok-legend">` + parts.map(([name, n, col]) =>
                 `<span><b style="background:${col}"></b>${esc(name)} <em>${Math.round(n / all * 100)}%</em></span>`).join("") + `</div>` +
-                `<details class="adv"><summary>Bảng chi tiết theo loại token</summary>${table("Hôm nay theo loại token", ["Loại", "Token", "Chi phí"], rows)}</details>`;
+                `<details class="more" id="tokenKinds"><summary>Bảng chi tiết theo loại token</summary>${table("Hôm nay theo loại token", ["Loại", "Token", "Chi phí"], rows)}</details>`;
         }
         const chartDays = Object.keys(r.history || {}).sort().slice(-14);
         if (chartDays.length > 1) html += dailyCostChart(chartDays.map(k => ({ k, usd: (r.history[k].trUsd || 0) + (r.history[k].ttsUsd || 0) })), r.today);
@@ -1008,8 +1253,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (days.length) html += table("7 ngày gần nhất",
             ["Ngày", "Lượt", "Token vào", "Token ra", "Chi phí"],
             days.map(k => { const h = r.history[k]; return [k === r.today ? `${ddmm(k)} (hôm nay)` : ddmm(k), h.trCalls || 0, toks(h.inTok), toks(h.outTok), cell((h.trUsd || 0) + (h.ttsUsd || 0))]; }));
-        if (html) html += `<div class="field-hint" style="margin-top: 6px;">Đối chiếu: Google AI Studio, mục Usage hoặc Billing. Google chia ngày theo giờ Thái Bình Dương, chậm hơn Việt Nam 14 đến 15 tiếng, nên số từng ngày ở đó lệch nửa ngày so với bảng này; cộng cả tuần hay cả tháng thì khớp. Lệch nhiều thì API key này có thể đang được dùng ở nơi khác.</div>`;
-        if (tabEl) tabEl.innerHTML = html;
+        if (html) html += `<div class="field-hint" style="margin-top: 6px;">Đối chiếu mục Usage hoặc Billing trong Google AI Studio. Khác múi giờ hoặc dùng chung khóa ở nơi khác có thể làm số liệu chênh lệch.</div>`;
+        if (tabEl) {
+            const keepOpen = byId("tokenKinds")?.open;
+            tabEl.innerHTML = html || '<p class="field-hint">Chưa ghi nhận lượt dịch nào trong lịch sử.</p>';
+            const types = byId("tokenKinds");
+            if (types && keepOpen) types.open = true;
+        }
 
         renderTopVideos();
     }
@@ -1294,7 +1544,10 @@ document.addEventListener("DOMContentLoaded", async () => {
             setReadyChip("readyGemini", "off", "Đang tắt (dùng Google Dịch)");
             setGemTrack("off");
         } else if (!key) { setReadyChip("readyGemini", "off", "Chưa có khóa API"); setGemTrack("off"); }
-        else if (geminiTest && geminiTest.key === key && geminiTest.model === getEffectiveModel()) {
+        else if (testAiKeyBtn?.disabled && aiKeyStatus?.textContent) {
+            setReadyChip("readyGemini", "pending", "Đang kiểm tra khóa");
+            setGemTrack("testing");
+        } else if (geminiTest && geminiTest.key === key && geminiTest.model === getEffectiveModel()) {
             setReadyChip("readyGemini", geminiTest.ok ? "ok" : "err", geminiTest.ok ? "Gọi được Gemini" : "Chưa gọi được Gemini");
             setGemTrack(geminiTest.ok ? "ok" : "err", !geminiTest.ok);
         } else { setReadyChip("readyGemini", "warn", "Có khóa, chưa kiểm tra"); setGemTrack("warn"); }
@@ -1333,7 +1586,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     fillLocalVoices(localVoiceSel, dubSaved.dubLocalVoice, LOCAL.defaultVoice);
     fillLocalVoices(localVoice2Sel, dubSaved.dubLocalVoice2, LOCAL.defaultVoice2);
-    let voiceCheck = 0;
+    let voiceCheck = 0, statusMarkup = "";
     async function refreshLocalStatus() {
         if (!localStatusEl) return false;
         const currentCheck = ++voiceCheck;
@@ -1344,7 +1597,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         renderReadiness();
         localStatusEl.className = "cst-note " + (running ? "ok" : "err");
         if (!r) {
-            localStatusEl.textContent = "Chưa liên lạc được với tiện ích. Trang sẽ tự kiểm tra lại.";
+            if (statusMarkup || !localStatusEl.dataset.unavailable) {
+                localStatusEl.textContent = "Chưa liên lạc được với tiện ích. Trang sẽ tự kiểm tra lại.";
+                localStatusEl.dataset.unavailable = "1";
+                statusMarkup = "";
+            }
             return false;
         }
         // Tốc độ tạo giọng thật: dưới 0,4 là thoải mái; gần 1 thì giọng sẽ trễ dần
@@ -1358,9 +1615,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         const tocChamLai = HW && HW.sustainableRate(rtf) ? ` Thử phát video ở ${String(HW.sustainableRate(rtf)).replace(".", ",")}× nếu giọng bị trễ.` : "";
         const speedReliable = r.samples == null || r.samples >= 4;
         const tocDo = rtf && !speedReliable ? `<br>Đang đo tốc độ tạo giọng ổn định (${r.samples}/4 lượt). Thời gian chờ hàng đợi không được tính là tốc độ sinh giọng.` : rtf ? `<br>Tốc độ tạo giọng đo được: <b>${rtf.toFixed(2)}</b> (tạo 1 giây lời nói mất ${rtf.toFixed(2)} giây).${mayTa} ${rtf < 0.4 ? "Tốt." : rtf < 0.8 ? "Đoạn nhiều lời vẫn có thể trễ." : "Các lượt sinh giọng gần đây đang chậm. Cần kiểm tra tải máy chủ và hàng đợi trước khi kết luận nguyên nhân." + tocChamLai}` : "";
-        localStatusEl.innerHTML = running
+        const nextStatus = running
             ? `<div class="cst-note-title">✓ Máy chủ VieNeu đang chạy trên máy này (${r.model === LOCAL.model ? LOCAL.modelLabel : esc(r.model || "không rõ model")})</div><div class="cst-note-body">Miễn phí, chạy trên máy này, lời thoại không gửi ra ngoài.${tocDo}</div>`
             : `<div class="cst-note-title">Máy chủ VieNeu chưa sẵn sàng</div><div class="cst-note-body">${autostartSteps()}</div>`;
+        if (statusMarkup !== nextStatus) {
+            statusMarkup = nextStatus;
+            localStatusEl.innerHTML = nextStatus;
+            delete localStatusEl.dataset.unavailable;
+        }
         return running;
     }
     // Only the autostart file of this machine (the box used to name both, and the viewer needed one)
@@ -1368,8 +1630,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         const p = String((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "");
         const win = /^win/i.test(p);
         const file = win ? "tools\\vieneu-autostart.cmd" : "tools/vieneu-autostart.command";
-        return `Cài MỘT LẦN để nó tự chạy mỗi khi bật máy: nhấp đúp tệp <b>${file}</b> trong thư mục tiện ích (máy ${win ? "Windows" : "Mac"}). `
-            + `Sau đó máy chủ tự bật khi đăng nhập và tự bật lại nếu bị tắt. Trang này và trình phát tự nhận ra khi máy chủ sẵn sàng.`;
+        return `Để VieNeu tự chạy khi đăng nhập, nhấp đúp tệp <b>${file}</b> trong thư mục tiện ích (máy ${win ? "Windows" : "Mac"}). `
+            + `Charlie sẽ tự kiểm tra lại khi bạn mở trang này.`;
     }
     // The status updates itself: a server that just came up (autostart installed) shows within 5 s,
     // and once it runs every 30 s is enough. Left open, the page asked every 5 s, two requests each
@@ -1465,6 +1727,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             // Subtitle style
             subStyle: S.normalizeStyle(currentStyle),
             dualMode: currentStyle.mode === "dual",
+            originalFirst,
 
             // AI
             useAi: optUseAiBox ? optUseAiBox.checked : true,
@@ -1518,6 +1781,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         statusEl.textContent = msg;
         const feedback = statusEl.parentElement;
         if (!feedback) return;
+        $("cinemaError").hidden = !retry;
         const retryBtn = feedback.querySelector("#retrySave");
         clearTimeout(feedbackTimer);
         feedback.dataset.state = state;
@@ -1566,12 +1830,14 @@ document.addEventListener("DOMContentLoaded", async () => {
             savingSettings = true;
             try {
                 const result = await bgSend({ action: "settingsPatch", values });
-                if (!result || !result.ok) throw new Error(result?.error || "Chưa kết nối được tiện ích. Hãy Reload tiện ích rồi thử lại.");
+                if (!result || !result.ok) throw new Error(result?.error || "Chưa kết nối được với Charlie. Hãy nạp lại tiện ích rồi thử lại.");
                 lastSaved = JSON.stringify(data);
                 flashStatus("Đã lưu thay đổi");
                 return true;
             } catch (e) {
-                flashStatus("Chưa lưu được. " + e.message, "error", true);
+                flashStatus(/quota/i.test(e?.message)
+                ? "Đã chạm giới hạn đồng bộ của Chrome (quota). Lựa chọn vẫn còn trên trang này."
+                : "Chưa lưu được. Lựa chọn vẫn còn trên trang này.", "error", true);
                 return false;
             } finally {
                 savingSettings = false;
@@ -1756,7 +2022,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (desc) desc.textContent = mac
             ? "Chọn “Tùy chỉnh”, rồi nhấn một tổ hợp có ⌘ Command, ⌥ Option hoặc ⌃ Control."
             : "Chọn “Tùy chỉnh”, rồi nhấn một tổ hợp có Ctrl hoặc Alt.";
+        const retryShortcut = $("retryShortcut");
+        let failedShortcut = null;
+        retryShortcut.addEventListener("click", () => {
+            if (failedShortcut && !saving) save(failedShortcut.map, failedShortcut.message);
+        });
         const save = async (map, message) => {
+            failedShortcut = null;
+            retryShortcut.hidden = true;
             if (saving) return;
             saving = true;
             say("Đang lưu phím tắt…");
@@ -1767,7 +2040,9 @@ document.addEventListener("DOMContentLoaded", async () => {
                 scMap = next;
                 say(message);
             } catch {
-                say("⚠ Chưa lưu được phím tắt. Hãy thử lại.", true);
+                failedShortcut = { map, message };
+                retryShortcut.hidden = false;
+                say("Chưa lưu được phím tắt. Tổ hợp cũ vẫn được giữ.", true);
             } finally {
                 saving = false;
                 renderShortcuts();
@@ -1860,6 +2135,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         document.addEventListener("click", e => { if (recording && !scList.contains(e.target)) cancel(); }, true);
         chrome.storage.onChanged.addListener((changes, area) => {
             if (area !== "sync" || !changes[SC.KEY]) return;
+            failedShortcut = null;
+            retryShortcut.hidden = true;
             scMap = SC.clean(changes[SC.KEY].newValue);
             renderShortcuts();
         });
@@ -1874,10 +2151,26 @@ document.addEventListener("DOMContentLoaded", async () => {
         const cur = window.CST_THEME ? window.CST_THEME.get() : "auto";
         themeBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.themeSet === cur)));
     }
-    themeBtns.forEach(b => b.addEventListener("click", () => {
-        if (window.CST_THEME) window.CST_THEME.set(b.dataset.themeSet);
+    const themeNotice = $("themeNotice"), retryTheme = $("retryTheme");
+    let themeRequest = 0;
+    async function chooseTheme(value) {
+        const request = ++themeRequest;
+        const writing = window.CST_THEME?.set(value);
         veTheme();
-    }));
+        retryTheme.setAttribute("aria-busy", "true");
+        const ok = await writing;
+        if (request !== themeRequest) return;
+        retryTheme.setAttribute("aria-busy", "false");
+        if (ok && document.activeElement === retryTheme) {
+            themeBtns.find(b => b.dataset.themeSet === value)?.focus();
+        }
+        themeNotice.hidden = !!ok;
+        $("themeMessage").textContent = ok ? "" : "Đã đổi giao diện trên trang này. Chrome chưa lưu được lựa chọn.";
+    }
+    retryTheme.addEventListener("click", () => {
+        if (retryTheme.getAttribute("aria-busy") !== "true") chooseTheme(window.CST_THEME?.get());
+    });
+    themeBtns.forEach(b => b.addEventListener("click", () => chooseTheme(b.dataset.themeSet)));
     veTheme();
 
     // ---- TỐI GIẢN: chỉ hiện mục thuộc lựa chọn hiện tại ----
@@ -1921,7 +2214,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         const before = JSON.parse(lastSaved || "{}");
         const form = collectSettings();
-        const styleBeforeSync = previousStyle && JSON.stringify(currentStyle);
+        const styleBeforeSync = previousStyle && { ...currentStyle };
         const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         const controls = {
             useAi: optUseAiBox, geminiApiKey: geminiKeyInput, geminiStrongModel: strongSel,
@@ -1952,6 +2245,8 @@ document.addEventListener("DOMContentLoaded", async () => {
                 const control = controls[key];
                 if (control.type === "checkbox") control.checked = !!value;
                 else control.value = String(value);
+            } else if (key === "originalFirst") {
+                originalFirst = !!value;
             } else if (key === "dualMode") {
                 currentStyle.mode = value ? "dual" : "single";
                 before.subStyle.mode = currentStyle.mode;
@@ -1974,7 +2269,13 @@ document.addEventListener("DOMContentLoaded", async () => {
             } else applied = false;
             if (applied) before[key] = value;
         }
-        if (previousStyle && JSON.stringify(currentStyle) !== styleBeforeSync) clearStyleUndo();
+        if (previousStyle) {
+            // A change from another window takes priority only for the fields it actually replaced.
+            for (const key of Object.keys(previousStyle)) {
+                if (!same(styleBeforeSync[key], currentStyle[key])) delete previousStyle[key];
+            }
+            if (!Object.keys(previousStyle).length) clearStyleUndo();
+        }
         lastSaved = JSON.stringify(before);
         populateStyleInputs();
         renderMoneyControls();
@@ -1992,37 +2293,79 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== "sync") return;
-        if (changes.uiTheme) veTheme();
+        if (changes.uiTheme) {
+            veTheme();
+            if (retryTheme.getAttribute("aria-busy") !== "true" && changes.uiTheme.newValue === window.CST_THEME?.get()) themeNotice.hidden = true;
+            if (Object.keys(changes).length === 1) return;
+        }
         if ((changes.geminiApiKey && changes.geminiApiKey.newValue !== geminiKeyInput?.value) ||
             (changes.geminiModel && changes.geminiModel.newValue !== getEffectiveModel())) clearKeyResult();
         syncExternalSettings(changes);
     });
 
+    let highlighted, clearHighlight;
     function goToSetting({ panel, target }) {
-        selectPanel(panel, false);
-        let control = $(target);
-        const inGlossary = ["glossaryFilter", "userKeep", "userNormalize"].includes(target);
-        // Never turn on a provider, a paid feature or a glossary just to reveal a field.
-        if (inGlossary && !enabledBox?.checked) control = enabledBox;
-        if (target === "dubLocalVoice" && control?.closest(".is-off")) control = providerSel || autoDubBox;
-        if (control?.closest(".is-off")) {
+        if (panel !== "theme") selectPanel(panel, false);
+        let control = finderSelectors[target] ? document.querySelector(finderSelectors[target]) : $(target);
+        let reason = "";
+        // Focus prerequisites, never toggle them or select a search hit's setting.
+        if (target === "useLook" && (control?.hidden || control?.disabled)) {
+            control = $("saveLook");
+            reason = "Lưu một kiểu riêng trước khi dùng lại.";
+        } else if (target === "undoStyle" && (control?.hidden || control?.disabled)) {
+            control = $("presetTitle");
+            if (control) control.tabIndex = -1;
+            reason = "Chưa có thay đổi để hoàn tác.";
+        } else if (["flipLines", "subOrigScale", "subOrigColor"].includes(target) && currentStyle.mode !== "dual") {
+            control = subModeDual;
+            reason = target === "flipLines" ? "Bật Song ngữ để đổi thứ tự hai dòng." : "Bật Song ngữ để chỉnh dòng phụ.";
+        } else if (["glossaryFilter", "glossarySelectAll", "glossarySelectNone", "userKeep", "userNormalize"].includes(target) && !enabledBox?.checked) {
+            control = enabledBox;
+            reason = "Bật bảo vệ thuật ngữ để chỉnh danh sách.";
+        } else if (target === "dubLocalVoice2" && speakersSel?.value === "one") {
+            control = speakersSel;
+            reason = "Chọn chế độ nhiều người nói để chỉnh giọng thứ hai.";
+        } else if (target === "dubLocalVoice" && control?.closest(".is-off")) {
+            control = providerSel || autoDubBox;
+        } else if (target === "geminiStrongModel" && optUseAiBox?.checked && costModeSel?.value !== "premium") {
+            control = costModeSel;
+            reason = "Mô hình cho câu khó chỉ dùng ở chế độ Cao cấp.";
+        } else if (target === "customModelInput" && optUseAiBox?.checked && geminiModelSelect?.value !== "custom") {
+            control = geminiModelSelect;
+            reason = "Chọn Nhập tên mô hình khác để nhập tên riêng.";
+        } else if (control?.closest(".is-off")) {
             control = optUseAiBox;
             selectPanel("tab-gemini", false);
+            reason = "Bật dịch bằng Gemini để xem tùy chọn này.";
         }
         if (target === "shortcutList") control = control?.querySelector("button") || $("shortcutDesc");
-        if (control?.disabled || control === $("shortcutDesc")) {
+        if (!control) return;
+        if (control.disabled || control === $("shortcutDesc")) {
             control = control.closest(".card")?.querySelector(".card-title") || control;
             control.tabIndex = -1;
         }
-        const fold = control?.closest("details");
-        if (fold) fold.open = true;
-        control?.focus({ preventScroll: true });
-        control?.scrollIntoView?.({ block: "center", inline: "nearest" });
+        let fold = control.closest("details");
+        while (fold) {
+            fold.open = true;
+            fold = fold.parentElement?.closest("details");
+        }
+        clearTimeout(clearHighlight);
+        highlighted?.classList.remove("finder-hit");
+        const note = $("finderHint");
+        note.textContent = reason;
+        note.hidden = !reason;
+        highlighted = control.closest(".toggle, .form-group, .color-dot-custom") || control;
+        highlighted.classList.add("finder-hit");
+        control.focus({ preventScroll: true });
+        control.scrollIntoView?.({ block: "center", inline: "nearest" });
+        clearHighlight = setTimeout(() => {
+            highlighted.classList.remove("finder-hit");
+            note.hidden = true;
+        }, reason ? 5500 : 1800);
     }
     const finder = $("settingsFinder"), field = $("finderInput"), resultList = $("finderList");
     function renderFinder() {
-        const terms = foldText(field.value).split(/\s+/);
-        const matches = destinations.filter(entry => terms.every(term => entry.index.includes(term)));
+        const matches = searchSettings(field.value);
         resultList.replaceChildren();
         $("finderCount").textContent = matches.length
             ? matches.length + " cài đặt" : "Không tìm thấy. Thử một từ ngắn hơn, như “giọng”.";
@@ -2030,7 +2373,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             const button = document.createElement("button"), section = document.createElement("span");
             button.type = "button";
             button.textContent = entry.name;
-            section.textContent = panelLabels[entry.panel];
+            button.dataset.setting = entry.target;
+            button.tabIndex = -1;
+            section.textContent = finderLabels[entry.panel];
             button.appendChild(section);
             button.addEventListener("click", () => {
                 finder.close();
@@ -2038,6 +2383,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             });
             resultList.appendChild(button);
         }
+        if (resultList.children.length) resultList.children[0].tabIndex = 0;
         resultList.scrollTop = 0;
     }
     function openFinder() {
@@ -2052,14 +2398,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     field.addEventListener("input", renderFinder);
     finder.addEventListener("keydown", event => {
         if (event.isComposing || event.altKey || event.metaKey || event.ctrlKey) return;
+        if (event.key === "Escape") {
+            event.preventDefault();
+            finder.close();
+            return;
+        }
         const buttons = [...resultList.children], index = buttons.indexOf(event.target);
         if (event.target !== field && index < 0) return;
         if (event.key === "Enter" && event.target === field) {
             event.preventDefault();
             buttons[0]?.click();
-        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp" ||
+                   (index !== -1 && ["Home", "End"].includes(event.key))) {
             event.preventDefault();
-            const to = index + (event.key === "ArrowDown" ? 1 : -1);
+            const to = event.key === "Home" ? 0 : event.key === "End" || (index === -1 && event.key === "ArrowUp")
+                ? buttons.length - 1 : index + (event.key === "ArrowDown" ? 1 : -1);
+            for (const [i, button] of buttons.entries()) button.tabIndex = i === (buttons[to] ? to : 0) ? 0 : -1;
             (buttons[to] || field).focus();
         }
     });
@@ -2083,10 +2437,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     const sayBackup = (msg, warn) => {
         if (!backupStatus) return;
         backupStatus.textContent = msg;
-        backupStatus.style.color = warn ? "var(--primary)" : "";
+        backupStatus.style.color = warn ? "var(--tc-danger)" : "";
     };
     const exportBtn = document.getElementById("backupExport");
     if (BK && exportBtn) exportBtn.addEventListener("click", async () => {
+        if (exportBtn.getAttribute("aria-busy") === "true") return;
+        exportBtn.setAttribute("aria-busy", "true");
+        sayBackup("Đang chuẩn bị tệp sao lưu…");
         try {
             if (!(await saveNow())) {
                 sayBackup("⚠ Chưa xuất tệp vì cài đặt mới chưa lưu được. Hãy kiểm tra rồi thử lại.", true);
@@ -2103,9 +2460,11 @@ document.addEventListener("DOMContentLoaded", async () => {
             a.click();
             a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 5000);
-            sayBackup(`✓ Đã xuất ${Object.keys(data.sync).length} mục cài đặt${data.hasKey ? ", kèm API Key" : includeKey ? " (chưa có API Key nào để kèm)" : ", không kèm API Key"}. Tệp nằm trong thư mục Tải về.`);
+            sayBackup(`Đã tạo bản sao lưu gồm ${Object.keys(data.sync).length} mục cài đặt${data.hasKey ? ", kèm khóa API" : includeKey ? " (chưa có khóa để kèm)" : ", không kèm khóa API"}. Xem tệp trong danh sách tải xuống của Chrome.`);
         } catch (e) {
-            sayBackup(`⚠ Chưa xuất được: ${e.message}`, true);
+            sayBackup("Chưa xuất được tệp. Kiểm tra quyền tải xuống rồi thử lại.", true);
+        } finally {
+            exportBtn.setAttribute("aria-busy", "false");
         }
     });
     const importBtn = document.getElementById("backupImport");
@@ -2115,12 +2474,19 @@ document.addEventListener("DOMContentLoaded", async () => {
         fileInput.addEventListener("change", async () => {
             const file = fileInput.files && fileInput.files[0];
             if (!file) return;
-            const parsed = BK.parseBackup(await file.text());
+            let parsed;
+            try {
+                sayBackup("Đang kiểm tra tệp sao lưu…");
+                parsed = BK.parseBackup(await file.text());
+            } catch {
+                sayBackup("Chưa đọc được tệp. Hãy chọn lại tệp sao lưu JSON có trên máy.", true);
+                return;
+            }
             if (!parsed.ok) { sayBackup(`⚠ ${parsed.error}`, true); return; }
             const sm = parsed.summary;
             const when = sm.exported ? new Date(sm.exported).toLocaleString("vi-VN") : "không rõ";
             const ask = `Nhập tệp sao lưu (tạo lúc ${when}${sm.app ? `, phiên bản ${sm.app}` : ""})?\n\n` +
-                `- ${sm.settings} mục cài đặt${sm.hasKey ? ", kèm API Key" : " (không có API Key: giữ khóa đang dùng)"}\n\n` +
+                `- ${sm.settings} mục cài đặt${sm.hasKey ? ", kèm API Key" : " (giữ khóa Gemini hiện tại)"}\n\n` +
                 "Chỉ các mục có trong tệp sẽ được cập nhật. Những mục khác vẫn giữ nguyên.";
             if (!confirm(ask)) { sayBackup("Đã hủy, không đổi gì."); return; }
             let wroteSync = false;
@@ -2135,7 +2501,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 setTimeout(() => location.reload(), 600);
             } catch (e) {
                 if (!wroteSync) saveFrozen = false;            // nothing was replaced: the form is current
-                sayBackup(`⚠ Chưa nhập được: ${e.message}`, true);
+                sayBackup("Chrome chưa khôi phục được cài đặt. Kiểm tra dung lượng đồng bộ rồi thử lại.", true);
             }
         });
     }

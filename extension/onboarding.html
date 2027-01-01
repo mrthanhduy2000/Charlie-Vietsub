@@ -141,10 +141,10 @@
             <h1>Thử phụ đề tiếng Việt</h1>
             <p>Trên thanh điều khiển video, chọn biểu tượng Charlie <svg class="mark" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="#charlieMark"/></svg> rồi bật <strong>Phụ đề tiếng Việt</strong>.</p>
             <a class="action primary" id="sampleLink" href="https://www.youtube.com/watch?v=jNQXAC9IVRw" target="_blank" rel="noopener noreferrer" aria-label="Mở video mẫu trên YouTube trong thẻ mới">
-                Mở video mẫu
+                Mở video mẫu trên YouTube
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
             </a>
-            <p class="try-hint">Không cần khóa Gemini hay cài giọng đọc.</p>
+            <p class="try-hint">Bạn có thể thử trước khi cài giọng đọc hoặc nhập khóa.</p>
         </div>
         <!-- Static locator for the actual control-bar icon, not a second player. -->
         <svg class="guide" viewBox="0 0 216 124" fill="none" aria-hidden="true">
@@ -171,7 +171,7 @@
                     <use class="check" href="#checkMark"/>
                 </svg>
                 <h2><label for="apiKey">Khóa API Gemini</label></h2>
-                <button type="button" class="action link" id="btnEditKey" aria-controls="keyEditor" aria-expanded="false" hidden>Đổi khóa</button>
+                <button type="button" class="action link" id="btnEditKey" title="Nhấn Esc để hủy khi đang đổi khóa" aria-controls="keyEditor" aria-expanded="false" hidden>Đổi khóa</button>
             </div>
             <div id="keyEditor">
                 <p id="keyHelp">Thêm khóa để dịch theo ngữ cảnh. Google có thể tính phí khi kiểm tra khóa và dịch.</p>
@@ -198,7 +198,7 @@
             <p>Giọng tiếng Việt miễn phí, chạy trên máy của bạn.</p>
             <div class="status" id="voiceStatus" role="status" aria-live="polite" aria-atomic="true">Đang kiểm tra giọng đọc…</div>
             <details id="voiceHelp" hidden>
-                <summary>Cách bật VieNeu trên máy</summary>
+                <summary>Cài hoặc khởi động VieNeu</summary>
                 <p>Nếu đã cài bộ giọng, hãy <code id="voiceCmd">mở ~/VieNeu-TTS/cst-start.command</code> rồi chọn <strong>Kiểm tra lại</strong>. Nếu chưa cài, hãy xem <a href="https://github.com/mrthanhduy2000/Charlie-Vietsub/blob/main/docs/HUONG-DAN.md" target="_blank" rel="noopener noreferrer">hướng dẫn cài giọng đọc</a>.</p>
             </details>
             <div class="actions">

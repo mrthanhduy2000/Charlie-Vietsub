@@ -11,32 +11,50 @@
         if (t === "light" || t === "dark") el.setAttribute("data-theme", t);
         else el.removeAttribute("data-theme");
     };
-    let hienTai = "auto";
-    try { hienTai = localStorage.getItem(KEY) || "auto"; } catch (e) { /* bỏ qua */ }
-    apply(hienTai);
+    const normalize = t => t === "light" || t === "dark" ? t : "auto";
+    let current = "auto", revision = 0, pending = false;
+    let writes = Promise.resolve();
+    const display = (t, persist) => {
+        current = normalize(t);
+        apply(current);
+        if (persist) {
+            try { localStorage.setItem(KEY, current); } catch { /* Chrome sync still works. */ }
+        }
+    };
+    try { current = normalize(localStorage.getItem(KEY)); } catch { /* Use the system preference. */ }
+    apply(current);
 
-    function dat(t) {
-        hienTai = t;
-        try { localStorage.setItem(KEY, t); } catch (e) { /* bỏ qua */ }
-        apply(t);
-        try { chrome.storage.sync.set({ uiTheme: t }); } catch (e) { /* bỏ qua */ }
+    // Keep the chosen appearance for this session, even when Chrome is offline or over quota.
+    function set(value) {
+        const id = ++revision, theme = normalize(value);
+        pending = true;
+        display(theme, false);
+        writes = writes.then(async () => {
+            if (id !== revision) return false;
+            try {
+                await chrome.storage.sync.set({ uiTheme: theme });
+                if (id === revision) display(theme, true);
+                return true;
+            } catch {
+                return false;
+            } finally {
+                if (id === revision) pending = false;
+            }
+        });
+        return writes;
     }
 
     try {
         chrome.storage.sync.get({ uiTheme: "auto" }, r => {
-            const t = (r && r.uiTheme) || "auto";
-            if (t === hienTai) return;
-            hienTai = t;
-            try { localStorage.setItem(KEY, t); } catch (e) { /* bỏ qua */ }
-            apply(t);
+            if (chrome.runtime?.lastError || revision) return;
+            display(r?.uiTheme, true);
         });
         chrome.storage.onChanged.addListener((c, area) => {
-            if (area !== "sync" || !c.uiTheme) return;
-            hienTai = c.uiTheme.newValue || "auto";
-            try { localStorage.setItem(KEY, hienTai); } catch (e) { /* bỏ qua */ }
-            apply(hienTai);
+            if (area !== "sync" || !c.uiTheme || pending) return;
+            revision++;
+            display(c.uiTheme.newValue, true);
         });
-    } catch (e) { /* ngoài tiện ích */ }
+    } catch { /* Keep the locally applied theme. */ }
 
-    window.CST_THEME = { get: () => hienTai, set: dat, apply };
+    window.CST_THEME = { get: () => current, set, apply };
 })();
