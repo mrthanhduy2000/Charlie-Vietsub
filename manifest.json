@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "Rót Lời",
     "description": "Dịch phụ đề, lồng tiếng video và đọc bài học bằng tiếng Việt trên Coursera, YouTube và các trang được hỗ trợ.",
-    "version": "3.5.7",
+    "version": "3.5.8",
     "icons": {
         "16": "icons/icon-16.png",
         "32": "icons/icon-32.png",

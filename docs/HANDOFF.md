@@ -1,10 +1,11 @@
-# Rót Lời · 3.5.7
+# Rót Lời · 3.5.8
 - Brand source: icons/rot-loi.svg (083). See BRAND.md before changing marks.
 - Keep the Chrome path, repository, updater identifiers and old manifest aliases.
-
-## UI and interaction
+- Keep popup preferred height independent of the first short viewport. Test
+  native toolbar auto-sizing, voice gaps, pasted key reload and quota retries.
+- gemini-check.js stores a local fingerprint and last explicit outcome only.
+  Never test on load. Check the key and model pair before displaying success.
 - Keep the stage continuous at 646 and 756 CSS pixels of workspace width.
-  Verify the zoom toolbar at laptop height and check popup scroll reachability.
   A stopped video job can have partial subtitles. Progress alone is not busy.
 - The studio uses container queries and one movable 16:9 stage. Player mode
   calls overlayFontPx. The design sample intentionally separates small sizes.
@@ -18,7 +19,6 @@
 - See TESTING.md for synthetic Chrome layout and timing. Recheck real media,
   native fullscreen, 200% zoom and VoiceOver on macOS. Do not treat harness
   screenshots or simulated narration as tests of real services.
-
 ## Pending checks
 - Standard Flash 3.8 prices changed Jan 1. Preserve historical USD. Check a
   mixed-model day in Settings against invoices. Timeouts may stay estimates.

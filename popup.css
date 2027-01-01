@@ -438,9 +438,15 @@ details[open] summary::after { transform: rotate(-45deg); }
 @media (min-width: 240px) and (max-width: 400px) {
     body { width: 100%; }
 }
-/* Keep the intrinsic height for Chrome's first sizing pass. */
-@media (min-height: 240px) and (max-height: 599px) {
-    .container { max-height: 100dvh; }
+/* Chrome measures an initial, nearly empty popup before storage and the
+   active tab respond. Never cap that growing content to the initial viewport.
+   The document can scroll on small screens, the panel caps at 600px. */
+.container { grid-auto-rows: max-content; align-content: start; }
+.service:empty, .service:not(:has(> :not([hidden]))) { display: none; }
+@media (min-width: 376px) {
+    .container { padding-block: 12px; gap: 10px; }
+    .media { padding-block: 9px 1px; }
+    .setting-row { padding-block: 8px; }
 }
 @media (max-width: 375px) {
     .container { padding: var(--space-1-5); gap: var(--space-1); }
@@ -453,6 +459,7 @@ details[open] summary::after { transform: rotate(-45deg); }
     .order-option span { gap: 4px; font-size: 12px; }
 }
 @media (max-width: 335px) {
+    .container { max-height: 560px; }
     .voice-settings svg, .hint-row #keyboardMark { display: none; }
     .order-option svg { display: none; }
 }

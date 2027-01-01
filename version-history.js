@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.5.8", luc: "02/01/2027", ten: "Mở rộng bảng điều khiển và ghi nhớ lần kiểm tra Gemini",
+            y: [
+                "Bảng điều khiển tự giãn khi tải xong thông tin trang. Bạn vẫn có thể cuộn khi mở thêm tùy chọn.",
+                "Giọng chính và tốc độ đọc có thêm khoảng cách, tự xếp dọc khi khung hẹp.",
+                "Khóa được lưu ngay khi dán. Tải lại trang vẫn hiện kết quả kiểm tra gần nhất trên máy này cho đúng khóa và mô hình, không gọi lại Gemini."
+            ]
+        },
+        {
             v: "3.5.7", luc: "02/01/2027", ten: "Rót Lời, diện mạo mới cho phụ đề và giọng đọc",
             y: [
                 "Biểu tượng bình trắng và giọt vàng đồng hành cùng bạn trên thanh công cụ, video và trang cài đặt.",

@@ -14,7 +14,7 @@ test("the settings page shows Gemini and VieNeu readiness as chips that jump to 
 test("a Gemini chip turns green only for the key that passed the last check", () => {
     const js = R("options.js");
     assert.match(js, /geminiTest = \{ key, model, ok: !!\(r && r\.ok\) \};/);
-    assert.match(js, /geminiTest\.key === key/, "a changed key falls back to 'chưa kiểm tra'");
+    assert.match(js, /geminiTest\.key === key/, "a changed key cannot reuse an old result");
     assert.match(js, /geminiKeyInput\?\.addEventListener\("input", renderReadiness\)/);
 });
 
@@ -516,13 +516,13 @@ test("Gemini readiness only covers the current key and selected model", async t 
     get("geminiModelSelect").value = "custom";
     get("customModelInput").value = "another-model";
     get("geminiModelSelect").fire("change");
-    assert.equal(get("readyGemini").dataset.state, "warn");
+    assert.equal(get("readyGemini").dataset.state, "saved");
     get("testAiKeyBtn").fire("click");
     get("customModelInput").value = "newer-model";
     get("customModelInput").fire("input");
     finish({ ok: true, model: "another-model" });
     await settled();
-    assert.equal(get("readyGemini").dataset.state, "warn");
+    assert.equal(get("readyGemini").dataset.state, "saved");
     assert.equal(get("testAiKeyBtn").getAttribute("aria-busy"), "false");
 });
 
@@ -894,4 +894,64 @@ test("local style contains only appearance fields and cannot import custom confi
     get("saveLook").fire("click");
     assert.match(get("styleNotice").textContent, /Chưa lưu/);
     assert.equal(get("subFontSize").value, "147");
+});
+
+test("pasting a key saves immediately and F5 restores the matched check without a second request", async t => {
+    const cache = {};
+    const key = "test-key-for-reload";
+    let calls = 0;
+    function open(sync) {
+        const p = runOptionsPage(sync);
+        t.after(p.close);
+        Object.assign(p.sandbox, { crypto: require("node:crypto").webcrypto, TextEncoder });
+        p.sandbox.chrome.storage.local = {
+            get: async () => ({ ...cache }), set: async v => Object.assign(cache, v)
+        };
+        require("node:vm").runInContext(R("gemini-check.js"), p.sandbox);
+        const runtime = p.sandbox.chrome.runtime, send = runtime.sendMessage;
+        runtime.sendMessage = (m, reply) => {
+            if (m.action !== "testKey") return send(m, reply);
+            calls++;
+            reply({ ok: true, model: "stub", sample: "test-only" });
+        };
+        return p;
+    }
+    const first = open({ geminiModel: "auto" });
+    await first.ready();
+    const field = first.byId.get("geminiApiKeyInput");
+    field.value = key;
+    first.body.fire("input", { target: field, inputType: "insertFromPaste" });
+    await settled();
+    assert.equal(first.syncStore.geminiApiKey, key);
+    assert.equal(first.byId.get("readyGemini").dataset.state, "saved");
+    first.byId.get("testAiKeyBtn").fire("click");
+    await settled();
+    assert.equal(cache.geminiLastCheck.ok, true);
+    assert.ok(!JSON.stringify(cache).includes(key));
+    const reload = open(first.syncStore);
+    await reload.ready();
+    await settled();
+    assert.equal(reload.byId.get("readyGemini").dataset.state, "ok");
+    assert.equal(calls, 1);
+    assert.equal(reload.patches.length, 0);
+    const check = reload.sandbox.CST_GEMINI_CHECK;
+    assert.equal(await check.read(key, "other"), null);
+    assert.equal(await check.read("new-key", "auto"), null);
+    await check.remember(key, "auto", false);
+    assert.equal(await check.read(key, "auto"), false);
+    reload.sandbox.chrome.storage.local.get = async () => { throw Error("offline"); };
+    assert.equal(await check.read(key, "auto"), null);
+});
+
+test("an unsuccessful key save is not presented as saved", async t => {
+    const p = runOptionsPage({}, { failWrite: true });
+    t.after(p.close);
+    await p.ready();
+    const input = p.byId.get("geminiApiKeyInput");
+    input.value = "fake";
+    p.body.fire("input", { target: input, inputType: "insertFromPaste" });
+    input.fire("input");
+    await settled();
+    assert.equal(p.byId.get("readyGemini").dataset.state, "warn");
+    assert.ok(!p.syncStore.geminiApiKey);
 });

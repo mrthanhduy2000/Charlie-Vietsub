@@ -217,6 +217,9 @@ test("interactive Chrome audit of settings, search and popup at actual viewport 
         await setSize(...(popup ? [376,600] : [1280,800]));
         await evaluate('document.documentElement.dataset.theme="light"');
         if (popup) {
+            // A short initial host frame must not lock the intrinsic preferred height.
+            await setSize(376,265);
+            assert.ok(await evaluate('document.getElementById("appContainer").offsetHeight > 300'));
             await evaluate('document.getElementById("quickAudio").open=true');
             await setSize(320,568);
             await capture("controls");
@@ -225,6 +228,17 @@ test("interactive Chrome audit of settings, search and popup at actual viewport 
             assert.equal(accessible, true, "last audio control scrolls into view");
             continue;
         }
+        await evaluate('document.getElementById("navtab-tab-dubbing").click()');
+        for (const w of [1280, 376]) {
+            await setSize(w, 800);
+            const gap = await evaluate(`(() => {
+                const box = id => document.getElementById(id).getBoundingClientRect();
+                return box("rateHelp").top - Math.max(box("dubLocalVoice").bottom, box("dubMaxRate").bottom);
+            })()`);
+            assert.ok(gap >= 10, "voice help needs space below both selectors at " + w);
+        }
+        await setSize(1280,800);
+        await evaluate('document.getElementById("navtab-tab-subtitle").click()');
         await capture("options-light");
         await setSize(376,600);
         await capture("narrow");

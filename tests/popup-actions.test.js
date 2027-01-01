@@ -355,7 +355,7 @@ test("popup readiness distinguishes stored keys, system speech, possible fallbac
         await p.run();
         await tick();
         const labels = p.el("readySteps").kids.map(el => el.textContent).join(" ");
-        assert.match(labels, /chưa kiểm tra/);
+        assert.match(labels, /Đã lưu khóa Gemini/);
         assert.doesNotMatch(labels, /Gemini sẵn sàng/);
         if (mode === "live") assert.match(labels, /Đang dùng giọng trình duyệt/);
         if (mode === "fallback") assert.match(p.el("readyText").textContent, /trình duyệt sẽ đọc thay/);
@@ -608,4 +608,16 @@ test("a partial video with an idle worker is retryable, a running job is not", a
         assert.equal(p.el("nowState").textContent, busy ? "Đang dịch phụ đề" : "Phụ đề mới dịch một phần");
         assert.equal(p.el("stopBtn").hidden, false);
     }
+});
+
+test("the popup reflects a prior successful check only for the saved configuration", async () => {
+    const p = popup({ sync: { geminiApiKey: "fake", geminiModel: "auto" } });
+    const cache = {};
+    Object.assign(p.sandbox, { crypto: require("node:crypto").webcrypto, TextEncoder });
+    p.sandbox.chrome.storage.local = { get: async () => cache, set: async v => Object.assign(cache, v) };
+    vm.runInContext(read("gemini-check.js"), p.sandbox);
+    await p.sandbox.CST_GEMINI_CHECK.remember("fake", "auto", true);
+    await p.run();
+    await tick(25);
+    assert.ok(p.el("readySteps").kids.some(c => c.className.includes("ok") && c.textContent === "Gemini đã kiểm tra"));
 });

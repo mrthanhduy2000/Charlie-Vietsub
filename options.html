@@ -87,6 +87,7 @@
         .ready-name { font-weight: 600; }
         .ready-text { grid-column: 2; font-size: 12px; color: var(--text-sub); }
         .ready-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-sub); }
+        .ready-chip[data-state="saved"] .ready-dot { background: var(--ui-accent); }
         .ready-chip[data-state="ok"] .ready-dot { background: var(--success); }
         .ready-chip[data-state="warn"] .ready-dot { background: var(--tc-warning); }
         .ready-chip[data-state="err"] .ready-dot { background: var(--tc-danger); }
@@ -348,8 +349,15 @@
         .cache-card button[aria-disabled="true"] { opacity: .65; cursor: wait; }
         .cache-card .card-actions { gap: 10px; }
         .cache-card .card-actions button { padding: 9px 12px; font-size: 13px; }
-        .voice-grid .form-group { min-width: 0; }
-        .voice-grid .form-select { width: 100%; min-width: 0; }
+        #tab-dubbing .voice-grid {
+            margin-top: 20px;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 288px), 1fr));
+            gap: 18px 24px;
+        }
+        .voice-grid .form-group { min-width: 0; gap: 10px; }
+        .voice-grid .form-select { width: 100%; min-width: 0; min-height: 44px; padding-right: 36px; }
+        #tab-dubbing #rateHelp { margin: 12px 0 0; max-width: 80ch; }
+        #tab-dubbing .voice-grid + .toggle { margin-top: 16px; }
         @media (forced-colors: active) {
             .toggle input[type="checkbox"] { appearance: auto !important; }
             .toggle input[type="checkbox"]::after { content: none !important; }
@@ -1155,7 +1163,7 @@ M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 
                     <p class="field-hint" id="rateHelp" role="status">Giọng đọc tự điều chỉnh nhịp theo từng câu để đọc đủ lời.</p>
                     <details class="more">
                         <summary>Nhiều người nói trong video</summary>
-                        <div class="form-grid form-gap">
+                        <div class="form-grid form-gap voice-grid">
                         <div class="form-group">
                             <label class="form-label" for="dubSpeakers">Giọng theo người nói</label>
                             <select id="dubSpeakers" class="form-select">
@@ -1225,8 +1233,8 @@ M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 
                         <div class="form-group form-wide">
                             <label class="form-label" for="geminiApiKeyInput">Khóa API Gemini</label>
                             <div class="input-row">
-                                <input type="password" id="geminiApiKeyInput" aria-describedby="keyHelp aiKeyStatus" class="form-input" autocomplete="off" spellcheck="false" placeholder="Dán khóa Gemini">
-                                <button type="button" class="btn btn-secondary" id="testAiKeyBtn">Kiểm tra khóa</button>
+                                <input type="password" id="geminiApiKeyInput" disabled aria-describedby="keyHelp aiKeyStatus" class="form-input" autocomplete="off" spellcheck="false" placeholder="Dán khóa Gemini">
+                                <button type="button" class="btn btn-secondary" id="testAiKeyBtn" disabled>Kiểm tra khóa</button>
                             </div>
                             <div class="field-hint" id="keyHelp">Lấy khóa tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Chrome tự lưu khóa và có thể đồng bộ sang thiết bị khác nếu bạn bật đồng bộ tiện ích. Kiểm tra khóa sẽ gửi một yêu cầu đến Google và có thể phát sinh phí.</div>
                             <ol class="gem-track" id="gemTrack" data-state="off" aria-label="Trạng thái kết nối Gemini">
@@ -1462,7 +1470,7 @@ M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 
                 <div class="card">
                     <div class="card-header">
                         <h3 class="card-title">Thông tin phiên bản</h3>
-                        <span class="header-badge" title="Cập nhật lúc 06:10 02/01/2027">Phiên bản v3.5.7 · cập nhật 06:10 02/01/2027</span>
+                        <span class="header-badge" title="Cập nhật lúc 06:54 02/01/2027">Phiên bản v3.5.8 · cập nhật 06:54 02/01/2027</span>
                         <p class="card-desc" id="historySummary">Mỗi bản ghi rõ đã sửa gì, kèm số đo trước và sau.</p>
                     </div>
                     <div class="form-group">
@@ -1521,6 +1529,7 @@ M14.8 113.5C22 108 26 107 31 114C37 123 42 113 49 114.5C56 116 56 128 65 124C74 
     <script src="dub-session.js"></script>
     <script src="dub-engine.js"></script>
     <script src="settings-backup.js"></script>
+    <script src="gemini-check.js"></script>
     <script src="options.js"></script>
 </body>
 </html>
