@@ -61,7 +61,7 @@
 :is(.cst-ytp-btn,.cst-cs-btn):hover .cst-btn-badge { transform:translateY(-1px); }
 :is(.cst-yt-menu,.cst-tr-panel) button:enabled:active { background:var(--cst-accent-soft); }
 .cst-yt-menu { position:absolute; bottom:58px; right:12px; width:min(340px,calc(100% - 24px));
-    max-height:min(600px,calc(100% - 88px)); overflow-y:auto; padding:12px 16px 16px;
+    max-height:min(600px,calc(100% - var(--cst-menu-reserve,88px))); overflow-y:auto; padding:12px 16px 16px;
     z-index:1000; user-select:none; }
 .cst-menu-head, .cst-tr-head { display:flex; align-items:center; gap:8px; }
 .cst-menu-mark { flex:none; width:24px; height:24px; border-radius:7px; background:var(--cst-mark);
@@ -135,6 +135,9 @@
     width:min(392px,max(320px,44%),calc(100% - 24px)); overflow-y:auto;
     display:flex; flex-direction:column; gap:8px; padding:12px; z-index:62; user-select:text; }
 .cst-tr-panel > :not(.cst-tr-list) { flex-shrink:0; }
+/* When switching to controls, keep the search and scroll position behind them. */
+.cst-tr-panel:has(~ .cst-yt-menu:not([data-cst-leaving])) { visibility:hidden; }
+.cst-tr-panel :is(.cst-tr-act,.cst-tr-search,.cst-tr-row), .cst-yt-menu :is(button,input,select) { scroll-margin:6px; }
 .cst-tr-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .cst-tr-panel .cst-tr-act { min-width:0; font-size:12px; }
 .cst-tr-actions .cst-tr-act { flex:1 1 auto; }
@@ -381,6 +384,55 @@
         return { el: box, refresh, input };
     }
 
+    // Close transient surfaces when an SPA reuses the same player for a new
+    // lesson. Ignore timestamps and other query changes within a single video.
+    function viewGuard() {
+        const location = root.location;
+        const path = location?.pathname;
+        const videoId = () => /(?:^|[?&])v=([^&]+)/.exec(location?.search || "")?.[1];
+        const original = videoId();
+        const runtime = root.chrome?.runtime;
+        const id = runtime?.id;
+        return () => {
+            try {
+                return (!id || runtime.id === id) && location?.pathname === path && videoId() === original;
+            } catch { return false; }
+        };
+    }
+
+    // Both menu builders attach this group before replacing their final child
+    // order. The next microtask sees the mounted menu, including shortcut opens.
+    function menuLifecycle(doc, group) {
+        const current = viewGuard();
+        let menu;
+        Promise.resolve().then(() => {
+            menu = group.closest?.(".cst-yt-menu");
+            if (!menu || menu.dataset.cstLeaving || menu.isConnected === false) return;
+            menu.dataset.cstTheme = currentTheme(menu.dataset.cstTheme);
+            const bottom = parseFloat(menu.style.bottom) || 58;
+            menu.style.setProperty?.("--cst-menu-reserve", (bottom + 12) + "px");
+            if (!menu.contains(doc.activeElement)) menu.querySelector(".cst-row")?.focus();
+            // Preserve native controls and menu Tab/Esc, without also seeking
+            // the host video when an arrow key adjusts a range or voice.
+            const keepLocal = e => {
+                if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key !== "Escape" && e.key !== "Tab") e.stopPropagation();
+            };
+            menu.addEventListener("keydown", keepLocal);
+            menu.addEventListener("keyup", keepLocal);
+        });
+        // Reuse the existing refresh cadence. The host's close handler also
+        // retires its timer, document handlers and subtitle layout reservation.
+        return () => {
+            if (!menu || menu.dataset.cstLeaving) return;
+            if (menu.isConnected !== false && current()) return;
+            const active = doc.activeElement;
+            if (menu.cstDong) menu.cstDong();
+            else menu.remove();
+            if (active?.isConnected && !menu.contains(active)) active.focus?.({ preventScroll: true });
+            menu = null;
+        };
+    }
+
     // The two volume sliders every dubbing viewer reaches for: the Vietnamese voice, and how far the
     // original is turned down under it. Same storage keys and ranges as the Settings page;
     // dubbing.js's storage listener applies a change while the voice is playing.
@@ -401,7 +453,8 @@
         });
         box.appendChild(voice.el);
         box.appendChild(duck.el);
-        const refresh = () => { voice.refresh(); duck.refresh(); };
+        const checkMenu = menuLifecycle(doc, box);
+        const refresh = () => { checkMenu(); voice.refresh(); duck.refresh(); };
         try {
             chrome.storage.sync.get({ dubVolume: 1, dubDuck: 0.2 }, r => {
                 const L = root.CST_DUB && root.CST_DUB.level;
@@ -442,7 +495,7 @@
         return false;
     }
 
-    root.CST_PLAYER_UI = { MARK_SVG, BTN_ICON_SVG, BTN_ICON_URL, MENU_CSS, currentTheme, napCss, taoNut, datTrangThai, buildStepper, buildSlider, buildVolumeControls, buildSection, dismiss, trapTab };
+    root.CST_PLAYER_UI = { MARK_SVG, BTN_ICON_SVG, BTN_ICON_URL, MENU_CSS, currentTheme, viewGuard, napCss, taoNut, datTrangThai, buildStepper, buildSlider, buildVolumeControls, buildSection, dismiss, trapTab };
 })(typeof window !== "undefined" ? window : globalThis);
 
 if (typeof module !== "undefined" && module.exports) module.exports = globalThis.CST_PLAYER_UI;

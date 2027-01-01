@@ -17,10 +17,25 @@ document.addEventListener("DOMContentLoaded", async () => {
     // What the idle button says: "Dịch lại" once the page is translated (after a click too), so a
     // success or an error no longer puts back "Bắt đầu" on a page that already shows Vietnamese
     let idleLabel = btnLabel ? btnLabel.textContent : "";
-    const setIdleLabel = t => { idleLabel = t; if (btnLabel && !translateBtn.classList.contains("is-translating") && !translateBtn.classList.contains("is-success")) btnLabel.textContent = t; };
+    const setIdleLabel = value => {
+        idleLabel = value;
+        if (btnLabel && btnLabel.textContent !== value &&
+            !translateBtn.classList.contains("is-translating") && !translateBtn.classList.contains("is-success")) {
+            btnLabel.textContent = value;
+        }
+    };
     // What the page holds: a lecture on Coursera, a video anywhere else (most of what is watched)
     let noun = "video";
     let pageStatus = null, readySeq = 0;
+    const get = id => document.getElementById(id);
+    const local = window.CST_COST?.LOCAL_TTS;
+    const quick = {
+        dubLocalVoice: get("quickVoice"), dubMaxRate: get("quickRate"),
+        dubVolume: get("quickVolume"), dubDuck: get("quickDuck")
+    };
+    const audioDefaults = { dubLocalVoice: "", dubMaxRate: 0, dubVolume: 1, dubDuck: 0.2 };
+    const audioPanel = get("quickAudio");
+    let paidTranslation = false, mode = "balanced", tabTitle = "";
 
     // Controls can report failed writes before the active tab has replied.
     const STATUS_ICONS = {
@@ -59,6 +74,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const connectionHint = document.getElementById("connectionHint");
     function updateConnection() {
         if (connectionHint) connectionHint.hidden = window.navigator?.onLine !== false;
+        if (pageStatus) updateCostWarning();
     }
     updateConnection();
     window.addEventListener?.("online", updateConnection);
@@ -70,14 +86,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         perCueMode: false,
         useAi: true,
         originalFirst: false,
-        dubEnabled: true
+        dubEnabled: true, ...audioDefaults
     };
     let settingsReady = false;
     try {
         Object.assign(saved, await chrome.storage.sync.get(saved));
         settingsReady = true;
     } catch {
-        showStatus("Chưa đọc được cài đặt. Hãy đóng rồi mở lại tiện ích.", "error");
+        showStatus("Chưa đọc được cài đặt. Các điều khiển đang tạm khóa.", "error");
     }
     dualModeBox.disabled = dubbingBox.disabled = !settingsReady;
 
@@ -85,9 +101,57 @@ document.addEventListener("DOMContentLoaded", async () => {
     origFirstBox.checked = Boolean(saved.originalFirst);
     dubbingBox.checked = saved.dubEnabled !== false;
 
+    // Sliders preview locally. Only a committed user change submits a worker patch.
+    function paintLevel(box) {
+        get(box.id + "Value").textContent = box.value + "%";
+        box.setAttribute?.("aria-valuetext", box.value + "%");
+    }
+    function paintAudio(key, value) {
+        const box = quick[key];
+        if (key === "dubLocalVoice") {
+            box.value = local?.voices.some(v => v.id === value) ? value : local?.defaultVoice || "";
+        } else if (key === "dubMaxRate") {
+            box.value = String(Number(value) || 0);
+        } else {
+            box.value = String(Math.round(value * 100));
+            paintLevel(box);
+        }
+        get("quickValue").textContent = [quick.dubLocalVoice.value, quick.dubVolume.value && quick.dubVolume.value + "%"].filter(Boolean).join(" · ");
+    }
+    get("voiceRow").hidden = !local?.voices.length;
+    if (local) {
+        for (const voice of local.voices) {
+            const option = document.createElement("option");
+            option.value = voice.id;
+            option.textContent = voice.id + " · " + voice.region;
+            quick.dubLocalVoice.appendChild(option);
+        }
+    }
+    for (const [key, box] of Object.entries(quick)) {
+        box.disabled = !settingsReady;
+        paintAudio(key, saved[key]);
+        const level = key === "dubVolume" || key === "dubDuck";
+        if (level) box.addEventListener("input", () => paintLevel(box));
+        box.addEventListener("change", () => {
+            if (box.disabled || audioPanel.hidden) return;
+            const value = key === "dubLocalVoice" ? box.value : Number(box.value) / (level ? 100 : 1);
+            if (key === "dubLocalVoice" && !local?.voices.some(voice => voice.id === value)) return;
+            if (key === "dubMaxRate" && ![0, 1.1, 1.2, 1.3, 1.4, 1.5].includes(value)) return;
+            if (level && (!Number.isFinite(value) || (key === "dubVolume" ? value < 0.4 || value > 1 : value < 0 || value > 0.6))) return;
+            paintAudio(key, value);
+            saveSyncPatch(key, { [key]: value }, box);
+        });
+    }
+    audioPanel.addEventListener("keydown", event => {
+        if (event.key !== "Escape" || !audioPanel.open) return;
+        event.preventDefault();
+        audioPanel.open = false;
+        get("quickSummary").focus?.();
+    });
+
     // Both radio buttons express one stored preference, including after a rollback.
     function updateSubOptions() {
-        const isDual = dualModeBox.checked;
+        const isDual = dualModeBox.checked && !pageStatus?.reading;
         subOptionsWrapper.setAttribute?.("aria-hidden", String(!isDual));
         if (isDual) {
             subOptionsWrapper.classList.add("expanded");
@@ -102,8 +166,49 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Let the worker serialize writes. A rejected patch must never be retried as a partial write.
     const patchSeq = {};
     const saveError = "Chưa lưu được cài đặt. Hãy thử lại.";
+    const failed = new Map();
+    const retry = get("retrySave");
+    const labels = {
+        dualMode: "phụ đề song ngữ", originalFirst: "thứ tự phụ đề", dubEnabled: "lồng tiếng",
+        dubLocalVoice: "giọng chính", dubMaxRate: "tốc độ tối đa", dubVolume: "âm lượng", dubDuck: "tiếng gốc"
+    };
+    function showRecovery() {
+        const [key] = failed.keys();
+        get("saveRecovery").hidden = !key && settingsReady;
+        get("saveProblem").textContent = !settingsReady ? "Cần tải lại cài đặt." : key ? "Chưa lưu " + labels[key] + "." : "";
+        retry.textContent = settingsReady ? "Thử lưu lại" : "Tải lại";
+        if (key) get("saveRecovery").scrollIntoView?.({ block: "nearest" });
+    }
+    showRecovery();
+    function previewSetting(key, value, box) {
+        if (quick[key]) paintAudio(key, value);
+        else {
+            box.checked = !!value;
+            if (key === "dualMode" || key === "originalFirst") updateSubOptions();
+            if (key === "dubEnabled") veSanSang();
+        }
+    }
+    retry.addEventListener("click", async () => {
+        if (!settingsReady) return window.location?.reload();
+        if (retry.disabled || !failed.size) return;
+        const [key, { values, box }] = failed.entries().next().value;
+        retry.disabled = true;
+        retry.setAttribute?.("aria-busy", "true");
+        try {
+            previewSetting(key, values[key], box);
+            await saveSyncPatch(key, values, box);
+        } finally {
+            retry.disabled = false;
+            retry.setAttribute?.("aria-busy", "false");
+            if (failed.size) retry.focus?.();
+            else if (box.disabled || box.closest?.("[hidden]")) get("headerSettingsBtn").focus?.();
+            else if (quick[key] && !audioPanel.open) get("quickSummary").focus?.();
+            else box.focus?.();
+        }
+    });
     async function saveSyncPatch(key, values, box) {
         const seq = patchSeq[key] = (patchSeq[key] || 0) + 1;
+        if (failed.delete(key)) showRecovery();
         try {
             const ok = await new Promise(resolve => {
                 chrome.runtime.sendMessage({ action: "settingsPatch", values }, r => {
@@ -113,7 +218,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (ok) {
                 if (patchSeq[key] !== seq) return;
                 saved[key] = values[key];
-                if (statusEl?.textContent === saveError) showStatus("Đã lưu cài đặt.", "success");
+                if (statusEl?.textContent === saveError && !failed.size) showStatus("Đã lưu cài đặt.", "success");
                 return;
             }
         } catch { /* The worker may have been reloaded. */ }
@@ -121,10 +226,16 @@ document.addEventListener("DOMContentLoaded", async () => {
         let actual = saved[key];
         try { actual = (await chrome.storage.sync.get({ [key]: actual }))[key]; } catch { /* Keep the last confirmed value. */ }
         if (patchSeq[key] !== seq) return;
-        box.checked = !!actual;
-        if (key === "dualMode" || key === "originalFirst") updateSubOptions();
-        if (key === "dubEnabled") veSanSang();
-        showStatus(saveError, "error");
+        previewSetting(key, actual, box);
+        failed.set(key, { values, box });
+        // Keep recovery available even when a playback update replaces the status line.
+        if (!statusContainer.classList.contains("visible")) statusEl.textContent = saveError;
+        else if (statusEl.textContent !== saveError) {
+            clearTimeout(statusTimer);
+            statusContainer.classList.remove("visible");
+            statusEl.textContent = saveError;
+        }
+        showRecovery();
     }
 
     dualModeBox.addEventListener("change", () => {
@@ -150,6 +261,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     try {
         chrome.storage.onChanged.addListener((changes, area) => {
             if (area !== "sync") return;
+            for (const key of Object.keys(changes)) {
+                if (failed.delete(key)) showRecovery();
+                if (Object.hasOwn(quick, key)) {
+                    saved[key] = changes[key].newValue ?? audioDefaults[key];
+                    paintAudio(key, saved[key]);
+                }
+            }
             for (const key of ["dualMode", "originalFirst", "dubEnabled"]) {
                 if (changes[key]) saved[key] = changes[key].newValue ?? (key === "dubEnabled");
             }
@@ -172,11 +290,42 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     }
 
+    function readerState(st) {
+        if (!st?.reading) return "";
+        if (st.busy || st.readingState === "translating") return "translating";
+        if (["ready", "original", "error", "incomplete", "waiting"].includes(st.readingState)) return st.readingState;
+        if (st.error) return "error";
+        if (!st.active) return st.tong ? "original" : "waiting";
+        if (!st.tong) return "waiting";
+        return st.xong < st.tong ? "incomplete" : "ready";
+    }
+    function resumeReading(st) {
+        return ["incomplete", "error"].includes(readerState(st));
+    }
+    function cannotStart(st) {
+        return !st?.lost && (!!st?.busy || readerState(st) === "translating");
+    }
+    function needsCheck(st) {
+        return st?.lost || readerState(st) === "waiting";
+    }
+    function updateCostWarning() {
+        const warn = !!pageStatus?.active && paidTranslation && supportedTab && settingsReady &&
+            !needsCheck(pageStatus) && !cannotStart(pageStatus) && window.navigator?.onLine !== false &&
+            !translateBtn.classList.contains("is-success") && !translateBtn.classList.contains("is-translating");
+        const hint = get("retryHint");
+        hint.hidden = !warn;
+        const message = resumeReading(pageStatus) ? "Dịch phần còn thiếu có thể tốn phí Gemini." : "Dịch lại có thể tốn phí Gemini.";
+        if (hint.textContent !== message) hint.textContent = message;
+        if (warn) translateBtn.setAttribute?.("aria-describedby", "retryHint");
+        else translateBtn.removeAttribute?.("aria-describedby");
+        translateBtn.title = warn ? "Có thể phát sinh thêm chi phí Gemini." : "";
+    }
+
     // The active page: the video's title, how far the translation is, what the voice is doing
     function veTheDangXem(st) {
         const card = document.getElementById("nowCard");
         if (!card) return false;
-        if (!st || !(st.active || st.busy || (st.dub && st.dub.on))) { card.hidden = true; return false; }
+        if (!st || !(st.active || st.reading || st.lost || st.busy || (st.dub && st.dub.on))) { card.hidden = true; return false; }
         const $ = id => document.getElementById(id);
         // A refresh must not re-announce the same state or interrupt title selection.
         const setText = (id, value) => {
@@ -190,9 +339,25 @@ document.addEventListener("DOMContentLoaded", async () => {
         if ($("nowTitle").title !== (st.title || "")) $("nowTitle").title = st.title || "";
         const total = Number.isSafeInteger(st.tong) && st.tong > 0 ? st.tong : 0;
         const done = Number.isSafeInteger(st.xong) ? Math.max(0, Math.min(total, st.xong)) : 0;
-        const hasProgress = total > 0 && (st.active || st.busy);
-        setText("nowState", st.reading ? (st.busy ? "Đang dịch bài đọc" : st.error ? "Bài đọc dịch chưa xong" : "Bản dịch bài đọc") : hasProgress && done < total ? "Đang dịch"
-            : st.busy && !total ? "Đang lấy phụ đề" : st.active ? "Đã bật phụ đề" : "Đang lồng tiếng");
+        const state = readerState(st);
+        const hasProgress = !st.lost && total > 0 && (st.active || st.busy || resumeReading(st));
+        const listening = st.reading ? st.readingPlayback === "playing" || st.dub?.on : st.dub?.on;
+        const phase = st.lost ? "lost" : state || (st.busy && !total ? "waiting" :
+            st.busy || (hasProgress && done < total) ? "translating" : "ready");
+        const names = {
+            waiting: st.reading ? "Đang chờ nội dung bài đọc" : "Đang lấy phụ đề",
+            translating: st.reading ? "Đang dịch bài đọc" : "Đang dịch phụ đề",
+            incomplete: "Bài đọc mới dịch một phần",
+            error: "Chưa dịch được bài đọc",
+            ready: st.reading ? "Đã dịch bài đọc" : st.active ? "Đang xem phụ đề" : "Đang lồng tiếng",
+            original: "Đang xem bài gốc", lost: "Mất kết nối với trang"
+        };
+        const listenLabel = st.reading ? "Đang nghe" : "Lồng tiếng";
+        const stateText = listening && phase === "ready" ? (st.reading ? "Đang nghe bài đọc" : "Đang lồng tiếng") :
+            listening && phase === "translating" ? names[phase] + " · " + listenLabel : names[phase];
+        setText("nowState", stateText);
+        const tone = listening && phase === "ready" ? "listening" : phase;
+        if (card.dataset.state !== tone) card.dataset.state = tone;
         $("nowProgress").hidden = !hasProgress;
         if (hasProgress) {
             const pct = Math.floor(done / total * 100);
@@ -204,10 +369,36 @@ document.addEventListener("DOMContentLoaded", async () => {
             $("nowBar").style.width = `${pct}%`;
             setText("nowCount", done === total ? "Đã dịch xong" : `Đã dịch ${done}/${total} đoạn`);
         }
-        const voice = st.dub && st.dub.on ? (st.dub.health || (st.dub.voice ? `Giọng ${st.dub.voice}` : "Đang lồng tiếng")) : "";
+        const playback = {
+            playing: "Đang nghe", paused: "Đã tạm dừng", waiting: "Đang chờ giọng đọc",
+            loading: "Đang chuẩn bị giọng", ended: "Đã nghe hết bài", error: "Không phát được giọng đọc",
+            blocked: "Bấm Nghe tiếng Việt trong bài để phát", original: "Đang nghe bản gốc"
+        };
+        const details = [];
+        const voiceName = st.dub?.voice;
+        if (st.lost) details.push("Kiểm tra lại kết nối hoặc tải lại trang.");
+        else if (st.reading) {
+            const activity = playback[st.readingPlayback];
+            if (activity && !(listening && (phase === "ready" || phase === "translating"))) details.push(activity);
+            if (voiceName && st.readingPlayback !== "original" && phase !== "original") details.push("Giọng " + voiceName);
+            if (Number.isSafeInteger(st.readingPosition) && st.readingPosition > 0 && st.readingPosition <= total && (listening || st.readingPlayback === "paused")) {
+                details.push("Đoạn " + st.readingPosition + "/" + total);
+            }
+        } else if (st.dub?.on) {
+            if (voiceName && !String(st.dub.health || "").includes(voiceName)) details.push("Giọng " + voiceName);
+            if (st.dub.health) details.push(st.dub.health);
+            else if (st.dub.live) details.push("Giọng trình duyệt");
+        }
+        const voice = details.join(" · ");
         setText("nowVoice", voice);
         $("nowVoice").hidden = !voice;
-        $("nowVoice").classList.toggle("warn", !!(st.dub && st.dub.warn));
+        $("nowVoice").classList.toggle("warn", !!(st.dub?.warn || st.readingPlayback === "error"));
+        const note = [
+            resumeReading(st) ? "Thử lại để dịch các đoạn còn thiếu." : "",
+            st.readingSessionOnly ? "Giọng hoặc tốc độ chỉ áp dụng cho lần nghe này." : ""
+        ].filter(Boolean).join(" ");
+        setText("readingNote", note);
+        $("readingNote").hidden = !note;
         card.hidden = false;
         return true;
     }
@@ -217,7 +408,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let isYoutubeWatch = false, supportedTab = true;
     let tabNoun = noun, tabLabel = "";
     function veTrangThai(st) {
-        const oldVoice = pageStatus?.dub;
+        const oldVoice = pageStatus?.dub, oldReading = !!pageStatus?.reading;
         pageStatus = st;
         const reading = !!st?.reading;
         noun = reading ? "bài đọc" : tabNoun;
@@ -228,53 +419,58 @@ document.addEventListener("DOMContentLoaded", async () => {
         const caption = reading ? "Lồng tiếng video" : "Lồng tiếng Việt";
         if (dubLabel && dubLabel.textContent !== caption) dubLabel.textContent = caption;
         if (diagnosticsBtn) diagnosticsBtn.hidden = !st;
-        const retryHint = document.getElementById("retryHint");
-        if (retryHint) retryHint.hidden = !st?.active;
-        if (st?.active) translateBtn.setAttribute?.("aria-describedby", "retryHint");
-        else translateBtn.removeAttribute?.("aria-describedby");
-        translateBtn.disabled = !supportedTab || !settingsReady;
-        translateBtn.title = st?.active ? "Dịch lại từ đầu có thể phát sinh thêm chi phí Gemini." : "";
-        if (readySeq && (oldVoice?.on !== st?.dub?.on || oldVoice?.live !== st?.dub?.live)) veSanSang();
-        if (supportedTab && !st?.active && !st?.busy) setIdleLabel(`Bắt đầu dịch ${noun}`);
+        const busy = cannotStart(st);
+        const check = needsCheck(st);
+        get("dubbingRow").hidden = reading;
+        if (reading !== oldReading) {
+            get("dualLabel").textContent = reading ? "Bài đọc song ngữ" : "Phụ đề song ngữ";
+            get("dualHint").textContent = reading ? "Áp dụng khi mở bản dịch tiếp theo" : "Hiện bản dịch kèm câu gốc";
+            updateSubOptions();
+        }
+        audioPanel.hidden = reading || !settingsReady || mode === "subtitles";
+        translateBtn.disabled = !supportedTab || !settingsReady || busy;
+        translateBtn.classList.toggle("continue", resumeReading(st) || !!check);
+        if (readySeq && (reading !== oldReading || oldVoice?.on !== st?.dub?.on || oldVoice?.live !== st?.dub?.live)) veSanSang();
+        if (supportedTab) {
+            const label = check ? "Kiểm tra lại" :
+                busy && (reading || !st.active || !st.tong || st.xong < st.tong) ?
+                    (reading ? "Đang dịch bài đọc…" : st.tong ? "Đang dịch…" : "Đang lấy phụ đề…") :
+                resumeReading(st) ? (readerState(st) === "error" ? "Thử dịch lại" : "Dịch tiếp") :
+                st?.active ? `Dịch lại ${noun}` : `Bắt đầu dịch ${noun}`;
+            setIdleLabel(label);
+        }
+        updateCostWarning();
         const stop = document.getElementById("stopBtn");
         if (stop) {
             stop.hidden = !(st && st.active);
-            stop.textContent = st?.reading ? "Về bài đọc gốc" : "Tắt phụ đề tiếng Việt";
+            const stopLabel = st?.reading ? "Về bài đọc gốc" : "Tắt phụ đề tiếng Việt";
+            if (stop.textContent !== stopLabel) stop.textContent = stopLabel;
         }
         const fb = document.getElementById("forgetAudio");
         if (fb) fb.hidden = !!st?.reading || !(isYoutubeWatch || (st && st.dub && st.dub.on));
-        const el = document.getElementById("pageStatus");
-        if (!el) return;
-        if (!st) { el.hidden = true; veTheDangXem(null); return; }
-        if (veTheDangXem(st)) {
-            el.hidden = true;
-            if (st.active) setIdleLabel(`Dịch lại ${noun}`);
-            else if (st.busy) setIdleLabel(`Đang dịch ${noun}…`);
-            return;
+        const showCurrent = veTheDangXem(st);
+        const title = st?.title || tabTitle;
+        get("idleMedia").hidden = showCurrent || !supportedTab || !title;
+        if (!showCurrent && supportedTab && title) {
+            get("idleTitle").textContent = title;
+            get("idleTitle").title = title;
         }
-        const phan = [];
-        if (st.busy) phan.push(st.tong ? `Đang dịch ${st.xong}/${st.tong} đoạn` : "Đang dịch…");
-        else if (st.active) phan.push(st.tong ? `Đã dịch ${st.xong}/${st.tong} đoạn` : "Phụ đề tiếng Việt đang bật");
-        if (st.dub && st.dub.on) phan.push(st.dub.voice ? `đang đọc bằng giọng ${st.dub.voice}` : "đang lồng tiếng");
-        if (!phan.length) { el.hidden = true; return; }
-        el.textContent = phan.join(" · ");
-        el.hidden = false;
-        if (st.active) setIdleLabel(`Dịch lại ${noun}`);
     }
 
     let progressSeq = 0;
-    const isTranslating = x => x.busy || (x.active && x.tong > 0 && x.xong < x.tong);
+    const isTranslating = x => !x.lost && (cannotStart(x) ||
+        (!x.reading && x.active && x.tong > 0 && x.xong < x.tong));
     // Cached subtitles can be ready before the first spoken word. Keep showing
     // fresh voice status while the popup is visible, even after translation ends.
-    const isMoving = x => !!x && (isTranslating(x) ||
-        (document.visibilityState === "visible" && (x.dub?.on || (x.active && dubbingBox.checked))));
+    const isMoving = x => !!x && !x.lost && (isTranslating(x) ||
+        (document.visibilityState === "visible" && (x.reading || x.dub?.on || (x.active && dubbingBox.checked))));
     function pollPageProgress(tab, initial) {
         const seq = ++progressSeq;
         (async (cur) => {
             for (let i = 0; i < 300 && seq === progressSeq && isMoving(cur); i++) {
                 await new Promise(r => setTimeout(r, isTranslating(cur) ? 1000 : 2000));
                 if (seq !== progressSeq || document.hidden) return;
-                cur = await docTrangThaiTrang(tab);
+                cur = await docTrangThaiTrang(tab) || { ...cur, lost: true, busy: false };
                 if (seq !== progressSeq) return;
                 veTrangThai(cur);
             }
@@ -295,6 +491,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const coursera = /(?:^|\.)coursera\.org$/.test(site);
             const youtube = /(?:^|\.)youtube\.com$/.test(site);
             if (coursera) noun = "bài giảng";
+            if (typeof tab.title === "string" && !/^https?:\/\//i.test(tab.title)) tabTitle = tab.title;
             setIdleLabel(`Bắt đầu dịch ${noun}`);
             liveStatusText.textContent = coursera ? "Bài giảng Coursera" : youtube ? "Video YouTube" : "Trang hiện tại";
             isYoutubeWatch = youtube && /\/(watch|shorts|embed|live)\b/.test(tab.url);
@@ -376,6 +573,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let commandSeq = 0;
     if (stopBtn) stopBtn.addEventListener("click", async () => {
         if (stopBtn.disabled) return;
+        const stoppingReader = !!pageStatus?.reading;
         stopBtn.disabled = true;
         try {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -389,8 +587,10 @@ document.addEventListener("DOMContentLoaded", async () => {
                 translateBtn.focus?.();
                 const st = await docTrangThaiTrang(tab);
                 if (token !== commandSeq) return;
-                veTrangThai(st || { active: false, busy: false, dub: { on: false } });
-                showStatus(st?.reading ? "Đã trở về bài đọc gốc." : "Đã tắt phụ đề tiếng Việt.", "success");
+                veTrangThai(st || { active: false, busy: false, reading: stoppingReader,
+                    readingState: stoppingReader ? "original" : undefined, dub: { on: false } });
+                if (st) pollPageProgress(tab, st);
+                showStatus(stoppingReader ? "Đã trở về bài đọc gốc." : "Đã tắt phụ đề tiếng Việt.", "success");
             } else showStatus("Chưa tắt được: dùng menu trên video.", "error");
         } catch (e) { showStatus("Chưa tắt được: dùng menu trên video.", "error"); }
         finally { stopBtn.disabled = false; }
@@ -426,30 +626,40 @@ document.addEventListener("DOMContentLoaded", async () => {
             const ai = await chrome.storage.sync.get({ geminiApiKey: "", useAi: true, dubSystemFallback: true, costMode: "balanced", dubMaxRate: 0 });
             if (seq !== readySeq) return;
             const modeHint = document.getElementById("dubModeHint");
+            mode = ai.costMode;
             const cap = Number(ai.dubMaxRate);
+            audioPanel.hidden = !!pageStatus?.reading || !settingsReady || mode === "subtitles";
             if (modeHint) modeHint.textContent = ai.costMode === "subtitles"
                 ? "Chế độ Chỉ phụ đề đang tắt giọng đọc"
                 : !dubbingBox.checked ? "Đọc bản dịch, giảm âm gốc"
                 : cap >= 1.1 && cap <= 1.5 ? `Đọc đủ lời · Tối đa ${String(cap).replace(".", ",")}×`
                 : "Đọc đủ lời · Tốc độ tự động";
             const hasKey = !!String(ai.geminiApiKey || "").trim();
+            paidTranslation = ai.useAi !== false && hasKey;
+            updateCostWarning();
             if (ai.useAi === false) chips.push({ state: "off", label: "Google Dịch" });
             else if (hasKey) chips.push({ state: "off", label: "Gemini có khóa, chưa kiểm tra" });
             else chips.push({ state: "todo", label: "Thiếu khóa Gemini" });
             paint();
             const needKey = ai.useAi !== false && !hasKey;
             if (needKey) show("Charlie sẽ thử Google Dịch, rồi đến MyMemory.", "Thêm khóa");
-            else if (dubbingBox.checked && ai.costMode === "subtitles") {
+            else if (!pageStatus?.reading && dubbingBox.checked && ai.costMode === "subtitles") {
                 show("Để nghe giọng đọc, hãy đổi chế độ Chỉ phụ đề trong mục Dịch & AI.", "Đổi chế độ");
             }
-            if (dubbingBox.checked && ai.costMode !== "subtitles") {
+            if (!pageStatus?.reading && dubbingBox.checked && ai.costMode !== "subtitles") {
                 if (pageStatus?.dub?.on && pageStatus.dub.live) {
                     chips.push({ state: "ok", label: "Đang dùng giọng trình duyệt" });
                     paint();
                     return;
                 }
                 chrome.runtime.sendMessage({ action: "localTtsStatus" }, r => {
-                    if (seq !== readySeq || chrome.runtime.lastError || !r) return;
+                    if (seq !== readySeq) return;
+                    if (chrome.runtime.lastError || !r || typeof r.running !== "boolean") {
+                        chips.push({ state: "todo", label: "Chưa rõ trạng thái VieNeu" });
+                        paint();
+                        if (!needKey) show("Chưa kết nối được dịch vụ giọng đọc.", "Kiểm tra", "tab-dubbing");
+                        return;
+                    }
                     if (r.running) {
                         chips.push({ state: "ok", label: "VieNeu đang chạy" });
                         paint();
@@ -533,7 +743,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     let sendingTranslation = false;
     translateBtn.addEventListener("click", async () => {
         // Lock before querying the tab. A double click must not start another paid translation.
-        if (sendingTranslation || stopBtn?.disabled || translateBtn.classList.contains("is-success")) return;
+        if (sendingTranslation || !settingsReady || cannotStart(pageStatus) || stopBtn?.disabled || translateBtn.classList.contains("is-success")) return;
         const token = ++commandSeq;
         sendingTranslation = true;
         translateBtn.setAttribute?.("aria-busy", "true");
@@ -547,13 +757,27 @@ document.addEventListener("DOMContentLoaded", async () => {
                 return;
             }
 
+            // A reader can change while the popup stays open. Never convert a recovery
+            // click into a fresh paid translation, even if the missing paragraphs arrived.
+            const previous = pageStatus;
+            if (needsCheck(previous) || previous?.reading) {
+                const fresh = await docTrangThaiTrang(tab);
+                if (token !== commandSeq) return;
+                const next = fresh || { ...previous, busy: false, lost: true };
+                veTrangThai(next);
+                pollPageProgress(tab, next);
+                if (needsCheck(previous) || needsCheck(next) || cannotStart(next) ||
+                    !!previous?.reading !== !!next.reading || readerState(previous) !== readerState(next)) return;
+            }
+
             // Announce the request before reading the per-cue preference.
             translateBtn.classList.add("is-translating");
             btnLabel.textContent = "Đang bắt đầu dịch…";
+            updateCostWarning();
 
             const payload = {
                 method: "translate",
-                retranslate: !!pageStatus?.active,
+                retranslate: !!previous?.active && !resumeReading(previous),
                 dualMode: dualModeBox.checked,
                 perCueMode: Boolean((await chrome.storage.sync.get({ perCueMode: false })).perCueMode),   // chỉnh trong Cài đặt
                 originalFirst: origFirstBox.checked,
@@ -600,8 +824,22 @@ document.addEventListener("DOMContentLoaded", async () => {
                 else showStatus("Trang chưa xác nhận đã bật phụ đề. Hãy thử lại.", "error");
                 const latest = await docTrangThaiTrang(tab);
                 if (token !== commandSeq) return;
-                veTrangThai(latest);
-                pollPageProgress(tab, latest);
+                const current = latest || (previous?.reading ? { ...previous, lost: true } : null);
+                veTrangThai(current);
+                pollPageProgress(tab, current);
+                return;
+            }
+
+            if (reply.reading) {
+                translateBtn.classList.remove("is-translating");
+                const latest = await docTrangThaiTrang(tab);
+                if (token !== commandSeq) return;
+                const current = latest || { reading: true, lost: true };
+                veTrangThai(current);
+                pollPageProgress(tab, current);
+                if (!current.lost && !current.error && !resumeReading(current)) {
+                    showStatus(current.busy ? "Đang dịch bài đọc." : "Đã mở bản dịch.", "info");
+                }
                 return;
             }
 
@@ -609,8 +847,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             translateBtn.classList.remove("is-translating");
             translateBtn.classList.add("is-success");
             idleLabel = `Dịch lại ${noun}`;
-            btnLabel.textContent = reply.reading ? "Đã mở bài đọc" : "Đã kích hoạt phụ đề!";
-            showStatus(reply.reading ? "Chọn Nghe tiếng Việt trong bài để nghe bản dịch." : "Đang xử lý phụ đề trên video.", "success");
+            btnLabel.textContent = "Đã kích hoạt phụ đề!";
+            showStatus("Đang xử lý phụ đề trên video.", "success");
             docTrangThaiTrang(tab).then(s => {
                 if (!s || token !== commandSeq) return;
                 veTrangThai(s);
@@ -620,6 +858,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             setTimeout(() => {
                 if (token !== commandSeq) return;
                 translateBtn.classList.remove("is-success");
+                updateCostWarning();
                 btnLabel.textContent = idleLabel;
             }, 2600);
 
@@ -631,6 +870,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             showStatus(activationError(error), "error");
         } finally {
             sendingTranslation = false;
+            updateCostWarning();
             translateBtn.setAttribute?.("aria-busy", "false");
         }
     });

@@ -4,6 +4,16 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.5.5", luc: "02/01/2027", ten: "Biên tập phụ đề và nghe bài đọc thuận tiện hơn",
+            y: [
+                "Xem trước trên bốn khung cảnh. Thử câu dài, câu nhiều dấu và so cỡ chữ với trình phát. Khi phóng to, bạn có thể chỉnh cỡ chữ, màu chữ, nền và chế độ song ngữ.",
+                "Lưu một kiểu riêng trên máy, đổi thứ tự hai dòng và hoàn tác lần chỉnh gần nhất. Tìm kiếm có dấu hoặc không dấu để đến đúng tuỳ chọn.",
+                "Đổi giọng VieNeu, giới hạn tốc độ và âm lượng ngay trong bảng điều khiển video. Khi bài đọc đang dịch, bạn vẫn có thể quay về bản gốc.",
+                "Khi nghe trên Coursera, cuộn đọc trước rồi chọn Về đoạn đang nghe. Nếu Chrome chưa lưu được giọng hoặc tốc độ, bạn có thể thử lại trong khi nghe.",
+                "Xem riêng chi phí ước tính, ngân sách và lịch sử token trong Chi phí & dữ liệu."
+            ]
+        },
+        {
             v: "3.5.4", luc: "02/01/2027", ten: "Xem thử phụ đề trên nhiều nền và chọn nhanh kiểu chữ",
             y: [
                 "Chọn Điện ảnh, Dễ đọc hoặc Vàng ấm rồi hoàn tác nếu cần. Giữ nguyên phông, cỡ chữ, vị trí và ngôn ngữ.",

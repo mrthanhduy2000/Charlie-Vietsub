@@ -1,21 +1,18 @@
-# Handoff for 3.5.4
-
-## Offline UI measurements
-- Linux Chrome exercises both real pages with synthetic storage. The dedicated
-  test workflow can emit fixture screenshots on a [ui-proof] push.
+# Handoff for 3.5.5
 
 ## UI and interaction
-- The subtitle editor shares one preview node between the normal and modal view.
-  images/preview-lake.webp is packaged locally. Test backgrounds never save.
-  Use the full preview scale for small sizes. Keep the player safety floor.
-- Appearance presets share reset's undo, without changing size, placement or mode.
-  Native select changes, steppers and style patches must preserve custom values.
-- Popup order radios share originalFirst. Menu and transcript follow live themes.
-  A search hit renders through text nodes. Reader keyboard seeking commits on release.
-- Onboarding retries only a failed write of a tested draft. Never echo a stored key.
-- Layout checks use Chrome when available on Linux or via CST_LAYOUT_CHROME.
-  Manual checks still needed on macOS with VoiceOver, 200% zoom, native fullscreen,
-  real services, different contrast modes, sticky preview and keyboard navigation.
+- The studio uses container queries and one movable 16:9 stage. Player mode
+  calls overlayFontPx. The design sample intentionally separates small sizes.
+  The fit indicator is visual only. One local appearance excludes playback,
+  account fields and placement. Undo stores only genuinely changed fields.
+- Finder results route to the actual setting or its prerequisite, never apply it.
+  Keep popup audio patches sparse. Reader state is separate from video state.
+  Check partial retry, in-flight stops, missing keys and offline save feedback.
+- Reading estimates use source seconds plus playback speed. Manual browsing
+  suspends follow. Failed preferences are retried without replaying audio.
+- See TESTING.md for synthetic Chrome layout and timing. Recheck real media,
+  native fullscreen, 200% zoom and VoiceOver on macOS. Do not treat harness
+  screenshots or simulated narration as tests of real services.
 
 ## Previous checks to carry forward
 - Standard Flash 3.8 prices changed Jan 1. Preserve historical USD. Check a

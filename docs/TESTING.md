@@ -5,6 +5,14 @@ offline** - Gemini and Google are faked, timers are virtualised, no TTS server n
 The default suite limits parallel test files to two to reduce timing noise on busy hosts.
 The speed assertions and their original budgets still apply.
 
+On Linux with Chrome and Node 22+, options-redesign.test.js also runs the
+actual page scripts with an isolated profile, synthetic settings and mock
+tab replies. UI-SUMMARY measures navigation to a ready UI marker and reports
+DOM, listener, JS heap and task counters. UI-TIMING measures synchronous handler
+plus layout at p95, not presentation time. A test workflow push with [ui-proof]
+in the commit message also records compact synthetic fixture JPEGs for review.
+Never use an existing profile or real customer state for these checks.
+
 ```bash
 npm test          # The acceptance criterion is zero failures.
 node tools/regress.js                  # ignored review archive and synthetic playback scenarios
@@ -117,19 +125,19 @@ through the speakers. The regression counter for late starts uses the simulated 
 | `bridge-audio.test.js` | 7 | Original and auto-dubbed audio metadata in the YouTube bridge. |
 | `cache-idb.test.js` | 5 | IndexedDB transactions, LRU metadata and reopen after version change. |
 | `changes.test.js` | 5 | Pending change notes and release entry generation. |
-| `coursera-overlay.test.js` | 8 | Overlay rendering, native captions and shortcut handling. |
+| `coursera-overlay.test.js` | 46 | Overlay rendering, native captions and shortcut handling. |
 | `cue-fade.test.js` | 6 | Caption persistence and timed transitions. |
 | `dubbing-page.test.js` | 15 | Provider startup, delayed readiness and cancellation. |
 | `fuzz.test.js` | 13 | Randomized input and invariant checks. |
 | `git-autoupdate.test.js` | 7 | Local update lifecycle and Git metadata. |
 | `glossary-cache.test.js` | 11 | User choices, legacy keys, warm-up and placeholder restoration. |
 | `mymemory-quota.test.js` | 4 | Quota notices, provider labeling, language selection and echoes. |
-| `onboarding.test.js` | 13 | Welcome flow and failed settings writes. |
-| `options-readiness.test.js` | 14 | Model and voice status, backup failures, budgets and keyboard access. |
-| `options-redesign.test.js` | 4 | Settings navigation and visual structure. |
+| `onboarding.test.js` | 21 | Welcome flow and failed settings writes. |
+| `options-readiness.test.js` | 34 | Model and voice status, backup failures, budgets and keyboard access. |
+| `options-redesign.test.js` | 6 | Settings navigation and visual structure. |
 | `platform-paths.test.js` | 4 | Chrome storage and runtime paths across operating systems. |
-| `popup-actions.test.js` | 15 | Start, retry and error handling in the popup. |
-| `popup-readiness.test.js` | 4 | Popup service and configuration status. |
+| `popup-actions.test.js` | 25 | Start, retry and error handling in the popup. |
+| `popup-readiness.test.js` | 5 | Popup service and configuration status. |
 | `screen-reader.test.js` | 4 | Screen caption reader behavior and pending requests. |
 | `security.test.js` | 5 | Service worker routing, CSP and extension trust boundaries. |
 | `site-adapters.test.js` | 23 | HLS timeline resets, independent language fetches and stale track handling. |
@@ -179,7 +187,7 @@ through the speakers. The regression counter for late starts uses the simulated 
 | `speech-context.test.js` | 22 | 1.8.0: the three-state name confidence (sentence start, titles, Vietnamese name words, the source line, names Vietnamese people carry), 5+ letter codes, `numberRole`, constituents (subject PP, short predicate, purpose clause), token map, subtitle lines bridged inside a phrase, golden paid-voice keys, translation key free of speech/prosody, speed |
 | `context-package.test.js` | 29 | 1.8.3/1.8.4: what reaches Gemini, on `context-corpus.js`: a clause across cues is one group, the context package for pronoun / ellipsis / discourse / entity / terms, sense hints without the general fallback, Coursera and YouTube windows carrying the previous translation, short tail windows merged, the cache key's contents; 1.8.4 far antecedents, description cleaning, the realtime 20 s rule, a scaled-time playback check that windows stay ready ahead, the console summary |
 | `speech.test.js` | 24 | 1.7.8 English in speech (`dub-speech.js`): what VieNeu is sent for unknown codes, word acronyms, camelCase and Vietnamese-syllable names, model numbers; what stays untouched (VieNeu's own tables, Vietnamese codes, A4, U23, shouting, "Con AI", a lone "Tom"); evidence from the English source; unchanged text = same string; 8-tag cap; consistency; the user's adversarial list; the version reading of `adaptForSpeech`; spans as prosody units; the backlog-16 pause rules; engine `speakScript` + the `speak` field; no network; speed; custom entries; the unseen split's fingerprint; three subtitle lines read as one take |
-| `ui.test.js` | 47 | Shortcuts (Alt+S / Alt+D / Alt+Shift+V), no blocking `alert`/`confirm` on the user's page, focus rings and reduced-motion, `role=status` toasts, the YouTube quick menu built on a mini-DOM, light/dark theme wiring, the VieNeu autostart script, auto-switch back to VieNeu when the server appears, and the release-history data |
+| `ui.test.js` | 55 | Shortcuts (Alt+S / Alt+D / Alt+Shift+V), no blocking `alert`/`confirm` on the user's page, focus rings and reduced-motion, `role=status` toasts, the YouTube quick menu built on a mini-DOM, light/dark theme wiring, the VieNeu autostart script, auto-switch back to VieNeu when the server appears, and the release-history data |
 | `voice-refresh.test.js` | 2 | The voice picks up a refined translation of the same length without a forced refresh; the removed hand-correction feature (2.5.6) leaves no module, pencil, Settings card or `edits:*` record |
 | `regress.test.js` | 4 | Detect missing metrics and incomplete video coverage, deduplicate synthetic Chrome records. |
 | `review.test.js` | 3 | 2.4.7: the slid-run realignment run inside the real `content.js` (`translateWindow`: realigned before the quality check, no refine) and `youtube.js` (`ytGanBanDich` over a window seam, cues redrawn); the review tools' contracts (`REVIEW_MARK` pattern, `tools/regress.js` `compare`) |

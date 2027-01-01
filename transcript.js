@@ -274,11 +274,11 @@
         }
     }
 
-    function close() {
+    function close(restoreFocus = true) {
         if (!open) return;
         clearInterval(open.timer);
         const { adapter, panel, opener } = open;
-        const restore = panel.contains(document.activeElement);
+        const restore = restoreFocus && panel.contains(document.activeElement);
         const kit = root.CST_PLAYER_UI;
         if (kit && kit.dismiss) kit.dismiss(open.panel); else open.panel.remove();
         open = null;
@@ -547,10 +547,12 @@
         // the subtitle overlay has to step aside, or it runs underneath the panel
         if (adapter.onPanel) { try { adapter.onPanel(true); } catch (e) { /* bỏ qua */ } }
 
+        const current = kit.viewGuard();
         open.timer = setInterval(() => {
             // the player can tear its own DOM down under us (navigation, theatre mode). A host with
             // no isConnected at all (test harness) reports undefined, which is not "removed".
-            if (panel.isConnected === false) { close(); return; }
+            if (open?.panel !== panel) return;
+            if (panel.isConnected === false || !current()) { close(false); return; }
             if (glossaryView) {
                 if (glossaryView.session !== session()) showGlossary(false);
                 return;

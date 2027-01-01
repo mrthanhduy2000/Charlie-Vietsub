@@ -1120,6 +1120,54 @@ test("player menus focus the first switch and follow live theme changes across r
     assert.equal(kit.currentTheme("dark"), "auto");
 });
 
+test("player menus keep adjustment keys local and retire after a route change", async () => {
+    const { doc } = miniDom();
+    const location = { pathname: "/watch", search: "?v=first" };
+    const sb = vm.createContext({ document: doc, location });
+    vm.runInContext(R("player-ui.js"), sb);
+    const menu = doc.body.appendChild(doc.createElement("div"));
+    menu.className = "cst-yt-menu";
+    const row = menu.appendChild(doc.createElement("button"));
+    row.className = "cst-row";
+    let closes = 0;
+    menu.cstDong = () => { closes++; menu.remove(); };
+    const volume = sb.CST_PLAYER_UI.buildVolumeControls(doc);
+    volume.el.closest = () => menu;
+    menu.appendChild(volume.el);
+    await Promise.resolve();
+    assert.equal(doc.activeElement, row, "shortcut opens also move focus to the first control");
+    const stopped = [];
+    for (const key of ["ArrowUp", "Tab", "Escape"]) {
+        menu.listeners.keydown[0]({ key, stopPropagation() { stopped.push(key); } });
+    }
+    assert.deepEqual(stopped, ["ArrowUp"]);
+    location.search = "?t=15&v=first";
+    volume.refresh();
+    assert.equal(closes, 0);
+    location.search = "?v=second";
+    volume.refresh();
+    volume.refresh();
+    assert.equal(closes, 1);
+});
+
+test("transcript releases the old player's space on navigation without stealing focus", async t => {
+    const dom = miniDom(), sb = loadYouTube(dom);
+    t.after(() => { sb.donTimers(); sb.CST_TRANSCRIPT.close(); });
+    let poll;
+    sb.setInterval = fn => { poll = fn; return 0; };
+    const player = dom.doc.querySelector("#movie_player");
+    const changes = [];
+    const launcher = player.appendChild(dom.doc.createElement("button"));
+    launcher.focus();
+    sb.CST_TRANSCRIPT.toggle({ box: () => player, lines: () => [], onPanel: on => changes.push(on) });
+    await Promise.resolve();
+    sb.location.pathname = "/learn/new/lecture/next";
+    poll();
+    assert.equal(sb.CST_TRANSCRIPT.isOpen(), false);
+    assert.notEqual(dom.doc.activeElement, launcher);
+    assert.deepEqual(changes, [true, false]);
+});
+
 test("transcript highlights user text safely and returns to the current cue in one action", t => {
     const dom = miniDom(), sb = loadYouTube(dom);
     t.after(() => { sb.donTimers(); sb.CST_TRANSCRIPT.close(); });

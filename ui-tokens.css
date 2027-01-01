@@ -55,3 +55,13 @@
         scroll-behavior: auto !important;
     }
 }
+
+/* A visible focus indicator survives custom themes and system overrides. */
+@media (forced-colors: active) {
+    :focus-visible { outline: 2px solid Highlight !important; outline-offset: 3px; }
+    :disabled { color: GrayText; opacity: 1; }
+    input, select, textarea { border-color: ButtonText; }
+}
+@media (prefers-contrast: more) {
+    :root { --ui-line: var(--ui-control); }
+}

@@ -26,7 +26,7 @@
                     <h1 class="brand-title">Charlie Vietsub</h1>
                     <div class="brand-line">
                         <span class="live-text" id="liveStatusText">Đang kiểm tra trang…</span>
-                        <span class="brand-badge" title="Cập nhật lúc 02:18 02/01/2027">v3.5.4</span>
+                        <span class="brand-badge" title="Cập nhật lúc 02:56 02/01/2027">v3.5.5</span>
                     </div>
                 </div>
             </div>
@@ -40,7 +40,11 @@
         </header>
 
         <p class="notice" id="connectionHint" role="status" hidden>Đang ngoại tuyến. Bạn vẫn có thể xem bản dịch đã lưu.</p>
-        <section class="now-card" id="nowCard" aria-label="Tiến độ và giọng đọc" hidden>
+        <section id="idleMedia" class="media idle" aria-label="Nội dung đang mở" hidden>
+            <p class="now-kicker">Chưa dịch</p>
+            <p class="now-title" id="idleTitle"></p>
+        </section>
+        <section class="media now-card" id="nowCard" aria-label="Tiến độ và giọng đọc" hidden>
             <div class="now-kicker"><span id="nowState" role="status">Đang xem</span><span class="now-site" id="nowSite"></span></div>
             <p class="now-title" id="nowTitle"></p>
             <div class="now-progress" id="nowProgress" hidden>
@@ -49,6 +53,7 @@
                 <span class="now-count" id="nowCount"></span>
             </div>
             <p class="now-voice" id="nowVoice" hidden></p>
+            <p class="reading-note" id="readingNote" hidden></p>
         </section>
 
         <section class="actions-wrap" aria-label="Điều khiển bản dịch">
@@ -72,10 +77,13 @@
                 <div id="statusIconWrap" class="status-icon-wrap" aria-hidden="true"></div>
                 <p id="status" class="status-text"></p>
             </div>
-            <p class="page-status" id="pageStatus" role="status" aria-live="polite" hidden></p>
+            <div class="recovery" id="saveRecovery" hidden>
+                <span id="saveProblem" role="status"></span>
+                <button class="link-btn" id="retrySave" type="button">Thử lưu lại</button>
+            </div>
         </section>
 
-        <div class="settings-group" role="group" aria-label="Phụ đề và giọng đọc">
+        <div class="settings-group" id="quickSettings" role="group" aria-label="Phụ đề và giọng đọc">
             <!-- Dual Subtitles Toggle -->
             <label class="setting-row" for="dualMode">
                 <span class="setting-icon-box">
@@ -118,7 +126,7 @@
             </div>
 
             <!-- TTS Dubbing Toggle -->
-            <label class="setting-row" for="dubbingMode">
+            <label class="setting-row" id="dubbingRow" for="dubbingMode">
                 <span class="setting-icon-box">
                     <!-- Speaker / Sound Wave Icon SVG -->
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -136,6 +144,39 @@
                     <span class="switch-track"></span>
                 </span>
             </label>
+            <details class="quick-audio" id="quickAudio" hidden>
+                <summary id="quickSummary">Âm thanh<span id="quickValue"></span></summary>
+                <div class="quick-controls">
+                    <label class="quick-field" id="voiceRow" for="quickVoice">Giọng chính
+                        <select id="quickVoice" aria-describedby="voiceNote"></select>
+                    </label>
+                    <label class="quick-field" for="quickRate">Tốc độ tối đa
+                        <select id="quickRate">
+                            <option value="0">Tự động</option>
+                            <option value="1.1">1,1×</option>
+                            <option value="1.2">1,2×</option>
+                            <option value="1.3">1,3×</option>
+                            <option value="1.4">1,4×</option>
+                            <option value="1.5">1,5×</option>
+                        </select>
+                    </label>
+                    <label class="quick-range" for="quickVolume">Lồng tiếng
+                        <input type="range" id="quickVolume" step="5" min="40" max="100">
+                        <span id="quickVolumeValue" aria-hidden="true"></span>
+                    </label>
+                    <label class="quick-range" for="quickDuck">Tiếng gốc
+                        <input type="range" id="quickDuck" step="5" min="0" max="60">
+                        <span id="quickDuckValue" aria-hidden="true"></span>
+                    </label>
+                    <p class="quick-note" id="voiceNote">Đổi giọng sẽ khởi động lại phần lồng tiếng. Âm lượng tiếng gốc áp dụng khi có lời Việt.</p>
+                    <button class="link-btn voice-settings" type="button" id="voiceSettings" title="Chọn giọng và tốc độ lồng tiếng cho video">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                            <path d="M2 8v4M6 4v12M10 2v16M14 6v8M18 8v4"/>
+                        </svg>
+                        Cài đặt giọng đọc
+                    </button>
+                </div>
+            </details>
         </div>
 
         <div class="service">
@@ -156,12 +197,6 @@
                     </svg>
                 </span>
             </p>
-            <button class="link-btn voice-settings" type="button" id="voiceSettings" title="Chọn giọng và tốc độ lồng tiếng cho video">
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
-                    <path d="M2 8v4M6 4v12M10 2v16M14 6v8M18 8v4"/>
-                </svg>
-                Giọng đọc
-            </button>
             <details class="utilities" id="supportTools">
                 <summary>Công cụ</summary>
                 <div class="tools">

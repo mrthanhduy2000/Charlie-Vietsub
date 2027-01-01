@@ -134,7 +134,7 @@ test("interactive Chrome audit of settings, search and popup at actual viewport 
     const setSize = (width, height, deviceScaleFactor = 1) =>
         send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: false });
     const sizes = [[320,568],[376,600],[620,700],[621,700],[800,600],[801,600],[1024,768],[1080,720],[1081,720],
-        [1160,760],[1280,800],[1440,900],[1470,956],[1920,1080]];
+        [672,700],[673,700],[787,700],[788,700],[999,700],[1000,700],[1160,760],[1280,800],[1440,900],[1470,956],[1920,1080]];
     const seed = () => {
         localStorage.setItem("cstUiTheme", "dark");
         localStorage.setItem("cst_extension_storage_v8", JSON.stringify({ uiTheme: "dark", subStyle: { fontFamily: "system" },
@@ -216,8 +216,16 @@ test("interactive Chrome audit of settings, search and popup at actual viewport 
         assert.deepEqual(await evaluate("issues"), []);
         await setSize(...(popup ? [376,600] : [1280,800]));
         await evaluate('document.documentElement.dataset.theme="light"');
-        if (popup) continue;
+        if (popup) {
+            await evaluate('document.getElementById("quickAudio").open=true');
+            await setSize(320,568);
+            await capture("controls");
+            continue;
+        }
         await capture("options-light");
+        await setSize(376,600);
+        await capture("narrow");
+        await setSize(1280,800);
         const run = async () => {
             const byId = id => document.getElementById(id), sample = [], delay = [], hits = [];
             const dialog = byId("settingsFinder"), input = byId("finderInput");
@@ -253,5 +261,56 @@ test("interactive Chrome audit of settings, search and popup at actual viewport 
         await wait(350);
         await send("HeapProfiler.collectGarbage");
         t.diagnostic("UI-TIMING " + JSON.stringify({ interaction, final: await stats() }));
+        const verify = async () => {
+            const get = id => document.getElementById(id), box = get("previewBox"), frame = get("previewContainer");
+            const choose = (id, value) => {
+                get(id).value = value;
+                get(id).dispatchEvent(new Event("change", { bubbles: true }));
+            };
+            let checked = 0, clipped = 0;
+            for (const sample of ["short", "long", "tones"]) {
+                choose("studioSample", sample);
+                for (const side of ["top", "bottom"]) {
+                    choose("subPosition", side);
+                    for (const n of [50,100,200,300]) {
+                        choose("subFontSize", String(n));
+                        for (const id of ["subModeSingle", "subModeDual", "flipLines"]) {
+                            get(id).click();
+                            const f = frame.getBoundingClientRect(), b = box.getBoundingClientRect();
+                            if (b.left < f.left-1 || b.right > f.right+1 || b.top < f.top-1 || b.bottom > f.bottom+1 ||
+                                box.scrollWidth > box.clientWidth+1 || box.scrollHeight > box.clientHeight+1) clipped++;
+                            checked++;
+                        }
+                    }
+                }
+            }
+            return { checked, clipped };
+        };
+        const check = [];
+        for (const [w,h] of [[320,568],[1081,720],[1470,956]]) {
+            await setSize(w,h);
+            check.push(await evaluate("(" + verify + ")()"));
+        }
+        const reflow = [];
+        for (const scale of [1.25, 1.5, 2]) {
+            await setSize(Math.floor(1280/scale), Math.floor(800/scale), scale);
+            reflow.push(await evaluate("[innerWidth, document.documentElement.scrollWidth - innerWidth]"));
+        }
+        await setSize(1280,800);
+        await evaluate('document.getElementById("sceneLight").click();document.getElementById("studioSample").value="short";document.getElementById("subFontSize").value=100;document.getElementById("subFontSize").dispatchEvent(new Event("change"));document.getElementById("zoomPreview").click()');
+        await capture("zoom");
+        for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        await wait(100);
+        const focus = await evaluate("[document.getElementById('cinema').open,document.activeElement.id]");
+        await send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+        const forced = await evaluate("[matchMedia('(forced-colors: active)').matches,getComputedStyle(document.querySelector('button')).transitionDuration]");
+        await send("Emulation.setEmulatedMedia", { features: [] });
+        t.diagnostic("UI-FIT " + JSON.stringify({ check, reflow, forced, focus, issues: await evaluate("issues") }));
+        assert.deepEqual(focus, [false,"zoomPreview"]);
+        assert.ok(check.every(sample => !sample.clipped), "subtitle overflow");
+        assert.ok(reflow.every(row => row[1] <= 1));
+        assert.ok(Math.abs(measurements.find(row=>row[0]===1080)[3] - measurements.find(row=>row[0]===1081)[3]) <= 2);
+        assert.deepEqual(await evaluate("issues"), []);
+
     }
 });

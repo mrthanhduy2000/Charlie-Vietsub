@@ -196,9 +196,6 @@
         .color-dot-custom:focus-within, .color-dot:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 6px; }
         .inline-color input { padding: 2px; height: 40px; background: var(--bg-card); border: 1px solid var(--ui-control); border-radius: var(--radius-sm); width: 100%; }
         .inline-color input::-webkit-color-swatch { border-radius: 4px; border: 0; }
-        .editor { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr); align-items: start; }
-        .preview-stack { position: sticky; top: 84px; grid-column: 2; grid-row: 1; display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; min-width: 0; }
-        .editor .sheet { grid-row: 1; grid-column: 1; container-type: inline-size; min-width: 0; }
         .preview-container {
             position: relative; isolation: isolate; border-radius: var(--radius-lg);
             aspect-ratio: 16/9; width: 100%; overflow: hidden;
@@ -474,15 +471,6 @@
             .form-select { padding-right: 4px; }
         }
         @container (max-width: 396px) { .form-grid { grid-template-columns: minmax(0, 1fr); } }
-        @media (max-width: 1080px) {
-            .editor { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-            .preview-stack, .editor .sheet { position: static; grid-column: auto; grid-row: auto; }
-            .preview-stack { gap: 12px; }
-            #studioStage .preview-container { aspect-ratio: auto; height: clamp(196px, 34vw, 316px); }
-            .studio-presets { padding-top: 12px; }
-            .layout-main { grid-template-columns: 192px minmax(0, 1fr); gap: 24px; }
-            .header-content, .layout-main { width: calc(100% - 40px); }
-        }
         @media (max-width: 800px) {
             .header-content, .layout-main { width: calc(100% - 32px); }
             .layout-main { grid-template-columns: minmax(0, 1fr); margin-top: 12px; gap: 20px; }
@@ -539,6 +527,229 @@
             .color-dot, .color-dot-custom { forced-color-adjust: none; }
             button[aria-pressed="true"], .nav-tab.active { outline: 2px solid Highlight; }
         }
+        /* Size the stage from the workspace, including when the sidebar changes shape. */
+        .header-content, .layout-main { width: min(100% - clamp(32px,4vw,72px), 1360px); }
+        .layout-main { grid-template-columns: clamp(168px,14vw,192px) minmax(0,1fr); gap: clamp(20px,2.1vw,32px); margin-top: 24px; }
+        .header-content { min-height: 60px; }
+        .brand-icon { width: 32px; height: 32px; }
+        .brand-sub { display: none; }
+        .theme-btn { min-height: 28px; }
+        .sidebar { top: 84px; }
+        .nav-tab, .nav-about, .jump-link { padding-inline: 10px; min-height: 40px; gap: 9px; }
+        .secondary-nav, .readiness { margin-top: 12px; padding-top: 12px; }
+        .section-head { margin-bottom: 16px; }
+        #tab-subtitle { container: studio / inline-size; }
+        .editor { --gutter: clamp(16px, 2.1cqi, 28px); display: grid; grid-template-columns: minmax(0,1fr) clamp(318px,36%,400px); gap: var(--gutter); align-items: start; }
+        .preview-stack { position: sticky; top: 76px; display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: 12px; }
+        .editor .sheet { container: controls / inline-size; padding-inline: 18px; min-width: 0; }
+        .editor .sheet .card { padding-block: 16px; }
+        .sheet .card-title { font-size: 16px; }
+        .sheet .form-grid { gap: 12px; }
+        .editor .sheet .color-palette { justify-content: space-between; gap: 8px; }
+        .sheet .form-group:has(#subFontFamily), .sheet .form-group:has(#subFontSize) { grid-column: 1/-1; }
+        .sheet .form-group:has(#subFontSize) { display: grid; grid-template-columns: 1fr 156px; align-items: center; }
+        .sheet .form-group:has(#subFontSize) label { justify-content: start; }
+        .sheet .size-picker { min-height: 36px; }
+        .sheet .size-picker .form-select { min-height: 34px; }
+        .sheet .form-group:has(#subOffset), .sheet .form-group:has(#subBgOpacity) { grid-column: 1/-1; display: grid; align-items: center; grid-template-columns: 48% 1fr; gap: 16px; }
+        .sheet .form-group:has(#subBgOpacity) { order: 1; }
+        .sheet .form-slider { min-height: 32px; }
+        .sheet .form-group:has(#subBorderRadius) { grid-column: 2; grid-row: 3; }
+        .sheet .form-group:has(#subBgColor) { position: relative; }
+        #subBgColor { padding-left: 32px; }
+        .ink-sample { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--ui-control); position: absolute; bottom: 13px; left: 10px; pointer-events: none; }
+        .sheet .form-group:has(#subOrigColor) .field-hint { display: block; }
+        .sheet .more > summary { font-size: 13px; }
+        .type-head { margin-bottom: 10px; }
+        .preview-meta .quiet { margin-right: 0; }
+        .preview-stack .preview-meta { margin: 0; }
+        .scene-row { padding-top: 10px; gap: 4px; }
+        .scene { min-height: 34px; padding-inline: 8px; gap: 6px; }
+        .scene::before { content: ""; width: 24px; height: 16px; border: 1px solid var(--ui-control); border-radius: 4px; background: var(--scene); }
+        #sceneLake { --scene: url('images/preview-lake.webp') center/cover; }
+        #sceneLight { --scene: #f7f4eb; }
+        #sceneDark { --scene: #14212c; }
+        #sceneDetail { --scene: repeating-linear-gradient(110deg,#426d66 0 4px,#e2c4a2 4px 8px); }
+        .scene[aria-pressed="true"]::before { border-color: currentColor; }
+        .preview-container { background-color: #234443; border-radius: 12px; }
+        .preview-container[data-scene="light"] { background: #f7f4eb; color: #223d39; }
+        .preview-container[data-scene="dark"] { background: #101c26; color: #d1d8e0; }
+        .preview-container[data-scene="detail"] { background: #153931; color: #f1e7d3; }
+        .lecture { display: none; width: 100%; height: 100%; position: absolute; inset: 0; }
+        [data-scene="light"] .lecture, [data-scene="dark"] .lecture, [data-scene="detail"] .lecture { display: block; }
+        .lecture .detail { display: none; }
+        [data-scene="detail"] .detail { display: block; }
+        .preview-subtitle-box { z-index: 1; overflow-wrap: anywhere; }
+        .preview-subtitle-box > span { min-width: 0; }
+        .studio-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 10px; }
+        .studio-tools .form-select { width: auto; min-height: 32px; padding-block: 4px; padding-left: 8px; font-size: 13px; background-color: transparent; border-color: var(--border); }
+        .studio-tools select:hover { border-color: var(--ui-control); }
+        .studio-tools small { margin-left: auto; font-size: 12px; color: var(--text-sub); }
+        .preview-stack .segmented-control { width: 100%; }
+        .mode-btn { flex: 1; }
+        #flipLines { display: flex; width: 100%; justify-content: space-between; padding: 8px 12px; margin-bottom: 12px; border-radius: var(--radius-sm); background: var(--bg-soft); }
+        #flipLines svg { color: var(--primary); }
+        .studio-presets { padding-top: 12px; margin-top: 0; }
+        .preset-row button { min-height: 56px; line-height: 1.25; }
+        .preset-row button[aria-pressed="true"] span { outline: 1px solid currentColor; }
+        #styleCinema span { background: #4b635e; }
+        .preset-label { flex-wrap: wrap; gap: 4px; }
+        .preset-label h3 { margin-right: auto; }
+        .preset-label button { font-size: 13px; }
+        .personal-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .personal-row #previewDubLink { margin-right: auto; }
+        #styleNotice { margin: 0; }
+        .cinema { width: min(1260px, 96vw, calc((100dvh - 232px) * 16 / 9 + 32px)); min-width: min(96vw, 460px); max-height: 96dvh; }
+        .cinema-controls { display: flex; gap: 8px 16px; align-items: center; justify-content: center; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+        .cinema-controls label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+        .cinema-controls input[type="range"] { width: clamp(80px, 14vw, 184px); }
+        .cinema-controls output { min-width: 38px; }
+        .cinema-controls input[type=color] { padding: 0; width: 36px; height: 32px; border-radius: 6px; background: var(--bg-soft); border: 1px solid var(--ui-control); }
+        .cinema-controls input[type=color]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+        .cinema-controls .mode-btn { flex: none; border: 1px solid var(--ui-control); }
+        .cinema-controls .mode-btn[aria-pressed="true"] { color: var(--primary); background: var(--primary-light); border-color: currentColor; }
+        @container controls (min-width: 275px) {
+            .sheet .form-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+            .sheet .form-group:has(#subStrokeStyle), .sheet .form-group:has(#subFontWeight) { grid-column: 1/-1; }
+            .sheet .form-group:has(#subLineHeight) { grid-column: 1/-1; }
+        }
+        @container controls (max-width: 274px) {
+            .sheet .form-group:has(#subBorderRadius) { grid-column: auto; grid-row: auto; }
+            .sheet .form-group:has(#subBgOpacity), .sheet .form-group:has(#subOffset) { grid-template-columns: 1fr; gap: 2px; }
+        }
+        @container studio (max-width: 755px) {
+            .editor { grid-template-columns: minmax(0,1fr); gap: 16px; }
+            .preview-stack { position: static; }
+            .editor .sheet { padding-inline: 16px; }
+        }
+        @container (max-width: 495px) {
+            .scene-row > span { display: none; }
+            .scene { flex: 1; }
+        }
+        @container (max-width: 425px) {
+            .scene { padding-inline: 4px; white-space: nowrap; }
+            .scene::before { display: none; }
+            .studio-tools { gap: 6px; }
+            .studio-tools small { margin-left: 0; width: 100%; }
+        }
+        @media (max-width: 999px) {
+            .layout-main { grid-template-columns: minmax(0,1fr); gap: 14px; margin-top: 12px; }
+            .sidebar { position: static; display: flex; flex-wrap: wrap; max-height: none; gap: 4px 12px; align-items: center; }
+            .nav-tabs, .secondary-nav, .readiness { display: flex; flex-wrap: wrap; }
+            .secondary-nav, .readiness { margin: 0; border: 0; padding: 0; }
+            .readiness { width: 100%; }
+            .ready-chip { display: flex; gap: 6px; align-items: center; padding: 4px 8px; min-height: 28px; }
+            .nav-tab, .secondary-nav button { width: auto; min-height: 36px; font-size: 13px; padding: 4px 8px; }
+        }
+        @media (max-width: 800px) {
+            .sidebar { display: grid; }
+            .nav-tabs { display: grid; }
+            .readiness { display: flex; }
+            .ready-chip { display: grid; }
+            .nav-tab { width: auto; }
+        }
+        @media (max-width: 620px) {
+            .header-content { min-height: 52px; padding-block: 8px; }
+            .cinema .scene-row > span, .cinema .scene::before { display: none; }
+            .cinema .scene { padding-inline: 5px; }
+            .studio-tools { gap: 6px; }
+            .studio-tools .form-select { flex: 1; padding-left: 6px; padding-right: 20px; background-position: right 3px center; }
+            .cinema-controls { gap: 6px; }
+            .cinema-controls label { flex: 1 0 auto; }
+            .scene-row { flex-wrap: wrap; }
+            .preset-label .text-btn, .preset-label .quiet { padding: 4px; }
+        }
+        @media (max-width: 374px) {
+            .brand-icon { display: none; }
+            .brand-title { font-size: 14px; }
+            .nav-tab, .secondary-nav button { padding-inline: 3px; }
+            .editor .sheet .color-palette { gap: 8px; padding-inline: 0; }
+            .color-dot, .color-dot-custom { width: 26px; height: 26px; }
+        }
+        @media (max-height: 730px) { .preview-stack { position: static; } }
+        @media (forced-colors: active) {
+            .mode-btn.active, .scene[aria-pressed="true"], .pos-pick-btn[aria-pressed="true"] { outline: 2px solid Highlight; }
+            .scene::before, .ink-sample, .preview-container, .preset-row button span { forced-color-adjust: none; }
+            .form-select { border-color: ButtonText; }
+        }
+        /* Search, secondary panels and persistence notices. */
+        .theme-notice, .finder-hint {
+            color: var(--tc-warning); background: var(--tc-warning-bg);
+            padding: 8px 16px; font-size: 14px; line-height: 1.5;
+        }
+        .theme-notice { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 8px; }
+        .theme-notice .text-btn { color: inherit; text-decoration: underline; }
+        .finder-hint {
+            position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+            width: max-content; max-width: calc(100% - 32px); z-index: 8;
+            border-radius: var(--radius-sm); pointer-events: none;
+        }
+        .finder-hit { box-shadow: 0 0 0 5px var(--ui-tint); border-radius: var(--radius-sm); }
+        :is(.form-group, .toggle).finder-hit { background: var(--ui-tint); }
+        .finder-list { overscroll-behavior: contain; scroll-padding: 6px; }
+        .finder-list button { min-width: 0; scroll-margin: 4px; gap: 12px; }
+        .finder-list button:focus-visible, .finder:has(#finderInput:focus) .finder-list button:first-child {
+            background: var(--ui-tint); color: var(--ui-accent);
+        }
+        .finder-list span { flex: none; max-width: 42%; }
+        #finderHelp { padding-top: 8px; border-top: 1px solid var(--ui-line); }
+        #costLoadStatus, .issue:not(:empty), input[aria-invalid=true] + .field-hint { color: var(--tc-danger); }
+        #costLoadStatus:has(+ [aria-busy=true]) { color: var(--ui-muted); }
+        input.form-input[aria-invalid=true] { border-color: var(--tc-danger); }
+        #tokenSummary { margin: 16px 0; }
+        #tokenSummary h4 { font-size: 15px; font-weight: 600; line-height: 1.5; }
+        #tokenCounts, #costSummary, #costNotes { font-variant-numeric: tabular-nums; }
+        #tokenCounts { margin-top: 4px; font-size: 14px; }
+        #costSummary { line-height: 1.6; color: var(--ui-ink); }
+        #costNotes { margin-block: 12px; display: grid; gap: 8px; }
+        .cost-scroll:focus-visible { outline-offset: 2px; }
+        #tab-data .card-actions .btn, #tab-dubbing .card-actions .btn { min-height: 40px; }
+        #backupStatus:empty, #shortcutStatus:empty, .issue:empty { display: none; }
+        .ver-empty { padding: 16px 0; }
+        .ver-item summary { min-height: 32px; }
+        .ver-list { font-size: 14px; }
+        @media (max-width: 450px) {
+            .finder-list button { align-items: flex-start; flex-direction: column; gap: 3px; }
+            .finder-list span { text-align: left; max-width: 100%; }
+            #tab-data .card-actions .btn { flex: 1 1 100%; }
+            .cost-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+            .cost-kpi { padding: 12px; }
+            .cost-kpi-value { font-size: 18px; }
+        }
+
+        .cinema #zoomPreview { display: none; }
+        @container (max-width: 560px) {
+            #zoomPreview span { display: none; }
+            #zoomPreview { padding: 6px; margin-left: auto; }
+            .studio-tools { gap: 6px; }
+            .studio-tools small { margin-left: auto; width: auto; }
+        }
+        @container (max-width: 430px) {
+            .studio-tools small { order: 4; width: 100%; }
+            .studio-tools .form-select { width:auto; flex:1; padding-right: 20px; background-position: right 3px center; }
+        }
+        @container studio (min-width: 646px) and (max-width: 755px) {
+            .preview-stack { grid-template-columns: minmax(0,1fr) 180px; align-items: start; }
+            #studioStage { grid-row: 1 / span 4; }
+            .studio-presets { border: none; margin: 0; padding: 0; }
+            .studio-presets .preset-row { grid-template-columns: 1fr; }
+            .studio-presets .preset-row button { justify-content: flex-start; padding-inline: 12px; min-height: 44px; }
+            .preview-stack .segmented-control { flex-wrap: wrap; }
+            .studio-tools small { width: 100%; order: 4; }
+            #zoomPreview { margin-left: auto; }
+            .personal-row, #styleNotice, #legibilityHint { grid-column: 2; }
+        }
+        @media (min-width: 801px) and (max-width: 999px) {
+            .header-content, .layout-main { max-width: 776px; }
+        }
+        @media (max-width: 640px) {
+            .preview-stack .segmented-control { min-height: 42px; }
+            #studioSample { min-width: 100px; }
+        }
+        @media (prefers-contrast: more) {
+            :root { --border: var(--ui-control); }
+            :focus-visible { outline-width: 3px; }
+        }
     </style>
     <script src="chrome-shim.js"></script>
     <script src="theme.js"></script>
@@ -573,6 +784,10 @@
                 <button type="button" class="theme-btn" data-theme-set="dark" title="Luôn dùng giao diện tối" aria-label="Tối"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20.9 13A9 9 0 0 1 11 3a9 9 0 1 0 9.9 10Z"/></svg><span>Tối</span></button>
                 <button type="button" class="theme-btn" data-theme-set="auto" title="Theo cài đặt sáng/tối của máy" aria-label="Theo máy"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3.5h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1ZM12 17v3m-4 0h8"/></svg><span>Theo máy</span></button>
             </div>
+        </div>
+        <div class="theme-notice" id="themeNotice" hidden>
+            <span id="themeMessage" role="status"></span>
+            <button type="button" id="retryTheme" class="text-btn">Thử lưu lại</button>
         </div>
     </header>
 
@@ -617,27 +832,53 @@
             <!-- PHỤ ĐỀ -->
             <div id="tab-subtitle" class="tab-panel active" role="tabpanel" aria-labelledby="navtab-tab-subtitle">
                 <div class="editor">
-                    <div class="preview-stack">
-                        <div class="preview-meta">
-                            <h3>Xem trước</h3>
-                            <button type="button" id="zoomPreview" class="quiet" aria-haspopup="dialog" aria-controls="cinema">
-                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
-                                Phóng to
-                            </button>
-                        </div>
-                        <div id="studioStage">
+                    <div class="preview-stack" role="region" aria-label="Xem trước phụ đề">
+
+                        <div id="studioStage" aria-label="Xem trước">
                             <div id="previewSurface">
+                                <div class="studio-tools">
+                                    <select data-no-save="1" class="form-select" aria-label="Câu mẫu" id="studioSample">
+                                        <option value="lake">Câu mẫu</option>
+                                        <option value="short">Câu ngắn</option>
+                                        <option value="long">Câu dài</option>
+                                        <option value="tones">Nhiều dấu</option>
+                                    </select>
+                                    <select data-no-save="1" class="form-select" aria-label="Tỷ lệ phụ đề xem trước" id="studioScale">
+                                        <option value="design">Thử kiểu chữ</option>
+                                        <option value="player">Như trình phát</option>
+                                    </select>
+                                    <small id="scaleNote"></small>
+                                    <button type="button" id="zoomPreview" class="quiet" aria-label="Phóng to bản xem trước" aria-haspopup="dialog" aria-controls="cinema">
+                                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+                                <span>Phóng to</span>
+                            </button>
+                                </div>
                                 <div class="preview-container" id="previewContainer">
+                                    <svg class="lecture" viewBox="0 0 800 450" aria-hidden="true" fill="currentColor">
+                                        <text x="54" y="64" font-size="16" font-weight="600" letter-spacing="2">QUAN SÁT DỮ LIỆU</text>
+                                        <text x="52" y="116" font-size="36" font-weight="600">Xu hướng theo thời gian</text>
+                                        <path d="M54 162H748M54 220H748M54 278H748M54 336H748M54 394H748" stroke="currentColor" opacity=".2"/>
+                                        <path d="M54 336L148 294 252 320 354 249 454 272 556 230 650 241 746 174V394H54Z" opacity=".16" fill="#49ab94"/>
+                                        <path d="M54 336L148 294 252 320 354 249 454 272 556 230 650 241 746 174" fill="none" stroke="#49ab94" stroke-width="5"/>
+                                        <g class="detail">
+                                            <path d="M54 190L148 262 252 216 354 306 454 219 556 285 650 184 746 250M54 321L148 342 252 286 354 357 454 290 556 332 650 304 746 336" fill="none" stroke="#e59e6c" stroke-width="4"/>
+                                            <path d="M54 162V394M148 162V394M252 162V394M354 162V394M454 162V394M556 162V394M650 162V394M746 162V394" stroke="currentColor" stroke-dasharray="5 4" opacity=".6"/>
+                                            <text x="54" y="186" font-size="17">Tăng trưởng</text>
+                                            <text x="444" y="310" font-size="17">Trung bình</text>
+                                            <text x="54" y="423" font-size="17" word-spacing="62">Tháng 01 02 03 04 05 06 07</text>
+                                        </g>
+                                    </svg>
                                     <div class="preview-subtitle-box" id="previewBox">
                                         <span class="orig-line" lang="en" id="previewOrigLine" style="display: none;">A veil of mist still hangs over the lake.</span>
                                         <span class="vi-line" id="previewViLine">Làn sương mỏng vẫn phủ trên mặt hồ.</span>
                                     </div>
                                 </div>
                                 <div class="scene-row" role="group" aria-label="Nền xem thử, không ảnh hưởng đến video">
-                                    <span>Thử trên nền</span>
-                                    <button type="button" class="scene" id="sceneLake" aria-pressed="true">Phong cảnh</button>
-                                    <button type="button" class="scene" id="sceneLight" aria-pressed="false">Sáng</button>
+                                    <span>Khung cảnh</span>
+                                    <button type="button" class="scene" id="sceneLake" aria-pressed="true">Hồ nước</button>
+                                    <button type="button" class="scene" id="sceneLight" aria-pressed="false">Bài giảng</button>
                                     <button type="button" class="scene" id="sceneDark" aria-pressed="false">Tối</button>
+                                    <button type="button" class="scene" id="sceneDetail" aria-pressed="false">Chi tiết</button>
                                 </div>
                             </div>
                         </div>
@@ -648,7 +889,8 @@
                         <div class="field-hint warn" id="legibilityHint" role="status" hidden></div>
                         <div class="studio-presets">
                             <div class="preset-label">
-                                <h3 id="presetTitle">Kiểu có sẵn</h3>
+                                <h3 id="presetTitle">Kiểu phụ đề</h3>
+                                <button type="button" class="quiet" id="saveLook" title="Lưu một kiểu riêng trên máy này">Lưu kiểu riêng</button>
                                 <button type="button" class="text-btn" id="undoStyle" hidden>Hoàn tác</button>
                             </div>
                             <div class="preset-row" role="group" aria-labelledby="presetTitle">
@@ -656,13 +898,17 @@
                                 <button type="button" id="styleFocus" aria-label="Dễ đọc" aria-pressed="false" title="Chữ trắng trên nền đen đậm"><span aria-hidden="true">Aa</span>Dễ đọc</button>
                                 <button type="button" id="styleWarm" aria-label="Vàng ấm" aria-pressed="false" title="Chữ vàng nhạt trên nền xanh đen"><span aria-hidden="true">Aa</span>Vàng ấm</button>
                             </div>
-                            <p id="styleNotice" role="status"></p>
+
                         </div>
+                        <div class="personal-row">
                         <button type="button" id="previewDubLink" class="quiet" hidden>
                             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"><path d="M3 10v4m5-9v14m5-17v20m5-16v12m4-8v4"/></svg>
                             <span id="previewDubBadge" hidden></span>
                             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
                         </button>
+                            <button type="button" class="text-btn" id="useLook" hidden>Dùng kiểu riêng</button>
+                        </div>
+                        <p id="styleNotice" role="status"></p>
                     </div>
                     <div class="sheet">
                         <div class="card">
@@ -761,7 +1007,11 @@
 
                         <!-- shown in Song ngữ mode only (updatePreview hides it otherwise) -->
                         <div class="card" id="origOptions">
-                            <h3 class="card-title">Dòng phụ</h3>
+                            <h3 class="card-title">Song ngữ</h3>
+                            <button type="button" id="flipLines" title="Đổi thứ tự hai dòng">
+                                <span id="orderLabel">Tiếng Việt ở trên</span>
+                                <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20V4L3 8M7 4l4 4M17 4v16l4-4m-4 4-4-4"/></svg>
+                            </button>
                             <div class="form-grid">
                                 <div class="form-group">
                                     <label class="form-label" for="subOrigScale">Cỡ dòng phụ</label>
@@ -777,7 +1027,7 @@
                                     <label class="form-label" for="subOrigColor">Màu dòng phụ</label>
                                     <div class="inline-color">
                                         <input type="color" id="subOrigColor" value="#d4d4d8">
-                                        <span class="field-hint">Áp dụng cho dòng dưới. Khi tiếng Anh ở trên, tiếng Việt là dòng phụ.</span>
+                                        <span class="field-hint">Áp dụng cho dòng dưới.</span>
                                     </div>
                                 </div>
                             </div>
@@ -787,7 +1037,7 @@
                             <h3 class="card-title">Vị trí và nền</h3>
                             <div class="form-grid">
                                 <div class="form-group">
-                                    <span class="form-label" id="subPositionLabel">Vị trí</span>
+                                    <span class="form-label" id="subPositionLabel">Vị trí trên video</span>
                                     <div class="pos-pick" role="group" aria-labelledby="subPositionLabel">
                                         <button type="button" class="pos-pick-btn" data-pos="top" aria-pressed="false"><span class="pos-screen" aria-hidden="true"><i style="top:14%"></i></span>Trên</button>
                                         <button type="button" class="pos-pick-btn" data-pos="bottom" aria-pressed="true"><span class="pos-screen" aria-hidden="true"><i style="bottom:14%"></i></span>Dưới</button>
@@ -809,17 +1059,18 @@
                                         <option value="#0f172a">Xanh đen</option>
                                         <option value="transparent">Trong suốt</option>
                                     </select>
+                                    <span class="ink-sample" id="bgSample" aria-hidden="true"></span>
                                 </div>
                                 <div class="form-group">
                                     <label class="form-label" for="subBgOpacity">Độ đậm nền <span class="value-pill" id="subBgOpacityVal">75%</span></label>
-                                    <input type="range" id="subBgOpacity" class="form-slider" min="0" max="100" step="5" value="75">
+                                    <input type="range" id="subBgOpacity" class="form-slider" min="0" max="100" step="1" value="75">
                                 </div>
                                 <div class="form-group">
                                     <label class="form-label" for="subBorderRadius">Bo góc nền</label>
                                     <select id="subBorderRadius" class="form-select">
                                         <option value="0">Vuông</option>
                                         <option value="4">4px</option>
-                                        <option value="6" selected>6px (Mặc định)</option>
+                                        <option value="6" selected>6 px</option>
                                         <option value="8">8px</option>
                                         <option value="12">12px</option>
                                         <option value="16">16px</option>
@@ -846,7 +1097,7 @@
                         <span class="toggle-text"><span class="toggle-title">Tự động lồng tiếng khi mở video</span></span>
                         <input type="checkbox" id="autoDub" checked>
                     </label>
-                    <div class="cst-note" id="localTtsStatus">Đang kiểm tra máy chủ VieNeu...</div>
+                    <div class="cst-note" id="localTtsStatus" role="status" aria-atomic="true">Đang kiểm tra VieNeu…</div>
                     <div class="form-grid form-gap voice-grid">
                         <div class="form-group">
                             <label class="form-label" for="dubLocalVoice">Giọng chính</label>
@@ -937,10 +1188,10 @@
                         <div class="form-group form-wide">
                             <label class="form-label" for="geminiApiKeyInput">Khóa API Gemini</label>
                             <div class="input-row">
-                                <input type="password" id="geminiApiKeyInput" aria-describedby="keyHelp" class="form-input" autocomplete="off" spellcheck="false" placeholder="Dán khóa Gemini">
+                                <input type="password" id="geminiApiKeyInput" aria-describedby="keyHelp aiKeyStatus" class="form-input" autocomplete="off" spellcheck="false" placeholder="Dán khóa Gemini">
                                 <button type="button" class="btn btn-secondary" id="testAiKeyBtn">Kiểm tra khóa</button>
                             </div>
-                            <div class="field-hint" id="keyHelp">Lấy khóa tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Chrome lưu khóa cùng cài đặt và có thể đồng bộ sang thiết bị khác nếu bạn bật đồng bộ tiện ích.</div>
+                            <div class="field-hint" id="keyHelp">Lấy khóa tại <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>. Chrome tự lưu khóa và có thể đồng bộ sang thiết bị khác nếu bạn bật đồng bộ tiện ích. Kiểm tra khóa sẽ gửi một yêu cầu đến Google và có thể phát sinh phí.</div>
                             <ol class="gem-track" id="gemTrack" data-state="off" aria-label="Trạng thái kết nối Gemini">
                                 <li data-step="off"><span class="gem-dot"></span>Chưa có khóa</li>
                                 <li data-step="warn"><span class="gem-dot"></span>Đã nhập</li>
@@ -963,7 +1214,7 @@
                             <label class="form-label" for="geminiModelSelect">Mô hình dịch</label>
                             <!-- Danh sách model dựng từ danh mục duy nhất trong cost-policy.js -->
                             <select id="geminiModelSelect" class="form-select">
-                                <option value="custom">Nhập tên model khác…</option>
+                                <option value="custom">Nhập tên mô hình khác…</option>
                             </select>
                             <div class="field-hint" id="modelEffective"></div>
                         </div>
@@ -1002,6 +1253,7 @@
                     </div>
                     <div id="shortcutList" class="sc-list"></div>
                     <div class="field-hint" id="shortcutStatus" role="status"></div>
+                    <button type="button" id="retryShortcut" class="text-btn" hidden>Thử lưu lại phím tắt</button>
                 </div>
 
                 <div class="card">
@@ -1019,16 +1271,16 @@
                         <div class="more-body">
                             <p class="field-hint">Chỉ bật các ngành bạn hay xem để câu dịch tự nhiên hơn.</p>
                             <div class="glossary-toolbar">
-                                <input type="search" id="glossaryFilter" class="form-input" data-no-save="1" placeholder="Tìm nhóm ngành (ví dụ: y khoa, tài chính, AI)" aria-label="Tìm nhóm ngành thuật ngữ">
+                                <input type="search" id="glossaryFilter" aria-controls="groupList" aria-describedby="glossaryFilterEmpty" class="form-input" data-no-save="1" placeholder="Tìm nhóm ngành (ví dụ: y khoa, tài chính, AI)" aria-label="Tìm nhóm ngành thuật ngữ">
                                 <button type="button" class="btn btn-secondary" id="glossarySelectAll" data-no-save="1">Chọn tất cả</button>
                                 <button type="button" class="btn btn-secondary" id="glossarySelectNone" data-no-save="1">Bỏ chọn tất cả</button>
                             </div>
-                            <p class="field-hint" id="glossaryFilterEmpty" hidden>Không có nhóm ngành nào khớp với từ khóa này.</p>
+                            <p class="field-hint" id="glossaryFilterEmpty" role="status" hidden>Không có nhóm ngành nào khớp với từ khóa này.</p>
                             <div id="groupList"></div>
                             <label class="form-label" for="userKeep">Từ giữ nguyên (mỗi dòng một từ)</label>
                             <textarea id="userKeep" class="glossary-box" placeholder="Claude Code&#10;landing page&#10;conversion rate"></textarea>
                             <label class="form-label" for="userNormalize">Quy tắc dịch riêng (gốc =&gt; muốn hiện)</label>
-                            <textarea id="userNormalize" class="glossary-box" placeholder="machine learning =&gt; học máy&#10;cash flow =&gt; dòng tiền"></textarea>
+                            <textarea id="userNormalize" aria-describedby="glossaryCustomStatus" class="glossary-box" placeholder="machine learning =&gt; học máy&#10;cash flow =&gt; dòng tiền"></textarea>
                             <div class="field-hint" id="glossaryCustomStatus" role="status"></div>
                         </div>
                     </details>
@@ -1040,16 +1292,23 @@
                 <div class="card">
                     <div class="card-header">
                         <h3 class="card-title">Chi phí Gemini (ước tính)</h3>
-                        <p class="card-desc">Ước tính từ số token đã ghi nhận, kể cả lượt gặp lỗi. Xem hóa đơn chính thức trong Google AI Studio.</p>
+                        <p class="card-desc">Số tiền ước tính từ lượng token đã dùng, kể cả lượt gặp lỗi. Đối chiếu hóa đơn trong Google AI Studio.</p>
                     </div>
-                    <div id="costKpis" class="cost-kpis"></div>
-                    <div id="costMeter" class="cost-meter" hidden><i></i></div>
-                    <div class="field-hint" id="costSummary" role="status" style="margin-top: 10px;">Đang đọc...</div>
-                    <details class="more"><summary>Chi tiết theo mô hình và ngày</summary>
-                        <div id="costTables"></div>
+                    <p class="field-hint" id="costLoadStatus" role="status">Đang đọc chi phí…</p>
+                    <div id="costKpis" class="cost-kpis" aria-busy="true"></div>
+                    <div id="costMeter" class="cost-meter" role="meter" aria-label="Ngân sách ngày đã dùng" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+                    <div class="field-hint" id="costSummary" role="status"></div>
+                    <div id="tokenSummary" hidden>
+                        <h4>Token hôm nay</h4>
+                        <p id="tokenCounts"></p>
+                        <p class="field-hint">Token là đơn vị đo phần nội dung gửi đi và nhận về. Chi phí phụ thuộc vào mô hình và loại token.</p>
+                    </div>
+                    <details class="more"><summary id="tokenDetails">Lịch sử token và chi phí theo ngày</summary>
+                        <div id="costNotes" class="field-hint"></div>
+                        <div id="costTables"><p class="field-hint">Đang đọc lịch sử…</p></div>
                     </details>
                     <details class="more" id="costTop">
-                        <summary>Video có chi phí cao nhất</summary>
+                        <summary id="topVideos">Video có chi phí cao nhất</summary>
                         <div class="more-body">
                             <div class="segmented-control cost-period" role="group" aria-label="Khoảng thời gian">
                                 <button type="button" class="mode-btn" data-period="day">Hôm nay</button>
@@ -1058,11 +1317,11 @@
                                 <button type="button" class="mode-btn" data-period="quarter">Quý này</button>
                                 <button type="button" class="mode-btn" data-period="year">Năm nay</button>
                             </div>
-                            <div id="costVideos"></div>
+                            <div id="costVideos"><p class="field-hint">Đang đọc chi phí video…</p></div>
                         </div>
                     </details>
                     <div id="budgetFields">
-                        <h3 class="card-title">Ngân sách</h3>
+                        <h3 class="card-title">Giới hạn ngân sách</h3>
                         <div class="form-grid form-gap">
                             <div class="form-group">
                                 <label class="form-label" for="budgetDailyUsd" id="budgetDailyLabel">Ngân sách mỗi ngày (USD)</label>
@@ -1075,7 +1334,7 @@
                                 <div class="field-hint" id="budgetVideoHint"></div>
                             </div>
                         </div>
-                        <p class="field-hint" style="margin-top: 8px;">Mặc định, khi chạm ngân sách, tiện ích ngừng dịch lại câu khó. Khi chi phí đạt gấp đôi ngân sách ngày, tiện ích chuyển sang Google Dịch. Nhập 0 để bỏ từng giới hạn.</p>
+                        <p class="field-hint" style="margin-top: 8px;">Nhập 0 để bỏ giới hạn. Mặc định, Charlie ngừng dịch lại câu khó khi chạm ngân sách và chuyển sang Google Dịch khi chi phí đạt gấp đôi ngân sách ngày.</p>
                         <label class="toggle">
                             <span class="toggle-text"><span class="toggle-title">Dừng gọi Gemini khi chạm ngân sách ước tính</span><span class="toggle-hint">Áp dụng cho cả ngân sách ngày và từng video. Chi phí thực tế có thể khác. Tùy chọn này không đặt trần hóa đơn tại Google.</span></span>
                             <input type="checkbox" id="budgetStrict">
@@ -1086,13 +1345,15 @@
                         <div class="form-grid">
                             <div class="form-group" id="costRateGroup">
                                 <label class="form-label" for="costUsdVnd">Tỷ giá (đồng cho 1 USD)</label>
-                                <input type="number" id="costUsdVnd" class="form-input" min="5000" max="100000" step="10">
+                                <input type="number" id="costUsdVnd" class="form-input" aria-describedby="costRateHint rateIssue" min="5000" max="100000" step="10">
                                 <div class="field-hint" id="costRateHint"></div>
+                                <p class="field-hint issue" role="status" id="rateIssue"></p>
                             </div>
                             <div class="form-group">
                                 <label class="form-label" for="costExtraPct">Thuế và phí thẻ (%)</label>
-                                <input type="number" id="costExtraPct" class="form-input" min="0" max="50" step="0.1">
+                                <input type="number" id="costExtraPct" class="form-input" aria-describedby="feeIssue" min="0" max="50" step="0.1">
                                 <div class="field-hint">Chỉ đổi số hiển thị, không đổi ngân sách.</div>
+                                <p class="field-hint issue" role="status" id="feeIssue"></p>
                             </div>
                         </div>
                     </details>
@@ -1164,13 +1425,13 @@
                 <div class="card">
                     <div class="card-header">
                         <h3 class="card-title">Thông tin phiên bản</h3>
-                        <span class="header-badge" title="Cập nhật lúc 02:18 02/01/2027">Phiên bản v3.5.4 · cập nhật 02:18 02/01/2027</span>
+                        <span class="header-badge" title="Cập nhật lúc 02:56 02/01/2027">Phiên bản v3.5.5 · cập nhật 02:56 02/01/2027</span>
                         <p class="card-desc" id="historySummary">Mỗi bản ghi rõ đã sửa gì, kèm số đo trước và sau.</p>
                     </div>
                     <div class="form-group">
-                        <input type="search" id="historyFilter" data-no-save="1" class="form-input" placeholder="Tìm trong lịch sử (ví dụ: giọng, phụ đề, phím tắt)" aria-label="Tìm trong lịch sử phiên bản">
+                        <input type="search" id="historyFilter" aria-controls="historyList" aria-describedby="historySummary" data-no-save="1" class="form-input" placeholder="Tìm trong lịch sử (ví dụ: giọng, phụ đề, phím tắt)" aria-label="Tìm trong lịch sử phiên bản">
                     </div>
-                    <div id="historyList"></div>
+                    <div id="historyList" aria-label="Danh sách phiên bản"></div>
                 </div>
             </div>
 
@@ -1183,16 +1444,26 @@
             <button type="button" id="closeCinema" class="quiet" autofocus>Đóng <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         </div>
         <div id="cinemaStage"></div>
+        <div class="cinema-controls" role="group" aria-label="Chỉnh trực tiếp và tự động lưu">
+            <label>Cỡ chữ <input id="zoomSize" type="range" min="50" max="300" step="1" class="form-slider"><output for="zoomSize" id="zoomSizeLabel"></output></label>
+            <label>Màu chữ <input type="color" id="zoomInk"></label>
+            <label>Nền <input id="zoomBg" type="range" min="0" max="100" step="1" class="form-slider"><output for="zoomBg" id="zoomBgLabel"></output></label>
+            <button class="mode-btn" type="button" id="zoomDual" aria-pressed="false">Song ngữ</button>
+            <button type="button" id="zoomUndo" class="text-btn" disabled>Hoàn tác</button>
+        </div>
+        <div id="cinemaError" class="field-hint warn" role="alert" hidden>Chưa lưu được. <button type="button" class="text-btn" id="cinemaRetry">Thử lại</button></div>
     </dialog>
 
+    <p class="finder-hint" id="finderHint" role="status" hidden></p>
     <dialog id="settingsFinder" class="finder" aria-labelledby="finderTitle">
         <div class="finder-row">
             <h2 id="finderTitle">Tìm cài đặt</h2>
             <button type="button" class="text-btn" id="closeFinder">Đóng</button>
         </div>
-        <input type="search" class="form-input" id="finderInput" aria-label="Tên cài đặt" placeholder="Ví dụ: giọng đọc, phím tắt, ngân sách" autocomplete="off" autofocus>
+        <input type="search" class="form-input" id="finderInput" aria-controls="finderList" aria-describedby="finderHelp" aria-label="Tên cài đặt" placeholder="Ví dụ: giọng đọc, phím tắt, ngân sách" autocomplete="off" autofocus>
         <p class="field-hint" id="finderCount" role="status"></p>
-        <div class="finder-list" id="finderList"></div>
+        <div class="finder-list" id="finderList" role="group" aria-label="Kết quả tìm kiếm"></div>
+        <p class="field-hint" id="finderHelp">Dùng ↑ ↓ để chọn, Enter để đến cài đặt, Esc để đóng.</p>
     </dialog>
 
     <script src="build-stamp.js"></script>

@@ -265,7 +265,12 @@
 
     const clamp = x => Math.min(1, Math.max(0, Number(x) || 0));
     const speeds = [0.75, 1, 1.1, 1.25, 1.4, 1.5, 1.75, 2];
-    const clock = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+    const clock = t => {
+        const seconds = Math.max(0, Math.floor(t));
+        const minute = String(Math.floor(seconds / 60) % 60);
+        const prefix = seconds < 3600 ? minute : Math.floor(seconds / 3600) + ":" + minute.padStart(2, "0");
+        return prefix + ":" + String(seconds % 60).padStart(2, "0");
+    };
     const weight = s => Math.max(1, clean(s).split(/\s+/u).length);
     function scale(items) {
         const offsets = [0];
@@ -286,6 +291,7 @@
     // deadline on speech. A native seek and a reader seek use the same inverse.
     function timeline(rows) {
         const source = scale(rows.map(r => r.text || r.value));
+        const estimates = [];
         function prepare(i) {
             const r = rows[i];
             if (r.value && r.spoken !== r.value) {
@@ -310,14 +316,14 @@
             let elapsed = 0, total = 0;
             rows.forEach((_, j) => {
                 const row = prepare(j);
-                const lengths = row.lengths || [weight(row.text) / 2.4];
+                const lengths = row.lengths || (estimates[j] ||= [weight(row.text) / 2.4]);
                 lengths.forEach((length, n) => {
                     total += length;
                     if (j < i || j === i && n < k) elapsed += length;
                     else if (j === i && n === k) elapsed += length * offset;
                 });
             });
-            return { elapsed, total };
+            return { elapsed, total, index: i };
         }
         return { locate, position, times, prepare, start: i => source.at(i, 0) };
     }
@@ -769,36 +775,46 @@
         *{box-sizing:border-box}
         [hidden],.info:empty{display:none!important}
         .tools{position:sticky;top:var(--dock,6px);z-index:4;padding:12px 16px;margin:8px 0 16px;
-            max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:12px;color:var(--ink);
-            background:var(--paper);box-shadow:0 2px 8px rgb(38 36 32 / 7%);font:14px/1.4 system-ui,sans-serif;
-            font-variant-numeric:tabular-nums}
-        .top,.controls,.modes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+            max-height:min(60vh,calc(100dvh - var(--dock,6px) - 12px));overflow:auto;scrollbar-width:thin;
+            border:1px solid var(--line);border-radius:12px;color:var(--ink);background:var(--paper);
+            box-shadow:0 2px 8px rgb(38 36 32 / 7%);font:14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+        .top,.controls,.transport,.modes,.settings,.timeline,.save,.feedback{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+        .top{row-gap:4px}.top strong{font-size:15px;letter-spacing:-.2px}
         .modes{gap:4px;border-radius:8px;padding:4px;background:var(--bg);margin-left:auto}
-        strong{font-size:15px;letter-spacing:-.2px}.position{font-weight:600;color:var(--quiet);font-size:13px}
+        .position{font-weight:600;font-size:13px;color:var(--quiet)}
+        .time,.info,.left,.save,.elapsed{color:var(--quiet);font-size:13px;overflow-wrap:anywhere}
+        .time{font-size:12px}.info,.save{font-size:13px}
         button,select{font:inherit;font-weight:550;color:inherit;background:transparent;border:0;padding:6px 8px;
             border-radius:8px;cursor:pointer;min-height:32px;transition:background-color .14s ease,color .14s ease}
         button:enabled:hover,select:hover{background:var(--bg)}
-        .modes button{font-size:13px;min-height:32px;padding:4px 8px;border-radius:6px}
-        .modes button:enabled:hover{color:var(--accent)}
+        .modes button{font-size:13px;min-height:30px;padding:4px 8px;border-radius:6px}
+        .modes button:enabled:hover,.follow{color:var(--accent)}
         .modes button[aria-pressed=true],.modes button[aria-pressed=true]:hover{background:var(--paper);
             color:var(--accent);box-shadow:0 1px 3px rgb(0 0 0 / 12%);font-weight:650}
-        .controls{margin-top:8px}
-        .controls .speed:hover,.speaker:hover{outline:1px solid var(--quiet)}
-        .controls .speed:focus-visible,.speaker:focus-visible{outline:2px solid var(--accent)}
-        button.play{background:var(--accent);color:var(--on-accent);min-width:136px;min-height:36px;padding:8px 12px}
-        button.play:enabled:hover{background:light-dark(#8E391F,#FFC0A7)}
+        .controls{margin-top:8px;justify-content:space-between;row-gap:4px}
+        .transport,.settings{gap:4px}
+        .transport{flex-wrap:nowrap}.settings{margin-left:auto;gap:8px}
+        .transport button:active,.follow:active{background:var(--tint)}
+        button.play{background:var(--accent);color:var(--on-accent);width:140px;min-height:40px;padding:8px 12px}
+        button.play:enabled:hover,button.play:enabled:active{background:light-dark(#8E391F,#FFC0A7)}
         button:disabled{cursor:default;opacity:.45}
-        .step{display:grid;place-items:center;width:32px;padding:0;font-size:18px}
-        .speaker,.speed{min-width:0;background:var(--bg);padding:4px 6px;font-size:13px;color:var(--ink)}
-        .speaker{max-width:132px}.speaker option,.speed option{background:var(--paper)}
-        .time{font-size:13px;white-space:nowrap;color:var(--quiet)}
-        .seek{flex:1 1 80px;min-width:64px;cursor:pointer;height:32px;margin:0;accent-color:var(--accent)}
-        .info,.left{font-size:12px;color:var(--quiet);overflow-wrap:anywhere}.info{display:block;margin-top:8px}
-        .info[data-warning="true"]{color:var(--error)}.retry{background:var(--tint);color:var(--accent)}
-        :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+        .step{display:grid;place-items:center;width:36px;min-height:36px;padding:0}
+        .step svg{width:18px;height:18px}
+        .speaker,.speed{min-width:0;background:var(--bg);padding:6px 8px;font-size:13px;color:var(--ink);min-height:36px}
+        .speaker{max-width:148px}.speaker option,.speed option{background:var(--paper)}
+        .settings select:hover{outline:1px solid var(--quiet)}
+        .timeline{gap:12px;margin-top:4px;flex-wrap:nowrap}
+        .elapsed,.left{white-space:nowrap}.elapsed{color:var(--ink);font-weight:550}
+        .seek{flex:1;min-width:64px;width:100%;height:32px;margin:0;cursor:pointer;accent-color:var(--accent)}
+        .save-retry[aria-disabled=true]{cursor:progress;opacity:.7}
+        .follow,.retry,.save-retry{background:var(--tint);color:var(--accent);font-size:13px}
+        .feedback:has(.info:not(:empty)),.save{margin-top:4px}
+        .save .notice,.info:not(:empty){flex:1 1 160px}
+        .info[data-warning="true"],.save[data-warning="true"]{color:var(--error)}
+        .settings select:focus-visible,:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         article{font:inherit;line-height:1.68;overflow-wrap:anywhere}p,li{margin:0 0 .8em}ol,ul{padding-left:1.6em}
         h1,h2,h3,h4,h5,h6{line-height:1.3;margin:1.3em 0 .65em}h1{font-size:1.55em}h2{font-size:1.32em}
-        .line,.original,.translation{display:block}.line{padding:4px 8px 4px 12px;position:relative;border-radius:6px;scroll-margin:160px}
+        .line,.original,.translation{display:block}.line{padding:4px 8px 4px 12px;position:relative;border-radius:6px;scroll-margin:var(--read-gap,160px) 0 16px}
         .line.current{box-shadow:inset 3px 0 var(--accent);background:var(--tint);color:var(--ink)}
         .line .listen{display:inline-grid;place-items:center;width:28px;min-height:28px;padding:0;margin-left:8px;
             font:13px/1.4 system-ui;vertical-align:middle;background:var(--bg);color:var(--ink)}
@@ -812,15 +828,27 @@
         th{background:var(--bg);color:var(--ink)}pre{overflow:auto}
         @media(prefers-reduced-motion:reduce){button,select{transition:none}}
         @media(forced-colors:active){button[aria-pressed=true],.line.current{outline:1px solid Highlight}}
-        @container(max-width:780px){.left{display:none}}
-        @container(max-width:660px){.tools{padding:8px 12px}.controls,.top{gap:4px}
-            .seek{order:2;flex-basis:52%}.time{order:3}.speed{margin-left:auto}
-            .modes button{padding:4px 6px}.top strong{font-size:14px}}
-        @container(max-width:530px){.top strong{display:none}.modes{flex-basis:100%;margin:4px 0 0}
-            .modes button{flex:1;font-size:12px}.position{margin-right:auto}
-            .seek{flex-basis:calc(100% - 144px)}button.play{font-size:13px;min-width:120px;padding:6px 8px}}
-        @container(max-width:360px){.tools{padding:8px}.modes button{padding:4px 2px}
-            .step{width:28px}.speed{padding:4px 2px}.seek{flex-basis:42%}}
+        @container(max-width:720px){
+            .tools{padding:10px 12px}.top{column-gap:8px}.modes button{padding:4px 6px}
+            .top strong{font-size:14px}.transport{gap:2px}.settings{gap:4px}
+            .step{width:32px}.speaker{max-width:126px}button.play{width:132px}
+            .follow{order:3}
+        }
+        @container(max-width:560px){
+            .top strong{display:none}.top{justify-content:space-between}
+            .modes{width:100%;margin:0}.modes button{flex:1;padding:4px 2px}
+            .transport,.settings{flex:1 1 100%;min-width:0;justify-content:center}
+            .controls{justify-content:center}.settings{margin:0}
+            .settings select{flex:1}.speaker{max-width:none}.controls .follow{margin-inline:auto}
+            .timeline{flex-wrap:wrap;justify-content:space-between;gap:0 8px}
+            .seek{flex-basis:100%;order:-1;height:28px}
+            .elapsed,.left{font-size:12px}
+        }
+        @container(max-width:380px){
+            .tools{padding:8px}.modes button{font-size:12px}
+            .transport{justify-content:space-between}
+            .settings .speaker{flex:1.5}.step{width:30px}.transport .play{width:auto;min-width:112px}
+        }
     `;
 
     function mount(source, api) {
@@ -840,13 +868,22 @@
         const tools = node("div", "tools"), article = node("article"), info = node("span", "info");
         info.setAttribute("role", "status");
         const top = node("div", "top"), modes = node("div", "modes"), controls = node("div", "controls");
+        const transport = node("div", "transport"), settings = node("div", "settings");
+        const timelineBar = node("div", "timeline"), feedback = node("div", "feedback");
+        const save = node("div", "save"), notice = node("span", "notice");
+        save.hidden = true;
+        notice.setAttribute("role", "status");
+        save.append(notice);
         for (const [group, label] of [[tools, "Đọc bài với Charlie"], [modes, "Ngôn ngữ hiển thị"], [controls, "Nghe bài đọc"]]) {
             group.setAttribute("role", "group");
             group.setAttribute("aria-label", label);
         }
         const position = node("span", "position"), left = node("span", "left"), time = node("span", "time");
-        top.append(node("strong", "", "Charlie"), position, left);
-        tools.append(top, controls, info);
+        const elapsedText = node("span", "elapsed");
+        top.append(node("strong", "", "Charlie"), position, time, modes);
+        controls.append(transport, settings);
+        feedback.append(info);
+        tools.append(top, controls, timelineBar, feedback, save);
         tree.append(node("style", "", styles), tools, article);
         const { rows, units } = build(doc, source, article);
         if (!rows.length) return null;
@@ -889,15 +926,16 @@
             speaker.append(option);
         }
         speaker.value = local.readingVoice;
-        top.append(speaker, modes);
+        settings.append(speaker);
         let choseVoice = false;
         const onTheme = (changes, area) => {
             if (!disposed && area === "sync" && changes.uiTheme) host.dataset.cstTheme = changes.uiTheme.newValue || "auto";
         };
         chrome.storage.onChanged?.addListener?.(onTheme);
-        const preferred = chrome.storage.sync.get({ readingVoice: local.readingVoice, dubVolume: 1, uiTheme: "auto" }).then(saved => {
+        const preferred = chrome.storage.sync.get({ readingVoice: local.readingVoice, readingRate: 1.25, dubVolume: 1, uiTheme: "auto" }).then(saved => {
             if (!host.dataset.cstTheme) host.dataset.cstTheme = saved.uiTheme || "auto";
             if (!choseVoice && local.voices.some(v => v.id === saved.readingVoice)) speaker.value = saved.readingVoice;
+            if (live()) voice.setRate(saved.readingRate, false);
             return saved.dubVolume;
         }).catch(() => 1);
         const voice = narrator({
@@ -907,16 +945,71 @@
         });
         speaker.addEventListener("change", () => {
             choseVoice = true;
-            chrome.storage.sync.set({ readingVoice: speaker.value }).catch(() => {});
+            savePreference("readingVoice", speaker.value);
             voice.changeVoice();
         });
-        const button = (label, fn, cls, parent = controls) => {
+        const button = (label, fn, cls, parent = transport) => {
             const b = node("button", cls, label);
             b.type = "button";
             b.addEventListener("click", fn);
             parent.append(b);
             return b;
         };
+        // Keep the selection in this reader even when sync storage is unavailable.
+        // Serialize writes per key; retries never touch the player or translation.
+        const pendingSettings = new Map(), writing = new Set();
+        const failedSettings = () => [...pendingSettings.keys()].filter(key => pendingSettings.get(key).failed);
+        let savedTimer;
+        const saveRetry = button("Thử lưu lại", () => {
+            if (saveRetry.getAttribute("aria-disabled") === "true") return;
+            for (const key of failedSettings()) flushPreference(key);
+        }, "save-retry", save);
+        function reflectSave() {
+            if (!live()) return;
+            const failed = failedSettings();
+            if (!failed.length && save.hidden) return;
+            clearTimeout(savedTimer);
+            if (failed.length) {
+                const what = failed.length > 1 ? "Giọng đọc và tốc độ" : failed[0] === "readingVoice" ? "Giọng đọc" : "Tốc độ";
+                const saving = failed.some(key => writing.has(key));
+                save.hidden = saveRetry.hidden = false;
+                saveRetry.setAttribute("aria-disabled", String(saving));
+                saveRetry.setAttribute("aria-busy", String(saving));
+                save.dataset.warning = String(!saving);
+                notice.textContent = saving ? "Đang lưu lại…" : what + " chỉ áp dụng trong phiên này vì chưa lưu được.";
+            } else if (!writing.size) {
+                if (tree.activeElement === saveRetry) {
+                    const next = mode === "original" || play.disabled ? choices[mode] : play;
+                    next.focus?.({ preventScroll: true });
+                }
+                saveRetry.hidden = true;
+                save.dataset.warning = "false";
+                notice.textContent = "Đã lưu tùy chọn đọc bài.";
+                savedTimer = setTimeout(() => { save.hidden = true; notice.textContent = ""; }, 2400);
+            }
+        }
+        async function flushPreference(key) {
+            if (writing.has(key)) return;
+            writing.add(key);
+            reflectSave();
+            while (pendingSettings.has(key)) {
+                const draft = pendingSettings.get(key);
+                try {
+                    await chrome.storage.sync.set({ [key]: draft.value });
+                    if (draft === pendingSettings.get(key)) pendingSettings.delete(key);
+                } catch {
+                    if (draft !== pendingSettings.get(key)) continue;
+                    draft.failed = true;
+                    break;
+                }
+            }
+            writing.delete(key);
+            reflectSave();
+        }
+        function savePreference(key, value) {
+            pendingSettings.set(key, { value, failed: !!pendingSettings.get(key)?.failed });
+            flushPreference(key);
+        }
         const choices = {};
         for (const [key, label] of [["vi", "Tiếng Việt"], ["dual", "Song ngữ"], ["original", "Bản gốc"]]) {
             choices[key] = button(label, () => select(key), "", modes);
@@ -954,43 +1047,54 @@
             option.value = String(rate);
             speed.append(option);
         }
-        controls.append(seek, time, speed);
+        settings.append(speed);
+        timelineBar.append(elapsedText, seek, left);
         const stop = button("■", () => { voice.stop(); sync.write(0, true); }, "step");
         icon(prev, "M4 3h2v14H4zM16 3v14L6 10z");
         icon(next, "M14 3h2v14h-2zM4 3l10 7-10 7z");
         icon(stop, "M4 4h12v12H4z");
-        const retry = button("Thử lại", () => translate(false), "retry", top);
+        const retry = button("Dịch tiếp", () => translate(false), "retry", feedback);
+        const follow = button("Về đoạn đang nghe", () => {
+            browsing = false;
+            follow.hidden = true;
+            play.focus?.({ preventScroll: true });
+            reveal(true);
+        }, "follow", controls);
+        follow.hidden = true;
         for (const [b, title] of [[prev, "Đoạn trước"], [next, "Đoạn sau"], [stop, "Dừng và về đầu bài"]]) {
             b.title = title;
             b.setAttribute("aria-label", title);
         }
         let dragging = false;
-        left.title = "Thời gian nghe tiếng Việt ước tính ở tốc độ đã chọn";
+        time.title = "Vị trí tương ứng trong bản gốc, ước tính theo độ dài văn bản";
+        elapsedText.title = "Vị trí và tổng thời lượng ở tốc độ chuẩn";
+        left.title = "Thời gian còn lại ở tốc độ đã chọn";
         function tick() {
             if (disposed || mode === "original") return;
             const f = dragging ? clamp(Number(seek.value) / 10000) : voice.cursor;
-            const { elapsed, total } = voice.times(f);
+            const { elapsed, total, index } = voice.times(f);
             const d = sync.duration();
             const sliderValue = String(Math.round(f * 10000));
             if (!dragging && seek.value !== sliderValue) seek.value = sliderValue;
-            const label = d ? (voice.state === "original" ? "Gốc " : "Gốc ≈ ") + clock(d * f) + " / " + clock(d)
-                : "≈ " + clock(elapsed) + " / " + clock(total);
-            if (time.textContent !== label) time.textContent = label;
-            const hint = d ? "Vị trí tương ứng theo độ dài văn bản. Bài không có mốc từng đoạn." : "Thời gian đọc ước tính";
-            if (time.title !== hint) time.title = hint;
+            const paragraph = "Đoạn " + (index + 1) + "/" + rows.length;
+            const original = voice.state === "original" && !!d;
+            const nativeTime = d ? (original ? "Gốc " : "Gốc ≈ ") + clock(d * f) + " / " + clock(d) : "";
+            const spoken = original ? nativeTime : "Việt ≈ " + clock(elapsed) + " / " + clock(total);
+            const remaining = original ? "Đang theo bản gốc" : "Còn ≈ " + clock(Math.max(0, total - elapsed) / voice.rate);
+            const label = [paragraph, Math.round(f * 100) + "%", spoken, remaining].join(", ");
+            if (position.textContent !== paragraph) position.textContent = paragraph;
+            if (time.textContent !== nativeTime) time.textContent = nativeTime;
+            const hideNativeTime = !d || original;
+            if (time.hidden !== hideNativeTime) time.hidden = hideNativeTime;
+            if (elapsedText.textContent !== spoken) elapsedText.textContent = spoken;
+            if (left.textContent !== remaining) left.textContent = remaining;
             if (seek.getAttribute("aria-valuetext") !== label) seek.setAttribute("aria-valuetext", label);
             if (speed.value !== String(voice.rate)) speed.value = String(voice.rate);
-            const remaining = voice.state === "original" ? "Bản gốc" :
-                (d ? "Việt ≈ " + clock(elapsed) + "  ·  " : "") + "Còn ≈ " + clock(Math.max(0, total - elapsed) / voice.rate);
-            if (left.textContent !== remaining) left.textContent = remaining;
         }
         speed.addEventListener("change", () => {
             voice.setRate(speed.value);
-            chrome.storage.sync.set({ readingRate: voice.rate }).catch(() => {});
+            savePreference("readingRate", voice.rate);
         });
-        chrome.storage.sync.get({ readingRate: 1.25 }).then(v => {
-            if (live()) voice.setRate(v.readingRate, false);
-        }).catch(() => {});
         const previewSeek = () => { dragging = true; tick(); };
         const commitSeek = () => {
             dragging = false;
@@ -1003,7 +1107,7 @@
         seek.addEventListener("input", previewSeek);
         bindSeekKeys(seek, previewSeek, commitSeek);
         seek.addEventListener("pointercancel", () => { dragging = false; tick(); });
-        let last = -1;
+        let last = -1, browsing = false;
         rows.forEach((row, i) => {
             const b = node("button", "listen", "▶");
             b.type = "button";
@@ -1014,6 +1118,35 @@
             row.el.append(b);
             row.listen = b;
         });
+        function reveal(force) {
+            const target = rows[last]?.el;
+            if (!target || disposed) return;
+            const rect = target.getBoundingClientRect(), header = tools.getBoundingClientRect();
+            const bottom = Math.min(root.innerHeight, scroller?.getBoundingClientRect().bottom ?? Infinity) - 16;
+            if (!force && rect.top >= header.bottom + 8 && rect.bottom <= bottom) return;
+            const gap = Math.max(0, header.bottom - header.top) + dockTop + 12;
+            article.style.setProperty("--read-gap", gap + "px");
+            const tall = rect.bottom - rect.top > bottom - header.bottom;
+            target.scrollIntoView({ block: tall ? "start" : "center", behavior: "instant" });
+        }
+        // Wheel, touch and navigation keys express user intent. Never suspend
+        // follow because our own reveal or late-arriving content moved the page.
+        function browse(e) {
+            if (disposed || browsing || last < 0 || mode === "original") return;
+            if (e.type === "wheel" && (!e.deltaY || e.ctrlKey)) return;
+            if (e.type === "touchmove" && e.touches?.length > 1) return;
+            if (e.type === "keydown" && (e.metaKey || e.ctrlKey || e.altKey ||
+                !["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End", " "].includes(e.key))) return;
+            const path = e.composedPath?.() || [];
+            if (path.includes(tools) || path[0]?.closest?.("input,select,textarea,[contenteditable=true]")) return;
+            if (e.type === "keydown" && path[0]?.closest?.("button,[role=button]")) return;
+            if (scroller && !scroller.contains(e.target) && e.target !== doc.body) return;
+            if (e.type === "pointerdown" && e.target !== scroller && e.target !== doc.documentElement) return;
+            if (e.type === "pointerdown" && e.clientX < e.target.getBoundingClientRect().left + e.target.clientWidth) return;
+            browsing = true;
+            follow.hidden = false;
+        }
+        const browseEvents = ["wheel", "touchmove", "keydown", "pointerdown"];
         function update() {
             const active = mode !== "original";
             const listening = !disposed && active && !["idle", "error", "ended"].includes(voice.state);
@@ -1021,13 +1154,15 @@
             article.hidden = !active;
             article.className = mode;
             showSource(!active || hasAssets);
-            controls.hidden = position.hidden = left.hidden = speaker.hidden = !active;
-            position.textContent = "Đoạn " + (voice.index + 1) + "/" + rows.length;
-            stop.hidden = !listening || voice.state === "original";
+            controls.hidden = timelineBar.hidden = position.hidden = !active;
+            if (!active) dragging = false;
+            if (!active) time.hidden = true;
+            stop.disabled = !listening || voice.state === "original";
             tick();
             prev.disabled = voice.index <= 0;
             next.disabled = voice.index >= rows.length - 1;
             retry.hidden = !active || busy || !error;
+            retry.textContent = completed ? "Dịch tiếp" : "Thử dịch lại";
             play.disabled = !busy && !rows[voice.index]?.value && !listening;
             const action = ({ playing: "Tạm dừng", paused: "Tiếp tục", loading: "Đang tạo…",
                 waiting: "Đang dịch…", error: "Thử nghe lại", ended: "Nghe lại", cued: "Tiếp tục" })[voice.state] || "Nghe tiếng Việt";
@@ -1043,20 +1178,19 @@
                     const target = rows[last].el;
                     target.classList.add("current");
                     target.setAttribute("aria-current", "true");
-                    const rect = target.getBoundingClientRect();
-                    const parent = tools.getBoundingClientRect();
-                    const bottom = Math.min(root.innerHeight - 80, scroller?.getBoundingClientRect().bottom ?? Infinity);
-                    if (rect.top < parent.bottom + 8 || rect.bottom > bottom) target.scrollIntoView({ block: "center" });
+                    if (!browsing) reveal(false);
                 }
             }
+            if (!listening) browsing = false;
+            follow.hidden = !browsing;
             const messages = [];
-            if (!active) messages.push("Chọn Tiếng Việt hoặc Song ngữ để đọc và nghe bằng Charlie.");
+            if (!active) messages.push("Chọn Tiếng Việt hoặc Song ngữ để nghe bài đọc.");
             else {
-                if (busy) messages.push("Đang dịch " + completed + "/" + rows.length + " đoạn");
+                if (busy) messages.push("Đã dịch " + completed + "/" + rows.length + " đoạn. Đang dịch tiếp…");
                 else if (error) messages.push(error);
                 tools.title = model ? "Dịch bằng " + model : "";
-                if (voice.state === "blocked") messages.push("Chrome cần bạn bấm Nghe tiếng Việt để bắt đầu.");
-                if (voice.state === "error") messages.push("Không phát được giọng Việt. Kiểm tra VieNeu trên máy rồi thử lại.");
+                if (voice.state === "blocked") messages.push("Chrome cần bạn nhấn Nghe tiếng Việt để bắt đầu.");
+                if (voice.state === "error") messages.push("Không phát được giọng đọc. Kiểm tra VieNeu trên máy rồi thử lại.");
                 if (hasAssets) messages.push("Xem hình và tài liệu trong bản gốc bên dưới.");
             }
             const message = messages.join(" · ");
@@ -1111,9 +1245,14 @@
                 if (current()) { busy = false; update(); }
             }
         }
+        // Native audio keeps its own cursor. Audio-free readings retain only a
+        // fraction in the current mount, never article text or a new storage key.
+        let bookmark = 0;
         function select(target, fresh = false) {
+            const restore = mode === "original" && target !== "original";
             if (target === "original") {
                 cancelStart();
+                if (mode !== "original") bookmark = voice.cursor;
                 guard?.original(true);
                 epoch++;
                 busy = false;
@@ -1124,10 +1263,11 @@
             update();
             if (mode !== "original" && !busy && (fresh || completed < rows.length)) translate(fresh);
             if (mode !== "original" && voice.state === "idle" && sync.read()) voice.follow();
+            else if (restore && !fresh && bookmark && !sync.duration()) voice.seek(bookmark, false);
         }
         // Coursera pins a wrapper with a negative top inside a padded scroller.
         // Match the actual sticky edge, including zoom and layout changes.
-        let pinned, resize, scroller;
+        let pinned, resize, scroller, dockTop = 6;
         function dock() {
             scroller = host.parentElement;
             while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
@@ -1142,7 +1282,8 @@
                 }
             }
             const top = pinned ? pinned.getBoundingClientRect().height + (parseFloat(getComputedStyle(pinned).top) || 0) : 0;
-            tools.style.setProperty("--dock", Math.max(6, top + 4) + "px");
+            dockTop = Math.max(6, top + 4);
+            tools.style.setProperty("--dock", dockTop + "px");
         }
         const events = ["play", "seeking", "timeupdate", "loadedmetadata", "durationchange", "ended"];
         const onMedia = e => {
@@ -1179,6 +1320,7 @@
         source.before(host);
         dock();
         for (const event of events) doc.addEventListener(event, onMedia, true);
+        for (const event of browseEvents) doc.addEventListener(event, browse, { passive: true, capture: true });
         doc.addEventListener("visibilitychange", startVisible);
         root.addEventListener("resize", dock);
         root.addEventListener("pagehide", onHide);
@@ -1191,8 +1333,22 @@
         }
         return {
             source, path, host, select, live,
-            status: () => ({ site: "coursera", reading: true, title: api.title(), active: mode !== "original",
-                busy, xong: completed, tong: rows.length, error, dub: { on: voice.state === "playing", health: "Đang đọc bài tiếng Việt" } }),
+            status() {
+                const active = mode !== "original";
+                const readingState = !active ? "original" : busy ? "translating"
+                    : error && !completed ? "error" : completed < rows.length ? "incomplete" : "ready";
+                const health = {
+                    playing: "Đang đọc tiếng Việt", paused: "Đã tạm dừng", waiting: "Đang chờ bản dịch",
+                    loading: "Đang chuẩn bị giọng đọc", error: "Không phát được giọng đọc",
+                    blocked: "Nhấn Nghe tiếng Việt trong bài để phát", original: "Đang theo bản gốc",
+                    ended: "Đã đọc xong", cued: "Sẵn sàng đọc tiếp"
+                }[voice.state] || "";
+                return { site: "coursera", reading: true, title: api.title(), active, busy,
+                    xong: completed, tong: rows.length, error, readingState, readingPlayback: voice.state,
+                    readingPosition: voice.index + 1, readingProgress: Math.round(voice.cursor * 100),
+                    readingSessionOnly: failedSettings().length > 0,
+                    dub: { on: voice.state === "playing", voice: speaker.value, health, warn: voice.state === "error" } };
+            },
             toggleVoice() {
                 cancelStart();
                 if (mode === "original") select(api.dual() ? "dual" : "vi");
@@ -1203,8 +1359,10 @@
                 epoch++;
                 voice.stop();
                 for (const event of events) doc.removeEventListener(event, onMedia, true);
+                for (const event of browseEvents) doc.removeEventListener(event, browse, true);
                 doc.removeEventListener("visibilitychange", startVisible);
                 resize?.disconnect();
+                clearTimeout(savedTimer);
                 try { chrome.storage.onChanged?.removeListener?.(onTheme); } catch { /* Extension reloaded. */ }
                 root.removeEventListener("resize", dock);
                 root.removeEventListener("pagehide", onHide);

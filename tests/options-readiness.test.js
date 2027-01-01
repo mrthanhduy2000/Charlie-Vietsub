@@ -34,7 +34,7 @@ test("the readiness state is in the text, and motion respects reduced-motion", (
 function runOptionsPage(syncInit = {}, { failWrite = false, realGroups = false } = {}) {
     const vm = require("node:vm");
     const syncStore = { ...syncInit };
-    const patches = [], downloads = [];
+    const patches = [], downloads = [], storageListeners = [];
     const byId = new Map();
     const allEls = [];
     const mkEl = (tag, id = "") => {
@@ -146,7 +146,7 @@ function runOptionsPage(syncInit = {}, { failWrite = false, realGroups = false }
         chrome: {
             storage: {
                 sync: { get: async d => (typeof d === "object" && !Array.isArray(d) && d ? { ...d, ...syncStore } : { ...syncStore }), set: async o => Object.assign(syncStore, o) },
-                onChanged: { addListener() {} }
+                onChanged: { addListener(fn) { storageListeners.push(fn); } }
             },
             runtime: {
                 lastError: null,
@@ -169,7 +169,7 @@ function runOptionsPage(syncInit = {}, { failWrite = false, realGroups = false }
     vm.createContext(sb);
     for (const f of ["subtitle-style.js", "cost-policy.js", "shortcuts.js", "settings-backup.js", "options.js"]) vm.runInContext(R(f), sb);
     return {
-        byId, patches, syncStore, downloads, sandbox: sb, body: doc.body, navTabs, ready: () => readyCallbacks[0](),
+        byId, patches, syncStore, downloads, storageListeners, sandbox: sb, body: doc.body, navTabs, ready: () => readyCallbacks[0](),
         close: () => { closed = true; timers.forEach(id => clearTimeout(id)); timers.clear(); }
     };
 }
@@ -444,6 +444,10 @@ test("subtitle reset supports one undo and preserves unrelated user data", async
     assert.ok(page.patches.every(patch => Object.keys(patch).every(k => ["subStyle", "dualMode"].includes(k))));
     get("resetDefaultBtn").fire("click");
     get("tab-subtitle").fire("input");
+    assert.equal(get("undoStyle").hidden, false);
+    get("largerSize").fire("click");
+    get("undoStyle").fire("click");
+    assert.equal(get("subFontSize").value, "100");
     assert.equal(get("undoStyle").hidden, true);
 });
 
@@ -609,4 +613,285 @@ test("a preset and undo preserve language order, voice, original text and custom
     assert.equal(get("subBgOpacity").value, 0);
     get("styleFocus").fire("click");
     assert.equal(get("subBgOpacity").value, 90);
+});
+
+test("settings finder ranks exact names, opens nested groups, focuses controls and leaves all values intact", async t => {
+    const page = runOptionsPage({ subStyle: { fontWeight: 700 }, dualMode: false, userKeep: "private-vocabulary" });
+    t.after(page.close);
+    await page.ready();
+    const doc = page.sandbox.document, get = id => doc.getElementById(id);
+    const list = get("finderList"), input = get("finderInput"), modal = get("settingsFinder");
+    modal.showModal = () => { modal.open = true; };
+    modal.close = () => { modal.open = false; };
+    const outer = { open: false }, inner = { open: false, parentElement: { closest: () => outer } };
+    get("subLineHeight").closest = selector => selector === "details" ? inner : null;
+    const original = JSON.stringify(page.syncStore);
+    const cases = [
+        ["Giãn dòng", "subLineHeight"], ["gian dong", "subLineHeight"], ["    GIÃN    DÒNG ", "subLineHeight"],
+        ["khoang cach dong", "subLineHeight"], ["Vàng ấm", "styleWarm"], ["VANG AM", "styleWarm"],
+        ["Dễ đọc", "styleFocus"], ["de doc", "styleFocus"], ["Bo góc", "subBorderRadius"],
+        ["bo goc", "subBorderRadius"], ["độ đậm chữ", "subFontWeight"], ["do dam chu", "subFontWeight"],
+        ["Độ đậm của nền", "subBgOpacity"], ["Màu viền", "subStrokeColor"], ["Tỷ giá", "costUsdVnd"],
+        ["Thuế và phí thẻ", "costExtraPct"], ["Kiểm tra khóa", "testAiKeyBtn"], ["Dòng phụ", "subModeDual"], ["đổi thứ tự", "subModeDual"]
+    ];
+    for (const [needle, id] of cases) {
+        get("openFinder").fire("click");
+        input.value = needle;
+        input.fire("input");
+        assert.ok(list.children.length, needle);
+        list.children[0].fire("click");
+        assert.equal(doc.activeElement.id, id, needle);
+        assert.equal(modal.open, false);
+    }
+    assert.ok(inner.open && outer.open);
+    assert.equal(get("subModeDual").getAttribute("aria-pressed"), "false");
+    assert.equal(JSON.stringify(page.syncStore), original);
+    await settled();
+    assert.equal(page.patches.length, 0);
+});
+
+test("finder targets the bilingual ordering button only when two lines are already active", async t => {
+    const page = runOptionsPage({ dualMode: true, originalFirst: true });
+    t.after(page.close);
+    await page.ready();
+    const doc = page.sandbox.document, get = id => doc.getElementById(id);
+    const dialog = get("settingsFinder");
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    for (const term of ["đổi thứ tự", "tieng Anh o tren", "tiếng Việt ở trên"]) {
+        get("openFinder").fire("click");
+        get("finderInput").value = term;
+        get("finderInput").fire("input");
+        get("finderList").children[0].fire("click");
+        assert.equal(doc.activeElement.id, "flipLines", term);
+    }
+    await settled();
+    assert.equal(page.syncStore.originalFirst, true);
+    assert.equal(page.patches.length, 0);
+});
+
+test("finder supports keyboard traversal without invoking or changing a setting", async t => {
+    const page = runOptionsPage();
+    t.after(page.close);
+    await page.ready();
+    const doc = page.sandbox.document, get = id => doc.getElementById(id);
+    const field = get("finderInput"), dialog = get("settingsFinder"), list = get("finderList");
+    dialog.showModal = () => { dialog.open = true; };
+    get("openFinder").fire("click");
+    const key = key => dialog.fire("keydown", { target: doc.activeElement, key });
+    key("ArrowUp");
+    assert.equal(doc.activeElement, list.children.at(-1));
+    key("Home");
+    assert.equal(doc.activeElement, list.children[0]);
+    key("End");
+    assert.equal(doc.activeElement, list.children.at(-1));
+    key("ArrowDown");
+    assert.equal(doc.activeElement, field);
+    assert.equal(list.children.filter(el => el.tabIndex === 0).length, 1);
+    assert.equal(page.patches.length, 0);
+});
+
+test("a rejected theme write keeps the choice on screen, exposes a local retry and does not save other fields", async t => {
+    const page = runOptionsPage();
+    t.after(page.close);
+    const sb = page.sandbox, doc = sb.document, get = id => doc.getElementById(id);
+    let selected, initial, writes = 0;
+    const dark = get("testDarkButton");
+    dark.dataset.themeSet = "dark";
+    const all = doc.querySelectorAll;
+    doc.querySelectorAll = s => s === ".theme-btn" ? [dark] : all(s);
+    doc.documentElement = { setAttribute(key, value) { selected = value; }, removeAttribute() { selected = null; } };
+    const read = sb.chrome.storage.sync.get;
+    sb.chrome.storage.sync.get = (defaults, callback) => {
+        if (callback && defaults.uiTheme) initial = callback;
+        else return read(defaults);
+    };
+    sb.chrome.storage.sync.set = async values => {
+        if (++writes === 1) throw Error("quota");
+        Object.assign(page.syncStore, values);
+    };
+    require("node:vm").runInContext(R("theme.js"), sb);
+    await page.ready();
+    dark.fire("click");
+    initial({ uiTheme: "light" });
+    await settled();
+    assert.equal(selected, "dark");
+    assert.equal(get("themeNotice").hidden, false);
+    assert.match(get("themeMessage").textContent, /chưa lưu/);
+    assert.equal(page.syncStore.uiTheme, undefined);
+    get("retryTheme").fire("click");
+    await settled();
+    assert.equal(page.syncStore.uiTheme, "dark");
+    assert.equal(get("themeNotice").hidden, true);
+    assert.equal(writes, 2);
+    assert.equal(page.patches.length, 0);
+});
+
+test("cost view separates tokens and capped spending, retains the last figures on a failed refresh", async t => {
+    const page = runOptionsPage();
+    t.after(page.close);
+    const runtime = page.sandbox.chrome.runtime, dispatch = runtime.sendMessage;
+    const get = id => page.sandbox.document.getElementById(id);
+    get("costMeter").firstElementChild = { style: {} };
+    const data = {
+        ok: true, today: "2027-01-02", day: { day: "2027-01-02", trUsd: 0.26, trCalls: 1, inTok: 32, outTok: 15 },
+        budget: { spentDay: 1.25, dailyBudget: 1, level: "over" }, session: {}, videos: {}, history: {}
+    };
+    let reads = 0;
+    runtime.sendMessage = (m, reply) => m.action === "costStats" ? reply(++reads === 1 ? data : null) : dispatch(m, reply);
+    await page.ready();
+    await settled();
+    assert.match(get("tokenCounts").textContent, /32 vào.*15 ra.*47/);
+    assert.equal(get("costMeter").getAttribute("aria-valuenow"), "100");
+    assert.match(get("costMeter").getAttribute("aria-valuetext"), /125%/);
+    assert.match(get("costSummary").innerHTML, /125%/);
+    const before = get("costKpis").innerHTML;
+    get("costRefresh").fire("click");
+    await settled();
+    assert.equal(get("costKpis").innerHTML, before);
+    assert.match(get("costLoadStatus").textContent, /dữ liệu cũ/);
+    assert.equal(get("costKpis").getAttribute("aria-busy"), "false");
+    assert.equal(page.patches.length, 0);
+});
+
+test("partial currency edits do not overwrite a saved rate or fee", async t => {
+    const page = runOptionsPage({ costUsdVnd: 28300, costExtraPct: 3 });
+    t.after(page.close);
+    await page.ready();
+    for (const [id, value] of [["costUsdVnd", "28"], ["costExtraPct", ""]]) {
+        const control = page.byId.get(id);
+        control.value = value;
+        control.fire("input");
+        page.body.fire("input", { target: control });
+        await settled();
+        assert.equal(control.getAttribute("aria-invalid"), "true");
+        control.fire("blur");
+        assert.equal(Number(control.value), page.syncStore[id]);
+    }
+    assert.equal(page.patches.length, 0);
+});
+
+test("unreadable backups and failed key checks do not expose raw errors or mutate settings", async t => {
+    const page = runOptionsPage({ geminiApiKey: "not-for-display" });
+    t.after(page.close);
+    await page.ready();
+    const get = id => page.sandbox.document.getElementById(id);
+    get("backupFile").files = [{ async text() { throw Error("private-file-details"); } }];
+    get("backupFile").fire("change");
+    const runtime = page.sandbox.chrome.runtime, dispatch = runtime.sendMessage;
+    runtime.sendMessage = (m, reply) => m.action === "testKey"
+        ? reply({ ok: false, errorType: "auth", error: "not-for-display" }) : dispatch(m, reply);
+    get("testAiKeyBtn").fire("click");
+    await settled();
+    assert.match(get("backupStatus").textContent, /Chưa đọc được tệp/);
+    assert.doesNotMatch(get("backupStatus").textContent, /private-file-details/);
+    assert.match(get("aiKeyStatus").innerHTML, /quyền truy cập/);
+    assert.doesNotMatch(get("aiKeyStatus").innerHTML, /not-for-display/);
+    assert.equal(get("geminiApiKeyInput").getAttribute("aria-invalid"), "true");
+    assert.equal(page.patches.length, 0);
+});
+
+test("an unchanged subtitle mode preserves preset undo and external fields", async t => {
+    const page = runOptionsPage({ subStyle: { fontColor: "#ffffff" }, dualMode: false });
+    t.after(page.close);
+    await page.ready();
+    const get = page.sandbox.document.getElementById;
+    get("styleWarm").fire("click");
+    get("subModeSingle").fire("click");
+    get("tab-subtitle").fire("click", { target: { closest: () => get("subModeSingle") } });
+    get("subFontSize").fire("change");
+    await settled();
+    assert.equal(get("undoStyle").hidden, false);
+    for (const listener of page.storageListeners) listener({
+        subStyle: { oldValue: { offset: 1, fontWeight: "600" }, newValue: { offset: 12, fontWeight: "800" } },
+        originalFirst: { oldValue: false, newValue: true }
+    }, "sync");
+    assert.equal(get("subOffset").value, 12);
+    get("undoStyle").fire("click");
+    await settled();
+    assert.equal(get("subFontWeight").value, "800");
+    assert.equal(get("previewOrigLine").style.order, "0");
+    assert.equal(page.patches.at(-1).subStyle.fontColor, "#ffffff");
+    assert.ok(!("fontWeight" in page.patches.at(-1).subStyle) && !("offset" in page.patches.at(-1).subStyle));
+    assert.ok(!("originalFirst" in page.patches.at(-1)));
+});
+
+test("player mode shares the safety floor and size preview distinguishes each percentage", async t => {
+    const page = runOptionsPage({ subStyle: { fontSize: 137, fontFamily: "system" }, dualMode: true });
+    t.after(page.close);
+    await page.ready();
+    const get = page.sandbox.document.getElementById, box = get("previewBox");
+    box.parentElement = { clientWidth: 468, clientHeight: 263 };
+    box.offsetHeight = 80;
+    const slider = get("subFontSize");
+    const size = n => { slider.value = String(n); slider.fire("change"); return parseFloat(box.style.fontSize); };
+    assert.equal(slider.value, "137");
+    const steps = Array.from({length: 251}, (_,i) => size(i+50));
+    assert.ok(steps.every((v,i) => i === 0 || v > steps[i-1]));
+    get("studioScale").value = "player";
+    get("studioScale").fire("change");
+    for (const n of [50,60,90,100,120,137,210,300]) {
+        assert.equal(size(n), +page.sandbox.CST_STYLE.overlayFontPx(468,n).toFixed(1));
+    }
+    assert.equal(size(50), 12);
+    get("studioSample").value = "tones";
+    get("studioSample").fire("change");
+    assert.match(get("previewOrigLine").textContent, /landing/);
+    get("flipLines").fire("click");
+    assert.equal(get("previewOrigLine").style.order, "0");
+    assert.equal(get("previewViLine").style.fontSize, "0.80em");
+    assert.equal(get("previewOrigLine").style.fontSize, "1.00em");
+    await settled();
+    assert.equal(page.patches[0].originalFirst, true);
+});
+
+test("expanded range gestures are reversible and sample-only changes never persist", async t => {
+    const page = runOptionsPage({ subStyle: { fontSize: 137 } });
+    t.after(page.close);
+    await page.ready();
+    const get = page.sandbox.document.getElementById;
+    for (const n of ["long","short","tones"]) {
+        get("studioSample").value = n;
+        get("studioSample").fire("change");
+    }
+    get("sceneDetail").fire("click");
+    assert.equal(get("previewContainer").dataset.scene, "detail");
+    await settled();
+    assert.equal(page.patches.length, 0);
+    for (const n of [91,92,93,94]) {
+        get("zoomSize").value = String(n);
+        get("zoomSize").fire("input");
+    }
+    get("zoomSize").fire("change");
+    await settled();
+    assert.equal(page.patches.length, 1);
+    assert.equal(page.patches[0].subStyle.fontSize, 94);
+    get("zoomUndo").fire("click");
+    await settled();
+    assert.equal(page.patches[1].subStyle.fontSize, 137);
+    assert.equal(get("zoomSize").value, "137");
+    assert.equal(get("zoomUndo").disabled, true);
+});
+
+test("local style contains only appearance fields and cannot import custom configuration", async t => {
+    const page = runOptionsPage({ subStyle: { fontSize: 137, extra: "private" }, userKeep: "private" });
+    t.after(page.close);
+    const get = page.sandbox.document.getElementById, store = new Map();
+    page.sandbox.localStorage = { getItem: k => store.get(k), setItem: (k,v) => store.set(k,v) };
+    await page.ready();
+    get("saveLook").fire("click");
+    const value = store.get("cstPersonalAppearance");
+    assert.ok(value);
+    assert.doesNotMatch(value, /private|key|mode|position|pinBottom|offset|dub/i);
+    get("largerSize").fire("click");
+    store.set("cstPersonalAppearance", JSON.stringify({ ...JSON.parse(value), mode: "dual", position: "top" }));
+    get("useLook").fire("click");
+    assert.equal(get("subFontSize").value, "137");
+    assert.equal(get("subPosition").value, "bottom");
+    assert.equal(get("subModeSingle").getAttribute("aria-pressed"), "true");
+    page.sandbox.localStorage.setItem = () => { throw Error("quota"); };
+    get("largerSize").fire("click");
+    get("saveLook").fire("click");
+    assert.match(get("styleNotice").textContent, /Chưa lưu/);
+    assert.equal(get("subFontSize").value, "147");
 });

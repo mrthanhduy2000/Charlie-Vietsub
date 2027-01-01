@@ -49,3 +49,17 @@ test("popup: the chip styles reach the design tokens and respect reduced motion 
     assert.match(css, /animation: ready-in var\(--cst-dur-base/);
     assert.match(R("ui-tokens.css"), /@media \(prefers-reduced-motion: reduce\)[\s\S]*animation-duration: 0\.001ms !important/);
 });
+
+test("the media controller keeps quick controls labelled and reachable at Chrome popup sizes", () => {
+    const html = R("popup.html"), css = R("popup.css");
+    for (const id of ["quickRate", "quickVoice", "quickVolume", "quickDuck"]) {
+        assert.ok(html.includes('for="' + id + '"') && html.includes('id="' + id + '"'));
+    }
+    assert.match(css, /max-height:\s*600px;\s*overflow:\s*auto;/);
+    assert.match(css, /max-width:\s*400px/);
+    assert.match(css, /forced-colors:\s*active/);
+    assert.match(css, /input\[type="range"\]:focus-visible/);
+    assert.match(html, /id="quickAudio" hidden/);
+    assert.match(html, /id="nowMeter" role="progressbar"/);
+    assert.match(html, /id="saveProblem" role="status"/);
+});

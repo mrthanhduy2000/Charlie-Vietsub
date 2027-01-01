@@ -295,7 +295,7 @@ test("the popup requests a new translation only for an active page and rejects m
 
 test("a double click sends only one retranslation request", async () => {
     let requests = 0;
-    const p = popup({ tabMessage: async (id, msg) => {
+    const p = popup({ sync: { geminiApiKey: "test-key" }, tabMessage: async (id, msg) => {
         if (msg.method === "getStatus") return { active: true };
         requests++;
         return { status: "success" };
@@ -378,7 +378,7 @@ test("unsupported tabs explain how to start and leave settings accessible", asyn
 
 test("popup separates offline status, retry cost and shortcuts and returns focus after Escape", async () => {
     const callbacks = {};
-    const view = popup({ url: "https://example.com/course?source=coursera.org",
+    const view = popup({ sync: { geminiApiKey: "test-key" }, url: "https://example.com/course?source=coursera.org",
         tabMessage: async () => ({ active: true, busy: false, tong: 7, xong: 7 }) });
     view.sandbox.navigator = { onLine: false };
     view.sandbox.addEventListener = (name, handler) => { callbacks[name] = handler; };
@@ -386,6 +386,7 @@ test("popup separates offline status, retry cost and shortcuts and returns focus
     assert.equal(view.el("btnLabel").textContent, "Dịch lại video");
     assert.equal(view.el("translateBtn").disabled, false);
     assert.equal(view.el("connectionHint").hidden, false);
+    assert.equal(view.el("retryHint").hidden, true);
     view.sandbox.navigator.onLine = true;
     callbacks.online();
     assert.equal(view.el("connectionHint").hidden, true);
@@ -450,4 +451,149 @@ test("voice settings and existing shortcuts have direct destinations; a reading 
     assert.equal(reading.el("nowPercent").textContent, "100%");
     assert.equal(reading.el("nowProgress").classList.contains("complete"), true);
     assert.equal(reading.el("btnLabel").textContent, "Dịch lại bài đọc");
+});
+
+test("a busy reader blocks paid work but still lets the viewer return to the original", async () => {
+    const commands = [];
+    let state = {
+        site: "coursera", reading: true, readingState: "translating", active: true, busy: true,
+        readingPlayback: "playing", readingPosition: 2, xong: 3, tong: 20, dub: { on: true, voice: "Kim Thanh" }
+    };
+    const p = popup({ sync: { geminiApiKey: "test-key" }, tabMessage: async (id, message) => {
+        if (message.method === "getStatus") return state;
+        commands.push(message);
+        state = { ...state, readingState: "original", active: false, busy: false, readingPlayback: "idle", dub: { on: false } };
+        return { ok: true, on: false };
+    } });
+    await p.run();
+    assert.equal(p.el("translateBtn").disabled, true);
+    assert.equal(p.el("retryHint").hidden, true);
+    assert.equal(p.el("nowPercent").textContent, "15%");
+    assert.match(p.el("nowState").textContent, /Đang dịch.*Đang nghe/);
+    assert.match(p.el("nowVoice").textContent, /Kim Thanh.*2\/20/);
+    assert.equal(p.el("quickAudio").hidden, true);
+    assert.equal(p.el("stopBtn").hidden, false);
+    await p.el("translateBtn").handlers.click();
+    assert.equal(commands.length, 0);
+    await p.el("stopBtn").handlers.click();
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0].onlyOff, true);
+    assert.equal(p.el("translateBtn").disabled, false);
+    assert.equal(p.el("stopBtn").hidden, true);
+    assert.match(p.el("nowState").textContent, /bài gốc/);
+});
+
+test("a waiting reader rechecks status; an incomplete or failed reader resumes only missing paragraphs", async () => {
+    for (const phase of ["error", "incomplete"]) {
+        const sent = [];
+        let state = { reading: true, active: false, busy: false };
+        const p = popup({ sync: { geminiApiKey: "test-key" }, tabMessage: async (id, m) => {
+            if (m.method === "getStatus") return state;
+            sent.push(m);
+            state = { ...state, readingState: "ready", xong: 8 };
+            return { status: "success", reading: true };
+        } });
+        await p.run();
+        assert.match(p.el("nowState").textContent, /Đang chờ/);
+        assert.equal(p.el("retryHint").hidden, true);
+        state = { reading: true, readingState: phase, active: true, busy: false, xong: phase === "error" ? 0 : 3, tong: 8 };
+        await p.el("translateBtn").handlers.click();
+        assert.equal(sent.length, 0);
+        assert.match(p.el("btnLabel").textContent, /Dịch tiếp|Thử dịch lại/);
+        assert.equal(p.el("retryHint").hidden, false);
+        await p.el("translateBtn").handlers.click();
+        assert.equal(sent.length, 1);
+        assert.equal(sent[0].retranslate, false);
+        assert.equal(p.el("nowPercent").textContent, "100%");
+        assert.match(p.el("nowState").textContent, /Đã dịch bài đọc/);
+    }
+});
+
+test("a stale retranslate click rechecks the reader, and losing contact never triggers translation", async () => {
+    let state = { reading: true, readingState: "ready", active: true, tong: 2, xong: 2 };
+    const sent = [];
+    const p = popup({ sync: { geminiApiKey: "test-key" }, tabMessage: async (id, m) => {
+        if (m.method === "getStatus") return state;
+        sent.push(m);
+    } });
+    await p.run();
+    assert.equal(p.el("retryHint").hidden, false);
+    state = null;
+    await p.el("translateBtn").handlers.click();
+    assert.equal(sent.length, 0);
+    assert.equal(p.el("retryHint").hidden, true);
+    assert.match(p.el("nowState").textContent, /Mất kết nối/);
+    state = { reading: true, active: true, busy: true, readingState: "translating", xong: 1, tong: 2 };
+    await p.el("translateBtn").handlers.click();
+    state = { reading: true, readingState: "ready", active: true, tong: 2, xong: 2 };
+    assert.equal(sent.length, 0);
+    assert.equal(p.el("translateBtn").disabled, true);
+});
+
+test("quick audio uses the existing catalogue and writes a single field on commit, never on preview", async () => {
+    const sent = [];
+    let accept = false, sync;
+    const p = popup({ sync: { dubVolume: 0.8, dubLocalVoice: "Kim Thanh" } });
+    p.sandbox.CST_COST = require("../cost-policy.js");
+    p.sandbox.chrome.storage.onChanged.addListener = listener => { sync = listener; };
+    p.sandbox.chrome.runtime.sendMessage = (message, callback) => {
+        if (message.action === "settingsPatch") sent.push(message.values);
+        callback({ ok: accept, running: true });
+    };
+    await p.run();
+    const volume = p.el("quickVolume"), voice = p.el("quickVoice");
+    assert.equal(volume.value, "80");
+    assert.equal(voice.value, "Kim Thanh");
+    assert.equal(sent.length, 0);
+    volume.value = "65";
+    volume.handlers.input();
+    assert.equal(p.el("quickVolumeValue").textContent, "65%");
+    assert.equal(sent.length, 0);
+    volume.handlers.change();
+    await tick();
+    assert.equal(volume.value, "80");
+    assert.equal(p.el("saveRecovery").hidden, false);
+    accept = true;
+    await p.el("retrySave").handlers.click();
+    assert.equal(volume.value, "65");
+    assert.equal(p.el("saveRecovery").hidden, true);
+    voice.value = "Mỹ Duyên";
+    voice.handlers.change();
+    p.el("quickRate").value = "1.4";
+    p.el("quickRate").handlers.change();
+    p.el("quickDuck").value = "10";
+    p.el("quickDuck").handlers.change();
+    await tick();
+    sync({ dubVolume: { newValue: 0.95 } }, "sync");
+    assert.equal(volume.value, "95");
+    assert.deepEqual(JSON.parse(JSON.stringify(sent)), [
+        { dubVolume: 0.65 }, { dubVolume: 0.65 }, { dubLocalVoice: "Mỹ Duyên" }, { dubMaxRate: 1.4 }, { dubDuck: 0.1 }
+    ]);
+});
+
+test("a failed bilingual edit retries the complete worker patch only on request", async () => {
+    const sent = [];
+    const p = popup();
+    p.sandbox.chrome.runtime.sendMessage = (m, cb) => {
+        if (m.action === "settingsPatch") sent.push(m.values);
+        cb({ ok: sent.length > 1, running: true });
+    };
+    await p.run();
+    p.el("dualMode").checked = true;
+    p.el("dualMode").handlers.change();
+    await tick();
+    assert.equal(p.el("dualMode").checked, false);
+    assert.equal(sent.length, 1);
+    await p.el("retrySave").handlers.click();
+    assert.equal(p.el("dualMode").checked, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(sent)), Array(2).fill({ dualMode: true, subStyle: { mode: "dual" } }));
+});
+
+test("free modes and disabled actions do not announce a Gemini retranslation charge", async () => {
+    for (const config of [{}, { useAi: false, geminiApiKey: "test-key" }]) {
+        const p = popup({ sync: config, tabMessage: async () => ({ active: true, xong: 2, tong: 2 }) });
+        await p.run();
+        assert.equal(p.el("retryHint").hidden, true);
+        assert.equal(p.el("translateBtn").title, "");
+    }
 });

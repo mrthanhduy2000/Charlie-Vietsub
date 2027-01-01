@@ -663,7 +663,7 @@ function readingHarness(withAudio = true, { autoplay = false, hidden = false, bl
     const button = name => ui.querySelectorAll("button").find(x => x.className === name);
     const control = name => ui.querySelectorAll("span").find(x => x.className === name);
     const emit = type => events[type]({ type, target: native });
-    return { doc, native, events, emit, saved, clips, reader, ui, button, control, source, requests };
+    return { S, doc, native, events, emit, saved, clips, reader, ui, button, control, source, requests };
 }
 
 test("A reading player mirrors progress, applies speed immediately and follows native playback silently", async () => {
@@ -726,6 +726,154 @@ test("Reader seeks while paused without autoplay, supports articles without audi
     assert.equal(clips[1].currentTime, 0);
     assert.equal(control("position").textContent, "Đoạn 1/2");
     reader.dispose();
+});
+
+test("Reader separates translation status from listening, follows by choice and releases page listeners", async t => {
+    const h = readingHarness();
+    t.after(() => h.reader.dispose());
+    await new Promise(setImmediate);
+    assert.equal(h.reader.status().readingState, "ready");
+    assert.equal(h.reader.status().readingPlayback, "idle");
+    assert.equal(h.reader.status().dub.on, false);
+    const rows = h.ui.querySelectorAll("span").filter(x => x.className === "line");
+    let reveals = 0;
+    rows[1].getBoundingClientRect = () => ({ top: 920, bottom: 980 });
+    rows[1].scrollIntoView = () => { reveals++; };
+    const back = h.button("follow");
+    h.button("play").click();
+    await new Promise(setImmediate);
+    assert.equal(h.reader.status().readingPlayback, "playing");
+    assert.equal(h.reader.status().dub.voice, "Kim Thanh");
+    assert.equal(h.reader.status().dub.on, true);
+    h.events.wheel({ type: "wheel", deltaY: 40, ctrlKey: true });
+    assert.equal(back.hidden, true, "pinch to zoom does not pause following");
+    h.events.wheel({ type: "wheel", deltaY: 40 });
+    assert.equal(back.hidden, false);
+    h.clips[0].onended();
+    await new Promise(setImmediate);
+    assert.equal(reveals, 0);
+    assert.equal(rows[1]["aria-current"], "true");
+    assert.equal(h.reader.status().readingPosition, 2);
+    h.clips[1].currentTime = 5;
+    h.clips[1].ontimeupdate();
+    assert.equal(h.reader.status().readingProgress, 75);
+    assert.match(h.control("time").textContent, /Gốc ≈ 2:33 \/ 3:24/);
+    assert.equal(h.control("elapsed").textContent, "Việt ≈ 0:15 / 0:20");
+    assert.equal(h.control("left").textContent, "Còn ≈ 0:04");
+    const requests = h.requests.length;
+    back.click();
+    assert.equal(reveals, 1);
+    assert.equal(back.hidden, true);
+    assert.equal(h.requests.length, requests);
+    h.reader.dispose();
+    assert.deepEqual(Object.keys(h.events), []);
+});
+
+test("An audio-free reader keeps the in-page bookmark across original mode without saving article data", async t => {
+    const h = readingHarness(false);
+    t.after(() => h.reader.dispose());
+    await new Promise(setImmediate);
+    const seek = h.ui.querySelector("input");
+    seek.value = 7500;
+    seek.input();
+    assert.equal(h.control("position").textContent, "Đoạn 2/2");
+    seek.change();
+    h.reader.select("original");
+    assert.equal(h.reader.status().readingState, "original");
+    h.reader.select("dual");
+    assert.equal(h.reader.status().readingProgress, 75);
+    assert.equal(h.reader.status().readingPlayback, "cued");
+    assert.equal(h.clips.length, 0);
+    assert.deepEqual(h.saved, []);
+    h.button("play").click();
+    await new Promise(setImmediate);
+    assert.equal(h.clips[0].currentTime, 5);
+});
+
+test("Failed reading preferences are session-only; retry persists both keys without replaying audio", async t => {
+    const h = readingHarness();
+    t.after(() => h.reader.dispose());
+    await new Promise(setImmediate);
+    const speed = h.ui.querySelectorAll("select").find(s => s.className === "speed");
+    const speaker = h.ui.querySelectorAll("select").find(s => s.className === "speaker");
+    h.S.chrome.storage.sync.set = data => {
+        if (data.readingRate) return Promise.reject(Error("offline"));
+        throw Error("offline");
+    };
+    speaker.value = "Mỹ Duyên";
+    speaker.change();
+    speed.value = "1.5";
+    speed.change();
+    await new Promise(setImmediate);
+    assert.equal(h.reader.status().readingSessionOnly, true);
+    assert.equal(h.control("notice").role, "status");
+    assert.match(h.control("notice").textContent, /Giọng đọc và tốc độ.*trong phiên này/);
+    h.button("play").click();
+    await new Promise(setImmediate);
+    assert.equal(h.clips[0].playbackRate, 1.5);
+    assert.equal(h.requests[0].voice, "Mỹ Duyên");
+    const before = h.requests.length;
+    h.S.chrome.storage.sync.set = async data => h.saved.push(data);
+    h.button("save-retry").click();
+    assert.equal(h.button("save-retry").getAttribute("aria-busy"), "true");
+    h.button("save-retry").click();
+    await new Promise(setImmediate);
+    assert.deepEqual(Object.assign({}, ...h.saved), { readingVoice: "Mỹ Duyên", readingRate: 1.5 });
+    assert.equal(h.reader.status().readingSessionOnly, false);
+    assert.equal(h.button("save-retry").hidden, true);
+    assert.equal(h.reader.status().readingPlayback, "playing");
+    assert.equal(h.clips[0].paused, false);
+    assert.equal(h.requests.length, before);
+});
+
+test("A stale reading-rate rejection cannot replace the latest preference or its success state", async t => {
+    const h = readingHarness();
+    t.after(() => h.reader.dispose());
+    await new Promise(setImmediate);
+    let reject;
+    h.S.chrome.storage.sync.set = data => {
+        h.saved.push(data.readingRate);
+        if (h.saved.length === 1) return new Promise((resolve, fail) => { reject = fail; });
+        return Promise.resolve();
+    };
+    const speed = h.ui.querySelectorAll("select").find(s => s.className === "speed");
+    for (const value of ["1.1", "1.4", "1.75"]) { speed.value = value; speed.change(); }
+    reject(Error("old write"));
+    await new Promise(setImmediate);
+    assert.deepEqual(h.saved, [1.1, 1.75]);
+    assert.equal(speed.value, "1.75");
+    assert.equal(h.reader.status().readingSessionOnly, false);
+    assert.equal(h.control("notice").textContent, "");
+});
+
+test("Reader reports in-flight, incomplete, failed and recovered translations without claiming narration", async () => {
+    for (const partial of [false, true]) {
+        const { R, S } = readerEnv(), { element: el } = readerDoc();
+        S.removeEventListener = () => {};
+        const source = el("div", el("p", "Planning and investing"));
+        if (partial) source.append(el("p", "Một đoạn tiếng Việt"));
+        let attempts = 0;
+        const reader = R.mount(source, {
+            title: () => "Article", auto: () => true, dead: () => false, dual: () => false,
+            session: async () => ({}), explain: String, translate: async (_, batch) => {
+                assert.equal(batch.length, 1);
+                if (!attempts++) throw Error("offline");
+                return { translations: ["Lập kế hoạch và đầu tư"] };
+            }
+        });
+        assert.equal(reader.status().readingState, "translating");
+        assert.equal(reader.status().busy, true);
+        await new Promise(setImmediate);
+        assert.equal(reader.status().readingState, partial ? "incomplete" : "error");
+        assert.equal(reader.status().dub.on, false);
+        assert.equal(reader.status().busy, false);
+        reader.select("vi");
+        await new Promise(setImmediate);
+        assert.equal(reader.status().readingState, "ready");
+        assert.equal(reader.status().xong, reader.status().tong);
+        assert.equal(attempts, 2);
+        reader.dispose();
+    }
 });
 
 test("The article preset is Kim Thanh and changing it retires the old lookahead without touching video voices", async () => {
@@ -1109,6 +1257,29 @@ test("Native WAV switches use the original, preserve the fraction and do not res
     assert.equal(voice.index, 1);
     assert.equal(requests.at(-1), "Năm");
     voice.stop();
+});
+
+test("All reader speeds preserve paused content position in PCM and native WAV playback", async () => {
+    for (const native of [false, true]) {
+        const { voice, ctx, clips, nodes, requests } = pcmReader({ native });
+        await new Promise(setImmediate);
+        if (native) clips[0].currentTime = .25;
+        else ctx.currentTime = .25;
+        voice.toggle();
+        const cursor = voice.cursor, sent = requests.length, started = nodes.length;
+        assert.equal(cursor, .05);
+        for (const rate of [1, 1.25, 1.5, 1.75, 2, .75, 1.1, 1.4]) {
+            voice.setRate(rate);
+            await new Promise(setImmediate);
+            assert.equal(voice.state, "paused");
+            assert.equal(voice.rate, rate);
+            assert.ok(Math.abs(voice.cursor - cursor) < 1e-7);
+            assert.equal(requests.length, sent);
+            assert.equal(nodes.length, started);
+            assert.ok(clips.every(c => c.paused));
+        }
+        voice.stop();
+    }
 });
 
 test("Native title warm-up can be stopped while the next phrase is pending", async () => {

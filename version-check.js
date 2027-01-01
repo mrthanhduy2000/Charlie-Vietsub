@@ -27,11 +27,11 @@
 
     // Shows the reload warning above the content. loadedText and diskText complete the sentence.
     function showStale(doc, chromeApi, mountSelector, loadedText, diskText) {
-        const message = `Trình duyệt vẫn đang chạy ${loadedText} của tiện ích, còn file trên máy đã là ${diskText}. ` +
-            "Hãy nạp lại tiện ích để dùng bản mới.";
+        const message = `Chrome đang chạy ${loadedText}. Trên máy đã có ${diskText}. ` +
+            "Nạp lại Charlie để dùng bản mới.";
         const existing = doc.querySelector(".cst-stale-warning");
         if (existing) {
-            if (existing.firstElementChild) existing.firstElementChild.textContent = message;
+            if (existing.firstElementChild && existing.firstElementChild.textContent !== message) existing.firstElementChild.textContent = message;
             return;
         }
         const mount = doc.querySelector(mountSelector) || doc.body;
@@ -44,11 +44,11 @@
         const btn = doc.createElement("button");
         btn.type = "button";
         btn.textContent = "Nạp lại tiện ích ngay";
-        btn.style.cssText = "margin-top:8px;padding:6px 12px;border-radius:6px;border:0;background:#d97706;color:#fff;font-weight:600;cursor:pointer";
+        btn.style.cssText = "margin-top:8px;padding:8px 12px;border-radius:6px;border:0;background:var(--ui-accent,#A64428);color:var(--ui-on-accent,#fff);font-weight:600;cursor:pointer";
         const hint = doc.createElement("div");
-        hint.style.cssText = "margin-top:6px;opacity:.8";
+        hint.style.cssText = "margin-top:6px";
         // No F5: background.js reinjectOpenTabs pushes the new code into open YouTube / Coursera tabs
-        hint.textContent = "Trang này sẽ tự đóng khi nạp lại. Các tab YouTube / Coursera đang mở tự nhận mã mới, không cần tải lại trang.";
+        hint.textContent = "Trang này sẽ đóng. YouTube và Coursera tự nhận bản mới, không cần tải lại trang.";
         // Safe on an unpacked install, which always has developer mode on (probe: docs/DANGER.md §3)
         btn.addEventListener("click", async () => {
             try { await chromeApi.runtime.reload(); } catch {

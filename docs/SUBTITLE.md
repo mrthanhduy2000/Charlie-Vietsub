@@ -29,7 +29,12 @@ Measure clip durations when available and estimate missing durations for the rem
 time. Reading speed and voice (readingRate, readingVoice) are independent
 of video dubbing. The reader uses the catalogue reading preset by default and
 ranks phrase boundaries with the existing prosody model before synthesis. Navigation stops the reader.
-Original mode restores the host DOM. Do not target tests, forums or submissions.
+Original mode restores the host DOM. With no host audio, retain only the
+current in-memory bookmark until the reader is unmounted. A wheel, touch or
+scroll key pauses automatic following. Retry the latest failed readingVoice or
+readingRate without restarting playback. getStatus reports readingState,
+readingPlayback and readingPosition independently of the video controls.
+ Do not target tests, forums or submissions.
 On discussionPrompt routes accept only the prompt viewer in the dedicated
 instructor slot, separate from the editor. Reuse reading narration without a
 native audio companion. Isolate prompt instructions, model and translation keys.
@@ -535,7 +540,7 @@ changes (polled once a second, never for the first track seen); `ytKhiDoiAmThanh
 
 ## Storage keys
 
-### `chrome.storage.sync` (34 settings written by `options.js` `collectSettings`, plus `originalFirst` and `uiTheme`)
+### `chrome.storage.sync` (`options.js` `collectSettings` includes `originalFirst`, with `uiTheme` saved separately)
 
 Subtitle: `subStyle` (nested object; defaults live in `subtitle-style.js`), `dualMode`,
 `perCueMode` (2.5.5: no control any more, every save writes false), `skipSameLang` (on: a video's own Vietnamese track is used as is; off: translate from
@@ -586,6 +591,12 @@ resent when unrelated fields change. Clean form controls follow storage updates;
 local until saved. Failed writes retain their dirty snapshot for a retry. Backup import freezes
 queued saves and waits for an in-flight save before replacing settings. Keep consumer real-change
 guards for migrations and old pages. The worker never returns stored secret values in its reply.
+
+The editor keeps one appearance in extension-page localStorage under
+cstPersonalAppearance. Select only the listed style keys in appearanceFrom.
+Never include API keys, preferences outside typography and backing, or content.
+Scenes, samples, zoom and player simulation are transient. Undo applies a
+field patch and drops fields superseded by an external change.
 
 ### `chrome.storage.local` (not user-editable; written by `background.js`, `youtube.js`, `content.js`)
 
