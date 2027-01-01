@@ -1,9 +1,9 @@
-# Handoff for 3.4.4
+# Handoff for 3.4.5
 
-## Coursera caption selection
-- pageTracks filters automatic Vietnamese for translation and voice when a source exists.
-- The worker checks completed Coursera lectures for missing scripts in the isolated world.
-- Verify the updated local checkout, Reload the existing extension and check live playback.
+## Coursera
+- reading.js owns untimed material. content.js shares context, messages and settings.
+- Check a cold reading, long table, audio interruption and SPA navigation after Reload.
+- Keep automatic Vietnamese out of English lectures. Verify worker recovery on both routes.
 
 ## Integrated VieNeu delivery
 - Keep the developer service, model store and Chrome profile intact. See VOICE-RELEASE.md.

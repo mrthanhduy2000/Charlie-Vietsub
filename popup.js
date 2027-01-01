@@ -165,7 +165,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const total = Number.isSafeInteger(st.tong) && st.tong > 0 ? st.tong : 0;
         const done = Number.isSafeInteger(st.xong) ? Math.max(0, Math.min(total, st.xong)) : 0;
         const hasProgress = total > 0 && (st.active || st.busy);
-        setText("nowState", hasProgress && done < total ? "Đang dịch"
+        setText("nowState", st.reading ? (st.busy ? "Đang dịch bài đọc" : st.error ? "Bài đọc dịch chưa xong" : "Bản dịch bài đọc") : hasProgress && done < total ? "Đang dịch"
             : st.busy && !total ? "Đang lấy phụ đề" : st.active ? "Đã bật phụ đề" : "Đang lồng tiếng");
         $("nowProgress").hidden = !hasProgress;
         if (hasProgress) {
@@ -188,14 +188,21 @@ document.addEventListener("DOMContentLoaded", async () => {
     function veTrangThai(st) {
         const oldVoice = pageStatus?.dub;
         pageStatus = st;
+        if (st?.reading) {
+            noun = "bài đọc";
+            liveStatusText.textContent = "Bài đọc Coursera";
+        }
         if (diagnosticsBtn) diagnosticsBtn.hidden = !st;
         translateBtn.title = st?.active ? "Dịch lại từ đầu có thể phát sinh thêm chi phí Gemini." : "";
         if (readySeq && (oldVoice?.on !== st?.dub?.on || oldVoice?.live !== st?.dub?.live)) veSanSang();
         if (st && !st.active && !st.busy) setIdleLabel(`Bắt đầu dịch ${noun}`);
         const stop = document.getElementById("stopBtn");
-        if (stop) stop.hidden = !(st && st.active);
+        if (stop) {
+            stop.hidden = !(st && st.active);
+            if (st?.reading) stop.textContent = "Về bài đọc gốc";
+        }
         const fb = document.getElementById("forgetAudio");
-        if (fb) fb.hidden = !(isYoutubeWatch || (st && st.dub && st.dub.on));
+        if (fb) fb.hidden = !!st?.reading || !(isYoutubeWatch || (st && st.dub && st.dub.on));
         const el = document.getElementById("pageStatus");
         if (!el) return;
         if (!st) { el.hidden = true; veTheDangXem(null); return; }
@@ -366,7 +373,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 const st = await docTrangThaiTrang(tab);
                 if (token !== commandSeq) return;
                 veTrangThai(st || { active: false, busy: false, dub: { on: false } });
-                showStatus("Đã tắt phụ đề tiếng Việt.", "success");
+                showStatus(st?.reading ? "Đã trở về bài đọc gốc." : "Đã tắt phụ đề tiếng Việt.", "success");
             } else showStatus("Chưa tắt được: dùng menu trên video.", "error");
         } catch (e) { showStatus("Chưa tắt được: dùng menu trên video.", "error"); }
         finally { stopBtn.disabled = false; }
@@ -570,7 +577,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             if (status !== "success" && status !== "ok") {
                 translateBtn.classList.remove("is-translating");
                 btnLabel.textContent = idleLabel;
-                if (status === "busy") showStatus("Video này đang được dịch.", "info");
+                if (status === "busy") showStatus(reply.reading ? "Charlie đang dịch bài đọc này." : "Video này đang được dịch.", "info");
                 else if (status === "error") showStatus(activationError({ message: reply.message }), "error");
                 else if (status === "failed") showStatus(reply.message || "Chưa bắt đầu dịch được: xem thông báo trên video.", "error");
                 else showStatus("Trang chưa xác nhận đã bật phụ đề. Hãy thử lại.", "error");
@@ -585,8 +592,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             translateBtn.classList.remove("is-translating");
             translateBtn.classList.add("is-success");
             idleLabel = `Dịch lại ${noun}`;
-            btnLabel.textContent = "Đã kích hoạt phụ đề!";
-            showStatus("Đang xử lý. Xem thanh tiến trình trên video.", "success");
+            btnLabel.textContent = reply.reading ? "Đã mở bài đọc" : "Đã kích hoạt phụ đề!";
+            showStatus(reply.reading ? "Xem bản dịch và bấm Nghe tiếng Việt trong bài." : "Đang xử lý. Xem thanh tiến trình trên video.", "success");
             docTrangThaiTrang(tab).then(s => {
                 if (!s || token !== commandSeq) return;
                 veTrangThai(s);

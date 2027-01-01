@@ -365,3 +365,214 @@ test("Coursera recovers a missing script once per document and ignores live or u
     assert.ok(files[0].files.includes("content.js"));
     assert.equal(page.window.__cstLecturePending, undefined);
 });
+
+// No browser, live API, downloaded content or user voice files needed.
+function readerEnv() {
+    const E = env(["reading.js"]);
+    return { ...E, R: E.S.CST_READING };
+}
+
+test("Reading routes are course-independent and exclude assessments, discussions and videos", () => {
+    const { R } = readerEnv();
+    for (const type of ["supplement", "reading", "article", "text", "lesson"]) {
+        assert.equal(R.lessonPath("/learn/new-subject/" + type + "/any/material"), true);
+    }
+    for (const type of ["quiz", "exam", "assignment", "lecture", "discussion", "home"]) {
+        assert.equal(R.lessonPath("/learn/new-subject/" + type + "/item"), false);
+    }
+    assert.equal(R.lessonPath("/learn/x/quiz/a/reading/b"), false);
+    const doc = { querySelectorAll: () => { throw Error("touched an assessment"); } };
+    assert.equal(R.find(doc, "/learn/new-course/quiz/graded"), null);
+});
+
+test("Reader preserves long English and Vietnamese passages and only retries missing units", () => {
+    const { R } = readerEnv();
+    const text = ("A mortgage payment of $1,200.50 is due. Lãi suất thực và sức mua thay đổi theo thời gian. ").repeat(32).trim();
+    for (const width of [210, 460]) {
+        const parts = R.split(text, width);
+        assert.equal(parts.join(" "), text);
+        assert.ok(parts.every(t => t.length <= width));
+    }
+    const lines = R.split(text, 460);
+    const pending = R.windows(lines, [null, "done", "done"]);
+    assert.deepEqual(plain(pending.flat()), Array.from(lines.keys()).filter(i => ![1, 2].includes(i)));
+    assert.ok(pending.every(b => b.length <= 10 && b.map(i => lines[i]).join("").length <= 1150));
+    assert.equal(R.passthrough("Kế hoạch tài chính"), true);
+    assert.equal(R.passthrough("10.25%"), true);
+    assert.equal(R.passthrough("An introduction to financial planning"), false);
+});
+
+function readerDoc() {
+    const doc = { createElement: tag => element(tag), addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [] };
+    const text = s => ({ nodeType: 3, textContent: s });
+    const element = (name, ...content) => {
+        const classes = new Set();
+        const e = {
+            ownerDocument: doc, tagName: name.toUpperCase(), nodeType: 1, childNodes: [], dataset: {}, isConnected: true,
+            classList: { add: x => classes.add(x), remove: x => classes.delete(x), toggle: (x, yes) => yes ? classes.add(x) : classes.delete(x) },
+            style: { getPropertyValue: () => "", getPropertyPriority: () => "", setProperty() {}, removeProperty() {} },
+            setAttribute(k, v) { this[k] = v; }, getAttribute(k) { return this[k]; }, hasAttribute(k) { return !!this[k]; },
+            matches(sel) { return sel.split(",").includes(name) || (sel === "a[href]" && name === "a"); },
+            querySelectorAll(sel) { return this.childNodes.filter(x => x.nodeType === 1).flatMap(x =>
+                [...(x.matches(sel) ? [x] : []), ...x.querySelectorAll(sel)]); },
+            querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+            append(...nodes) { this.childNodes.push(...nodes); }, before(host) { this.host = host; },
+            attachShadow() { return this.shadow = element("shadow"); },
+            remove() { this.isConnected = false; }, addEventListener(k, fn) { this[k] = fn; },
+            get textContent() { return this.childNodes.map(n => n.textContent).join(""); },
+            set textContent(s) { this.childNodes = [text(s)]; }
+        };
+        e.append(...content.map(x => typeof x === "string" ? text(x) : x));
+        return e;
+    };
+    return { doc, element };
+}
+
+test("Reader extracts nested lists and table cells once and keeps safe original links", () => {
+    const { R } = readerEnv(), { doc, element: el } = readerDoc();
+    const link = Object.assign(el("a", "guide"), { href: "https://example.org/guide" });
+    const bad = Object.assign(el("a", "example"), { href: "javascript:void(0)" });
+    const source = el("div", el("h1", "Planning"), el("p", "Your ", link, " and ", bad),
+        el("ul", el("li", "First", el("ul", el("li", "Second")))),
+        el("table", el("tr", el("th", "Goal"), el("td", el("p", "Save money")))),
+        el("button", "Mark complete"), el("script", "no"));
+    const view = el("article");
+    const { rows } = R.build(doc, source, view);
+    assert.deepEqual(plain(rows.map(x => x.text)), ["Planning", "Your guide and example", "First", "Second", "Goal", "Save money"]);
+    assert.equal(view.querySelectorAll("table").length, 1);
+    assert.deepEqual(view.querySelectorAll("a").map(x => x.href), [link.href]);
+    assert.equal(source.querySelector("button").textContent, "Mark complete");
+});
+
+test("A reading starts with no audio element, switches modes without rebilling and retires late replies", async () => {
+    const { R, S } = readerEnv(), { element: el } = readerDoc();
+    S.removeEventListener = () => {};
+    const source = el("div", el("p", "Financial decisions"), el("p", "Kế hoạch cá nhân"));
+    const initial = source.textContent;
+    let calls = 0, reply;
+    const reader = R.mount(source, {
+        title: () => "Title", auto: () => true, dual: () => false, dead: () => false,
+        session: async s => s, translate: async () => { calls++; return new Promise(resolve => { reply = resolve; }); },
+        explain: e => e.message
+    });
+    await new Promise(setImmediate);
+    assert.equal(reader.status().busy, true);
+    assert.equal(source.hidden, true);
+    reader.select("dual");
+    assert.equal(calls, 1);
+    reader.select("original");
+    reply({ translations: ["late"] });
+    await new Promise(setImmediate);
+    assert.equal(source.hidden, false);
+    assert.doesNotMatch(source.host.shadow.textContent, /late$/);
+    assert.equal(reader.status().xong, 1);
+    reader.select("vi");
+    await new Promise(setImmediate);
+    reply({ translations: ["Quyết định ¦ tài chính"], model: "test" });
+    await new Promise(setImmediate);
+    assert.equal(reader.status().xong, 2);
+    assert.match(source.host.shadow.textContent, /Quyết định tài chính/);
+    reader.select("original");
+    reader.select("dual");
+    assert.equal(calls, 2);
+    reader.dispose();
+    assert.equal(source.textContent, initial);
+    assert.equal(source.host.isConnected, false);
+});
+
+test("Reading narration cancels a pending take, pauses native playback and ignores stale audio", async () => {
+    const { R, S } = readerEnv();
+    let paused = 0, made = 0, resolve, cancelled = 0;
+    S.CST_DUB_PLAN = { adaptForSpeech: s => s };
+    S.CST_DUB_SPEECH = { vieneuText: s => s };
+    S.Audio = class { constructor() { made++; } };
+    S.CST_DUB_AUDIO = { base64ToBytes: () => [] };
+    S.Blob = Blob;
+    const voice = R.narrator({ rows: [{ value: "Xin chào" }], live: () => true, notify() {},
+        media: () => [{ pause() { paused++; } }], settings: async () => ({}),
+        send: async req => {
+            if (req.action === "ttsAbort") { cancelled++; return {}; }
+            return new Promise(r => { resolve = r; });
+        } });
+    voice.toggle();
+    await new Promise(setImmediate);
+    voice.stop();
+    resolve({ audio: "AA==" });
+    await new Promise(setImmediate);
+    assert.deepEqual([paused, made, cancelled, voice.state], [1, 0, 1, "idle"]);
+});
+
+test("Reading requests never fall through to a free endpoint when Gemini is unavailable", async () => {
+    const { sandbox } = require("./bg-env.js").bgEnv();
+    const res = await sandbox.translateUnitMiss({ reading: true }, ["An example"], { useAi: false }, "cheap", {}, { allowed: true });
+    assert.equal(res.ok, false);
+    assert.match(res.error, /Gemini/);
+});
+
+test("Readings use independent prose instructions and do not collide with subtitle cache entries", async () => {
+    const { sandbox } = require("./bg-env.js").bgEnv();
+    const req = { sentences: ["Balance"], context: {} };
+    const reading = { ...req, reading: true };
+    assert.match(sandbox.buildUnitPrompt(reading).sys, /ô bảng riêng/);
+    assert.doesNotMatch(sandbox.buildUnitPrompt(req).sys, /ô bảng riêng/);
+    assert.notEqual(await sandbox.unitCacheKey(req, "same"), await sandbox.unitCacheKey(reading, "same"));
+});
+
+test("Reader button routes real course units through the configured translation bridge", async () => {
+    const { S, call } = readerEnv(), { element: el } = readerDoc();
+    S.location.pathname = "/learn/another-subject/supplement/unit/reading";
+    S.location.href = "https://www.coursera.org" + S.location.pathname;
+    const source = el("div", el("p", "This course provides an introduction to personal financial planning."));
+    source.closest = () => null;
+    S.document.querySelectorAll = sel => sel.includes("cml-viewer") ? [source] : [];
+    S.removeEventListener = () => {};
+    const calls = [];
+    S.chrome.runtime.sendMessage = (m, cb) => {
+        if (m.action === "translateUnit") calls.push(m);
+        cb?.({ ok: true, fromCache: true, engine: "gemini", translations: ["Khóa học giới thiệu về lập kế hoạch tài chính cá nhân."] });
+    };
+    call("state.autoTranslate = false; startCourseReader(); signalCourseReady()");
+    const result = await call('translateFromPopup({dualMode: true}, "coursera")');
+    await new Promise(setImmediate);
+    assert.equal(result.status, "success");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].reading, true);
+    assert.equal(calls[0].source[0], source.textContent);
+    assert.equal(call("courseReader.get().status().xong"), 1);
+    call("courseReader.dispose()");
+});
+
+test("VieNeu narration preloads just the next chunk, pauses and resumes without repeating requests", async () => {
+    const { R, S } = readerEnv();
+    const audio = [], requests = [];
+    S.CST_DUB_PLAN = { adaptForSpeech: s => s };
+    S.CST_DUB_SPEECH = { vieneuText: s => s };
+    S.Audio = class {
+        constructor() { audio.push(this); }
+        pause() { this.paused = true; }
+        async play() { this.paused = false; }
+        removeAttribute() {}
+        load() {}
+    };
+    S.Blob = Blob;
+    S.CST_DUB_AUDIO = { base64ToBytes: () => new Uint8Array(4) };
+    const voice = R.narrator({ rows: ["Một", "Hai", "Ba"].map(value => ({ value })), live: () => true, notify() {},
+        media: () => [], settings: async () => ({ dubLocalVoice: "test", dubVolume: 0.6 }),
+        send: async req => { requests.push(req); return { audio: "AA==" }; } });
+    voice.toggle();
+    await new Promise(setImmediate);
+    assert.equal(voice.state, "playing");
+    assert.deepEqual(requests.map(r => r.text), ["Một", "Hai"]);
+    assert.equal(requests[0].voice, "test");
+    assert.equal(audio[0].volume, 0.6);
+    voice.toggle();
+    assert.equal(audio[0].paused, true);
+    voice.toggle();
+    assert.equal(audio[0].paused, false);
+    audio[0].onended();
+    await new Promise(setImmediate);
+    assert.equal(voice.index, 1);
+    assert.deepEqual(requests.map(r => r.text), ["Một", "Hai", "Ba"]);
+    voice.stop();
+    assert.equal(audio[1].paused, true);
+});

@@ -8,6 +8,15 @@ Line numbers drift. Grep the function name.
 API directly. `content.js` owns Coursera and the shared toast layer; `youtube.js` owns YouTube and
 runs in the same world, reading `content.js`'s `state` and `CST_UI` directly (not via messages).
 
+## Untimed course readings (reading.js)
+
+The article reader discovers stable CML or article content on supported reading routes.
+It uses the common context session, budget and unit cache. Reading requests stop at
+Gemini errors instead of falling back to a third-party translator. Never derive cue
+timing from a page audio duration. VieNeu reads complete text in document order,
+keeping at most one next clip. Native play, navigation and disposal stop the reader.
+Original mode restores the host DOM. Do not target tests, forums or submissions.
+
 ## Coursera flow (`content.js`)
 
 `init` -> `courseraAutoTranslate` (if enabled) -> `enableTranslation`:
