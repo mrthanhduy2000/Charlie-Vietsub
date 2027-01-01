@@ -394,6 +394,7 @@
 
     const api = {
         voiceLabel, PAID_TTS,
+        DISCUSSION_MODEL: "gemini-3.1-flash-lite",
         TRANSLATION_MODELS, TTS_MODELS, LOCAL_TTS, DEFAULT_MODELS, RETIRED_MODELS, MODELS_VERSION, AUTO, AUTO_CANDIDATES, AUDIO_TOKENS_PER_SEC,
         findModel, modelLabel, costRank, thinkingLevelFor, modelChain, migrateModelSettings, afterShutdown, liveModel,
         estimateTextCost, estimateTtsCost, BUDGET_DEFAULTS, priceOf, PRICE_UNKNOWN, PRICES_CHECKED, PRICING_URL,

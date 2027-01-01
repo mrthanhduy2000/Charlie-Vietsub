@@ -5,7 +5,8 @@
     const block = "h1,h2,h3,h4,h5,h6,p,li,th,td,blockquote,figcaption,caption,dt,dd";
     const skip = "script,style,button,form,textarea,input,select,nav,aside,[hidden],[aria-hidden=true],[contenteditable=true],[role=button],svg";
     const clean = s => String(s || "").replace(/\s+/gu, " ").trim();
-    const lessonPath = path => /\/(?:supplement|reading|article|text|lesson)\/[^/]+/i.test(path)
+    const isPrompt = path => /\/discussionPrompt\/[^/]+/i.test(path);
+    const lessonPath = path => (isPrompt(path) || /\/(?:supplement|reading|article|text|lesson)\/[^/]+/i.test(path))
         && !/\/(?:quiz|exam|assignment|discussion|peer-review|lecture|gradedLti|practice)(?:\/|$)/i.test(path);
     // Coursera can start its audio before the article, translations or main
     // content script exist. Register once in the isolated world at document_start.
@@ -19,7 +20,7 @@
                 requestedUntil = 0;
                 allowed = null;
             }
-            return lessonPath(route) && enabled();
+            return lessonPath(route) && !isPrompt(route) && enabled();
         }
         function intent(e) {
             if (!e.isTrusted || !refresh()) return;
@@ -73,8 +74,26 @@
         }).catch(() => {});
     }
 
+    // Only the dedicated instructor slot is eligible. Replies are also CML,
+    // sometimes longer than the prompt, so never rank viewers on this route.
+    function promptSource(doc) {
+        const selector = '[data-testid="DiscussionPrompt"],.discussion-prompt-content .rc-DiscussionPrompt';
+        const excluded = skip + ',[role=dialog],[role=textbox],[role=feed],[role=article],form,[data-testid*=reply i],[data-testid*=comment i],[data-testid*=post i]';
+        for (const box of doc.querySelectorAll(selector)) {
+            const viewers = box.querySelectorAll(':scope > div > span > .rc-CML > [data-testid="cml-viewer"],:scope > .rc-CML > [data-testid="cml-viewer"],:scope > [data-testid="cml-viewer"]');
+            if (viewers.length !== 1) continue;
+            const source = viewers[0];
+            if (source.closest(excluded) || source.querySelector('form,textarea,input,select,button,[contenteditable=true],[role=textbox],[role=feed],[role=article],video,audio')) continue;
+            const editor = box.querySelector('[role=textbox],textarea,[contenteditable=true]');
+            if (editor && !(source.compareDocumentPosition(editor) & 4)) continue;
+            if (source.querySelector(block) && clean(source.textContent)) return source;
+        }
+        return null;
+    }
+
     function find(doc, path) {
         if (!lessonPath(path)) return null;
+        if (isPrompt(path)) return promptSource(doc);
         const candidates = [...doc.querySelectorAll('[data-testid="cml-viewer"]')];
         if (!candidates.length) candidates.push(...doc.querySelectorAll("main article,article[role=article],[data-testid=reading-content]"));
         return candidates.filter(el => !el.closest(skip + ",[role=dialog],header,footer")
@@ -604,6 +623,7 @@
                 return !small || !link || !clean(link.textContent) || svg.closest("figure") || svg.hasAttribute("aria-label");
             });
         const sync = companion(() => {
+            if (isPrompt(path)) return null;
             const players = doc.querySelectorAll('[data-testid="audio-player"] audio');
             if (players.length === 1) return players[0];
             const candidates = doc.querySelectorAll("audio");
@@ -946,5 +966,5 @@
             dispose() { clearInterval(timer); clear(); guard?.dispose(); }
         };
     }
-    root.CST_READING = { protect, watch, mount, find, lessonPath, build, split, windows, narrator, passthrough, timeline, companion, speechChunks, readingScript };
+    root.CST_READING = { protect, watch, mount, find, lessonPath, isPrompt, build, split, windows, narrator, passthrough, timeline, companion, speechChunks, readingScript };
 })(globalThis);

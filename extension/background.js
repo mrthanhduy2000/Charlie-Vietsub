@@ -519,6 +519,9 @@ function buildUnitPrompt(req) {
         "Mỗi mục là một tiêu đề, một đoạn văn, một phần của câu dài, một mục danh sách hoặc một ô bảng riêng. Giữ đúng vị trí của từng mục. Không chuyển từ hay ý giữa các mục. Mỗi mục phải có bản dịch đầy đủ, không tóm tắt, không giải bài tập và không tự thêm lời giải thích.",
         "Giữ đúng tên riêng, thuật ngữ, mã, địa chỉ, số liệu, đơn vị, tỷ lệ, điều kiện và phủ định. Dùng ngữ cảnh để hiểu nghĩa, chỉ dịch nội dung trong [CẦN DỊCH]."
     ].join("\n") : UNIT_SYSTEM_PROMPT];
+    if (req.reading && req.discussionPrompt) {
+        sys.push("Đây là đề thảo luận của giảng viên dành cho người học. Dùng cách xưng hô tự nhiên, thân thiện. Dịch đúng ý câu hỏi, lời mời và hướng dẫn thao tác. Phân biệt rõ phần tự chọn, gợi ý và yêu cầu bắt buộc. Giữ nguyên ngôi của ví dụ. Không trả lời thay học viên, không tự giới thiệu, không bịa thông tin cá nhân.");
+    }
     const placeholders = req.placeholders || [];
     if (placeholders.length) {
         sys.push(`Mã giữ chỗ thuật ngữ phải giữ nguyên, mỗi mã đúng một lần, đặt đúng vị trí ngữ pháp, không tạo mã khác. Nghĩa (để hiểu, không viết ra): ${placeholders.map(p => `[[__T${p.id}__]] = ${p.term}`).join("; ")}.`);
@@ -949,7 +952,7 @@ async function unitCacheKey(req, model, legacy) {
     const src = !legacy && Array.isArray(req.source) && req.source.length === (req.sentences || []).length ? req.source : req.sentences;
     return CST_CACHE.hashKey([
         "tr", TR_PROMPT_VERSION, "en", "vi", model,
-        ...(req.reading ? ["reading-v1"] : []),
+        ...(req.reading ? [req.discussionPrompt ? "discussion-prompt-v1" : "reading-v1"] : []),
         (src || []).map(N),
         ...(legacy ? [(req.placeholders || []).map(p => p.term)] : (req.protectFp ? ["gl:" + req.protectFp] : [])),
         ...(req.deferredGlossary?.length ? ['deferred:' + [...req.deferredGlossary].sort().join(',')] : []),
@@ -1017,6 +1020,15 @@ function usableUnit(hit, sources) {
     return hit;
 }
 
+// The same selection applies to cache hits, first drafts and refinements.
+function unitModels(request, tier, cfg, unavailable) {
+    if (request.reading && request.discussionPrompt) {
+        const id = COST.DISCUSSION_MODEL;
+        return unavailable(id) || COST.afterShutdown(id) ? [] : [id];
+    }
+    return COST.modelChain(tier, cfg, cfg.costMode, unavailable);
+}
+
 async function handleTranslateUnit(request) {
     const epoch = translationEpoch, sequence = ++unitSequence;
     const sentences = (request.sentences || []).map(s => String(s || "").trim());
@@ -1028,7 +1040,7 @@ async function handleTranslateUnit(request) {
     // Vượt ngân sách: không nâng cấp lên model mạnh (vẫn dịch bằng model rẻ)
     const tier = request.tier === "strong" && budget.allowed ? "strong" : "cheap";
     const unavailable = await isUnavailableFn(cfg.geminiApiKey);
-    const chain = COST.modelChain(tier, cfg, cfg.costMode, unavailable);
+    const chain = unitModels(request, tier, cfg, unavailable);
     const source = Array.isArray(request.source) && request.source.length === sentences.length ? request.source.map(x => String(x || "").trim()) : null;
     const req = { ...request, epoch, sequence, sentences, ...(source ? { source } : {}) };
     // 1-2. CACHE (RAM -> IndexedDB) theo ĐÚNG model sẽ được gọi (model đầu chuỗi, đã bỏ
@@ -1150,7 +1162,7 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
         const tried = new Set();
         for (let guard = 0; guard < 6; guard++) {
             const unavailable = await isUnavailableFn(cfg.geminiApiKey);
-            const model = COST.modelChain(tier, cfg, cfg.costMode, unavailable).find(m => !tried.has(m));
+            const model = unitModels(request, tier, cfg, unavailable).find(m => !tried.has(m));
             if (!model) break;
             tried.add(model);
             if (!firstTried) firstTried = model;
@@ -1204,7 +1216,7 @@ async function translateUnitMiss(request, sentences, cfg, tier, meta, budget) {
         // Never silently send a course reading to a free translation endpoint.
         const reason = request.reading && (budget.strict && !budget.allowed || budget.runaway)
             ? "Đã chạm ngân sách Gemini cho bài đọc." : aiFailedReason;
-        return { ok: false, error: reason || "Không dịch lại được" };
+        return { ok: false, error: reason || (request.discussionPrompt ? "Gemini 3.1 Flash-Lite chưa khả dụng để dịch đề thảo luận." : "Không dịch lại được") };
     }
 
     // Dự phòng: Google Translate (không ngữ cảnh). Không lưu bền vững để lần sau còn thử lại Gemini.
@@ -2413,7 +2425,7 @@ async function ensureCourseraLecture(tabId, change, tab) {
     if (tab?.discarded || tab?.status !== "complete" || !(change.status === "complete" || change.url)) return;
     const url = tab.url;
     if (pageKind(url) !== "coursera" || !/^https?:$/.test(new URL(url).protocol)
-        || !/\/(?:lecture|supplement|reading|article|text|lesson)\/[^/]+/i.test(new URL(url).pathname)) return;
+        || !/\/(?:lecture|supplement|reading|article|text|lesson|discussionPrompt)\/[^/]+/i.test(new URL(url).pathname)) return;
     const group = chrome.runtime.getManifest().content_scripts?.find(g =>
         g.world !== "MAIN" && !g.all_frames && g.js?.includes("content.js") &&
         g.matches?.some(pattern => pattern.includes("coursera.org")));

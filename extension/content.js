@@ -873,6 +873,7 @@ async function requestUnit(req, opts = {}) {
     const msg = {
         action: "translateUnit",
         ...(req.reading ? { reading: true } : {}),
+        ...(req.discussionPrompt ? { discussionPrompt: true } : {}),
         sentences: prot.texts,
         source: req.sentences,
         protectFp: state.glossaryFp,
@@ -1015,6 +1016,7 @@ async function refineUnit(req, first, quality, plan) {
 async function translateWindow(session, idxs, opts = {}) {
     const req = session.buildRequest(idxs);
     if (session.reading) req.reading = true;
+    if (session.discussionPrompt) req.discussionPrompt = true;
     req.isCurrent = session.isCurrent;
     req.sourceLang = session.sourceLang || session.meta?.lang;
     if (session.noCache) req.noCache = true;
@@ -3190,6 +3192,7 @@ function startCourseReader() {
             session.isCurrent = current;
             session.noCache = fresh;
             session.reading = true;
+            session.discussionPrompt = !!window.CST_READING?.isPrompt?.(location.pathname);
             return session;
         },
         translate: (session, ids) => translateWindow(session, ids, { realtime: false })
