@@ -285,3 +285,83 @@ test("native fullscreen cue roles swap color, size and weight with the order", (
     assert.match(main, /font-weight: 700 !important/);
     assert.match(secondary, /font-size: 0\.80em !important/);
 });
+
+test("Coursera translates from English when the only Vietnamese option is automatic", async () => {
+    const E = env();
+    const en = { kind: "captions", srclang: "en", label: "English", track: { mode: "showing", cues: [{ text: "Welcome to this course on financial planning." }] } };
+    const vi = { kind: "captions", srclang: "vi", label: "Tiếng Việt (tự động)" };
+    E.S.document.getElementsByTagName = () => [vi, en];
+    E.call("state.skipSameLang = true; state.autoTranslate = true; state.dubEnabled = true");
+    for (const label of ["Tiếng Việt (tự động)", "Vietnamese (Auto)", "Vietnamese (auto-translated)", "Tiếng Việt (TỰ ĐỘNG)".normalize("NFD")]) {
+        vi.label = label;
+        assert.equal(E.call("pickBestTrack().track"), en);
+        assert.equal(E.call("csViVoiceSource()"), null);
+    }
+    E.call("enableTranslation = async () => { window.started = true; }; waitForCues = async track => track.cues");
+    const decision = await E.call("courseraAutoTranslateNow()");
+    assert.equal(decision.action, "translate");
+    assert.equal(E.S.started, true);
+});
+
+test("Coursera preserves manual Vietnamese, the sole language and player boundaries", () => {
+    const E = env();
+    const vi = { kind: "captions", srclang: "vi-VN", label: "Tiếng Việt (tự động)" };
+    const human = { ...vi, label: "Tiếng Việt" };
+    const en = { kind: "subtitles", srclang: "en", label: "English" };
+    const tracks = [vi, human, en];
+    E.S.document.getElementsByTagName = () => tracks;
+    E.call("state.skipSameLang = true");
+    assert.equal(E.call("pickBestTrack().track"), human);
+    assert.equal(E.call("csViVoiceSource().track"), human);
+    E.call("state.skipSameLang = false");
+    assert.equal(E.call("pickBestTrack().track"), en);
+    E.call("state.skipSameLang = true");
+    tracks.splice(1, 1);
+    tracks.push({ ...en, kind: "chapters" });
+    E.S.document.querySelector = () => ({ contains: t => t !== en });
+    assert.equal(E.call("pickBestTrack().track"), vi);
+    assert.equal(E.call("pickBestTrack().alreadyVietnamese"), true);
+});
+
+test("Generic sites retain their existing Vietnamese track policy", () => {
+    const E = env();
+    const vi = { kind: "captions", srclang: "vi", label: "Tiếng Việt (tự động)" };
+    E.S.document.getElementsByTagName = () => [vi, { kind: "captions", srclang: "en" }];
+    E.S.location.href = "https://example.com/video";
+    E.S.location.hostname = "example.com";
+    E.call("csVideo = () => ({ contains: () => true }); state.skipSameLang = true");
+    assert.equal(E.call("pickBestTrack().track"), vi);
+});
+
+test("Coursera recovers a missing script once per document and ignores live or unrelated pages", async () => {
+    const { sandbox } = require("./bg-env.js").bgEnv();
+    const url = "https://www.coursera.org/learn/course/lecture/lesson/title";
+    const page = { location: { href: url }, document: { readyState: "complete" }, window: {} };
+    const scripts = [];
+    sandbox.chrome.scripting.executeScript = async o => {
+        scripts.push(o);
+        if (!o.func) return [];
+        const result = vm.runInNewContext("(" + o.func + ")(...args)", { ...page, args: o.args || [] });
+        return [{ result, documentId: "current" }];
+    };
+    const run = (href = url, change = { status: "complete" }, props = {}) =>
+        sandbox.ensureCourseraLecture(7, change, { status: "complete", url: href, ...props });
+    await run("https://www.coursera.org/learn/course/home");
+    await run("https://fakecoursera.org/lecture/id");
+    await run(url, { audible: true });
+    await run(url, { url }, { status: "loading" });
+    await run(url, { url }, { discarded: true });
+    assert.equal(scripts.length, 0);
+    await run(url + "-stale");
+    page.window.CST_UI = {};
+    await run();
+    assert.equal(scripts.filter(s => s.files).length, 0);
+    delete page.window.CST_UI;
+    await Promise.all([run(), run(url, { url })]);
+    const files = scripts.filter(s => s.files);
+    assert.equal(files.length, 1);
+    assert.deepEqual(plain(files[0].target), { tabId: 7, documentIds: ["current"] });
+    assert.equal(files[0].world, "ISOLATED");
+    assert.ok(files[0].files.includes("content.js"));
+    assert.equal(page.window.__cstLecturePending, undefined);
+});

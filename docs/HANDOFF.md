@@ -1,23 +1,22 @@
-# Handoff for 3.4.3
+# Handoff for 3.4.4
+
+## Coursera caption selection
+- pageTracks filters automatic Vietnamese for translation and voice when a source exists.
+- The worker checks completed Coursera lectures for missing scripts in the isolated world.
+- Verify the updated local checkout, Reload the existing extension and check live playback.
 
 ## Integrated VieNeu delivery
-- Source is in Charlie-Vietsub/VieNeu-TTS. The old repository is archived.
-  Keep the developer's service, model store, Chrome profile and paths intact.
-- See VOICE-RELEASE.md for exported ONNX files, catalog and uv.lock changes.
-  Publish only reviewed release exports. Never ship training data, user audio or caches.
-- The two supported managed platforms use a private slot for changed models,
-  dependencies and code. The original interpreter remains the updater and fallback.
+- Keep the developer service, model store and Chrome profile intact. See VOICE-RELEASE.md.
+  No training data, user audio or caches. Keep the 16 verified assets and 25 presets.
+- Stage via vieneu/runtime-v2 for older updaters. Test fresh and same-version recovery
+  on Mac and Windows. Preserve private slots and the original fallback interpreter.
   See tools/dichphude-update.py, tools/voice-environment.py and tools/vieneu-pin.py.
-- Stage the 16-file model via vieneu/runtime-v2 so older updaters can upgrade
-  first. Test both same-version recovery and fresh installers on Mac and Windows.
-- All 16 assets and 25 presets match upstream. The customizations are runtime
-  code, pronunciation, pacing and memory optimizations. Apple Silicon shared
-  prepack is opt-in. Rebuild and reverify its ABI and hashes before any change.
-- Run npm test, npm run compare and tests/charlie-voice-runtime.py in the voice
-  environment. Test live voice on separate loopback ports. Keep auto and full speech.
-- Push main and verify release CI including Windows and Apple Silicon environment
-  replacement. If GitHub cannot allocate a runner, retry the affected job for
-  the same candidate. Never bypass failing checks or overwrite existing assets.
+- Keep shared prepack opt-in. Reverify Apple Silicon ABI and hashes after changes.
+- Run npm test, npm run compare, tests/charlie-voice-runtime.py and isolated
+  loopback voice tests. Preserve auto and full speech. Check release CI on both
+  platforms and retry runner allocation failures without bypassing checks.
+- Three records from the older Chrome baseline are no longer available. Check
+  the existing 0.32 s gap against unchanged inputs before any baseline update.
 
 ## Open validation from 3.3.7
 - Check fast toggles, navigation, ads, seek and cold/warm playback in real Chrome.

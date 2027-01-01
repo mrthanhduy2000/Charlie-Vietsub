@@ -12,7 +12,7 @@ runs in the same world, reading `content.js`'s `state` and `CST_UI` directly (no
 
 `init` -> `courseraAutoTranslate` (if enabled) -> `enableTranslation`:
 
-1. Read the VTT track from the player.
+1. Read the VTT track from the player. On Coursera, pageTracks scopes captions to the active video and excludes Vietnamese labelled automatic when another source language exists. Unmarked Vietnamese still follows skipSameLang. The voice and translation use the same list. The worker checks completed lecture documents for a missing isolated script and recovers using the manifest files pinned to the inspected document ID.
 2. `protectGlossary` wraps terms that must survive translation; `rebuildGlossaryRegex` builds the
    matcher from `glossary.js` plus the user's own keep-list. A term with an entry in its group's
    `vi` map (from `GLOSSARY_VI`, 1.8.5) is restored as that Vietnamese, not the English
