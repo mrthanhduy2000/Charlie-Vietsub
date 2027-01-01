@@ -1209,7 +1209,23 @@ function trackWrap(tt) {
 
 function pageTracks() {
     const els = Array.from(document.getElementsByTagName("track"));
-    if (getCurrentSite() !== "generic") return els;          // Coursera: exactly as before
+    if (getCurrentSite() === "coursera") {
+        // Only consider captions on the current lecture. A track on a preview, or a
+        // chapter marker, must not make a Vietnamese-only lecture look multilingual.
+        const video = csVideo();
+        const captions = els.filter(t => (!video?.contains || video.contains(t))
+            && /^(?:captions|subtitles)?$/i.test(t.kind || ""));
+        const isVi = t => /^vi(?:[-_]|$)/i.test(t.srclang || "");
+        const autoVi = t => isVi(t) && /(?:tự\s*động|\bauto(?:matic(?:ally)?|generated)?\b|\bmachine[- ]translated\b)/iu
+            .test((t.label || "").normalize("NFC"));
+        // Keep unmarked Vietnamese ahead of automatic duplicates for voice too.
+        // Never drop the only language available, or translate Vietnamese into itself.
+        const hasSource = captions.some(t => !isVi(t) && t.srclang && !/^(?:und|zxx)$/i.test(t.srclang));
+        const preferred = captions.filter(t => !autoVi(t));
+        if (hasSource || preferred.some(isVi)) return preferred;
+        return captions;
+    }
+    if (getCurrentSite() !== "generic") return els;
     const v = csVideo();
     if (!v) return [];
     const own = els.filter(t => v.contains(t));

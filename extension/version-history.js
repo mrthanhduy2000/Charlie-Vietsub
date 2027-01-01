@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.4.4", luc: "01/01/2027", ten: "Dịch từ phụ đề gốc khi Coursera chỉ có bản Việt tự động",
+            y: [
+                "Khi bài giảng có phụ đề nguồn và bản tiếng Việt được Coursera đánh dấu là tự động, Charlie dịch từ phụ đề nguồn và dùng bản dịch của mình để lồng tiếng.",
+                "Nếu có bản tiếng Việt không gắn nhãn tự động, Charlie vẫn tôn trọng tùy chọn dùng phụ đề có sẵn.",
+                "Nếu Chrome chưa nạp Charlie khi mở bài giảng Coursera, tiện ích tự kiểm tra và nạp lại trong chính trang đó."
+            ]
+        },
+        {
             v: "3.4.3", luc: "31/12/2026", ten: "Bổ sung bộ mã hóa giọng mẫu và tùy chọn tiết kiệm RAM",
             y: [
                 "Bộ cài chứa đủ 16 tệp của mô hình, bao gồm bộ mã hóa giọng mẫu dùng ngoại tuyến. Charlie giữ nguyên 25 giọng cùng các điều chỉnh về phát âm, ngắt nghỉ và tốc độ.",

@@ -2397,6 +2397,41 @@ function pageKind(url) {
     } catch (e) { /* bỏ qua */ }
     return "";
 }
+// Chrome can omit the declarative scripts on a lecture even though a popup
+// injection works. Check the isolated world only after load or SPA navigation.
+// Pin recovery to that exact document so a navigation cannot target another site.
+async function ensureCourseraLecture(tabId, change, tab) {
+    if (tab?.discarded || tab?.status !== "complete" || !(change.status === "complete" || change.url)) return;
+    const url = tab.url;
+    if (pageKind(url) !== "coursera" || !/^https?:$/.test(new URL(url).protocol)
+        || !/\/lecture\/[^/]+/.test(new URL(url).pathname)) return;
+    const group = chrome.runtime.getManifest().content_scripts?.find(g =>
+        g.world !== "MAIN" && !g.all_frames && g.js?.includes("content.js") &&
+        g.matches?.some(pattern => pattern.includes("coursera.org")));
+    if (!group) return;
+    const [probe] = await chrome.scripting.executeScript({
+        target: { tabId }, world: "ISOLATED", args: [url],
+        func: expected => {
+            if (location.href !== expected || document.readyState !== "complete"
+                || window.CST_UI || window.__cstLecturePending) return false;
+            window.__cstLecturePending = true;
+            return true;
+        }
+    });
+    if (!probe?.result || !probe.documentId) return;
+    const target = { tabId, documentIds: [probe.documentId] };
+    try {
+        await chrome.scripting.executeScript({ target, world: "ISOLATED", files: group.js });
+    } finally {
+        await chrome.scripting.executeScript({ target, world: "ISOLATED",
+            func: () => { delete window.__cstLecturePending; } });
+    }
+}
+chrome.tabs?.onUpdated?.addListener((tabId, change, tab) => {
+    // The tab can close, navigate or lose site access between the checks.
+    ensureCourseraLecture(tabId, change, tab).catch(() => {});
+});
+
 async function reinjectOpenTabs() {
     if (!chrome.scripting || !chrome.tabs || !chrome.tabs.query) return 0;
     const groups = (chrome.runtime.getManifest().content_scripts || []);
