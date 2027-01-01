@@ -621,8 +621,62 @@
         return samples.slice(Math.max(0, Math.floor(start * sr)), Math.min(samples.length, Math.ceil(end * sr)));
     }
 
+    // Waveform similarity overlap-add for mono speech. Absolute synthesis
+    // positions prevent rounding drift. Search within roughly one pitch
+    // period, first at 8 kHz, then at native resolution around the winner.
+    // Never resample the voice: vowels and Vietnamese tones keep their pitch.
+    function speechTempo(samples, sr, rate) {
+        if (rate === 1 || !Number.isFinite(rate) || rate < .75 || rate > 2 ||
+            !Number.isFinite(sr) || sr < 4000 || sr > 192000 || samples.length < sr * .08) return samples;
+        const length = Math.round(samples.length / rate);
+        const hop = Math.round(sr * .014), overlap = Math.round(sr * .012);
+        const radius = Math.round(sr * .006), stride = Math.max(1, Math.round(sr / 8000));
+        const out = new Float32Array(length);
+        const mix = new Float32Array(overlap);
+        for (let i = 0; i < overlap; i++) mix[i] = .5 - .5 * Math.cos(Math.PI * i / (overlap - 1));
+        out.set(samples.subarray(0, hop + overlap));
+        let previous = 0;
+        for (let pos = hop; pos + overlap < length; pos += hop) {
+            const size = Math.min(hop + overlap, length - pos);
+            const target = Math.round(pos * rate);
+            const lo = Math.max(previous + 1, target - radius);
+            const hi = Math.min(samples.length - size, target + radius);
+            let match = Math.min(hi, target);
+            function search(left, right, step, skip) {
+                let high = -Infinity, energy = 0;
+                for (let i = 0; i < overlap; i += skip) energy += out[pos + i] ** 2;
+                if (energy < 1e-8) return;
+                for (let start = left; start <= right; start += step) {
+                    let dot = 0, power = 0;
+                    for (let i = 0; i < overlap; i += skip) {
+                        const b = samples[start + i];
+                        dot += out[pos + i] * b;
+                        power += b * b;
+                    }
+                    // Penalize level mismatches and large offsets. The latter
+                    // keeps sibilants moving instead of looping a noise frame.
+                    const score = 2 * dot / (energy + power) - .12 * ((start - target) / radius) ** 2;
+                    if (score > high) { match = start; high = score; }
+                }
+            }
+            if (pos + size === length) match = samples.length - size;
+            else if (lo < hi) {
+                search(lo, hi, stride, stride);
+                if (stride > 1) search(Math.max(lo, match - stride), Math.min(hi, match + stride), 1, 1);
+            }
+            for (let i = 0; i < overlap; i++) {
+                const a = out[pos + i];
+                out[pos + i] = a + mix[i] * (samples[match + i] - a);
+            }
+            out.set(samples.subarray(match + overlap, match + size), pos + overlap);
+            previous = match;
+            if (pos + size === length) break;
+        }
+        return out;
+    }
+
     const api = {
-        base64ToBytes, pcm16leToFloat, decodeWav, encodeWav, analyze, findSilences, trimSilence,
+        speechTempo, base64ToBytes, pcm16leToFloat, decodeWav, encodeWav, analyze, findSilences, trimSilence,
         normalize, fade, edgeJump, prepareSpeech, compressPauses, splitBySilence, slice, dbToLin, linToDb,
         shrinkSilences, alignStops, shapePauses, denoise, fft,
         highPass, cleanTake, startsVoiced

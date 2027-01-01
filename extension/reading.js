@@ -351,33 +351,174 @@
         return { audio, duration, read, write, echo, release() { written = undefined; } };
     }
 
+    // A reading has no video deadline. Keep the original PCM as the sole
+    // speed-change source, and report positions in the original clip clock.
+    // A short gain ramp prevents a hard edge on pause, seek and rate changes.
+    function pcmPlayer(ctx, pcm, rate) {
+        const { sampleRate: sr, samples } = pcm;
+        const duration = samples.length / sr;
+        let offset = 0, started = 0, node, gain, timer;
+        function render(value) {
+            const data = root.CST_DUB_AUDIO.speechTempo(samples, sr, value);
+            const buffer = ctx.createBuffer(1, data.length, sr);
+            buffer.copyToChannel(data, 0);
+            return { buffer, scale: samples.length / data.length };
+        }
+        let { buffer, scale } = render(rate);
+        function position() {
+            return node ? Math.min(duration, offset + Math.max(0, ctx.currentTime - started) * scale) : offset;
+        }
+        function halt() {
+            if (!node) return;
+            offset = position();
+            const at = ctx.currentTime;
+            clearInterval(timer);
+            node.onended = null;
+            gain.gain.cancelScheduledValues(at);
+            gain.gain.setValueAtTime(gain.gain.value, at);
+            gain.gain.linearRampToValueAtTime(0, at + .006);
+            node.stop(at + .007);
+            node = gain = null;
+        }
+        function start() {
+            const source = node = ctx.createBufferSource();
+            source.buffer = buffer;
+            gain = ctx.createGain();
+            source.connect(gain);
+            gain.connect(ctx.destination);
+            started = ctx.currentTime;
+            gain.gain.setValueAtTime(0, started);
+            gain.gain.linearRampToValueAtTime(el.volume, started + .006);
+            source.onended = () => {
+                if (source !== node) return;
+                clearInterval(timer);
+                node = gain = null;
+                offset = duration;
+                el.onended?.();
+            };
+            source.start(started, offset / scale);
+            timer = setInterval(() => el.ontimeupdate?.(), 130);
+        }
+        const el = {
+            duration, volume: 1,
+            get currentTime() { return position(); },
+            set currentTime(value) { offset = Math.max(0, Math.min(duration, value)); },
+            get playbackRate() { return rate; },
+            set playbackRate(value) {
+                if (value === rate) return;
+                const running = !!node;
+                // Do the expensive part while the previous clip is audible.
+                const next = render(value);
+                halt();
+                ({ buffer, scale } = next);
+                rate = value;
+                if (running) start();
+            },
+            pause: halt,
+            async play() {
+                if (ctx.state === "suspended") await ctx.resume();
+                if (!node && !el.disposed) start();
+            },
+            dispose() { el.disposed = true; halt(); buffer = null; }
+        };
+        return el;
+    }
+
+    // Chrome may allow media autoplay while the Web Audio context is still
+    // suspended. Feed the same preprocessed speech to a regular audio element
+    // then, with native speed control only for formats we cannot decode.
+    function readingClip(result, speed, ctx) {
+        const A = root.CST_DUB_AUDIO;
+        let bytes = A.base64ToBytes(result.audio), ratio = 1, sourceSeconds = 0;
+        if (A.decodeWav && A.speechTempo) {
+            try {
+                const pcm = A.decodeWav(bytes);
+                if (ctx?.state === "running" && pcm.samples.length) {
+                    try { return { audio: pcmPlayer(ctx, pcm, speed), ratio }; }
+                    catch { /* Fall back if this context cannot create the buffer. */ }
+                }
+                sourceSeconds = pcm.samples.length / pcm.sampleRate;
+                if (speed !== 1) {
+                    const data = A.speechTempo(pcm.samples, pcm.sampleRate, speed);
+                    if (data !== pcm.samples) {
+                        bytes = A.encodeWav(data, pcm.sampleRate);
+                        ratio = pcm.samples.length / data.length;
+                    }
+                }
+            } catch (err) {
+                if (err.code !== "wav_invalid") throw err;
+            }
+        }
+        const url = URL.createObjectURL(new Blob([bytes], { type: result.mimeType || "audio/wav" }));
+        try {
+            const audio = new Audio(url);
+            audio.preload = "auto";
+            audio.preservesPitch = true;
+            // Avoid even a tiny resampling request due to sample rounding.
+            audio.defaultPlaybackRate = audio.playbackRate = ratio === 1 ? speed : 1;
+            return { audio, url, ratio, sourceSeconds, original: sourceSeconds ? result : null };
+        } catch (err) { URL.revokeObjectURL(url); throw err; }
+    }
+
+    function discardClip(clip) {
+        if (!clip) return;
+        const audio = clip.audio;
+        audio.onloadedmetadata = audio.ontimeupdate = audio.onended = audio.onerror = null;
+        if (audio.dispose) audio.dispose();
+        else {
+            audio.pause();
+            audio.removeAttribute("src");
+            audio.load();
+            URL.revokeObjectURL(clip.url);
+        }
+    }
+
     function narrator({ rows, live, notify, send, settings, media, pending = () => true, tick = () => {}, sync = companion(() => null) }) {
-        let index = 0, part = 0, rev = 0, state = "idle", player, url, config, job, buffer;
+        let index = 0, part = 0, rev = 0, state = "idle", player, clip, config, job, ctx;
+        const ahead = [];
         const line = timeline(rows);
         let cursor = 0, speed = 1.25, custom = false;
         function setRate(value, chosen = true) {
             if (!speeds.includes(Number(value)) || !chosen && custom) return;
             custom = chosen;
+            if (speed === Number(value)) return;
             speed = Number(value);
-            if (player) player.playbackRate = speed;
+            if (clip?.original) {
+                // Rebuild the fallback WAV from its original once. Applying a
+                // second stretch to already processed speech damages consonants.
+                const offset = player.onloadedmetadata || !player.duration ? clip.offset :
+                    clamp(player.currentTime / player.duration);
+                const result = clip.original;
+                discardClip(clip);
+                player = clip = null;
+                play({ result, offset });
+            } else if (player) player.playbackRate = speed;
+            for (const item of ahead) {
+                if (!item.clip || item.rate === speed) continue;
+                if (item.clip.audio.dispose) {
+                    item.clip.audio.playbackRate = speed;
+                    item.rate = speed;
+                } else {
+                    discardClip(item.clip);
+                    item.clip = null;
+                }
+            }
+            if (state === "playing") fill();
             tick();
         }
         function reset() {
             rev++;
-            if (player) {
-                player.onloadedmetadata = player.ontimeupdate = player.onended = player.onerror = null;
-                player.pause();
-                player.removeAttribute("src");
-                player.load();
-                player = null;
-            }
-            if (url) URL.revokeObjectURL(url);
-            url = null;
+            discardClip(clip);
+            player = clip = null;
+            for (const item of ahead) discardClip(item.clip);
+            ahead.length = 0;
             if (job) send({ action: "ttsAbort", jobId: job }).catch(() => {});
-            job = buffer = null;
+            job = null;
         }
         function stop() {
             reset();
+            ctx?.close().catch(() => {});
+            ctx = null;
             state = "idle";
             index = part = cursor = 0;
             notify();
@@ -396,36 +537,71 @@
                 .catch(() => null).finally(() => { if (job === token) job = null; });
             return { i, k, promise };
         }
-        async function play() {
+        // One synthesis job at a time. A fast title can run out before a
+        // paragraph is ready, so stage up to three takes or about 8 s of speech.
+        function fill(warming = false) {
+            const prepare = root.CST_DUB_AUDIO?.speechTempo;
+            if (job || !live() || (!warming && state !== "playing") ||
+                ahead.length >= (prepare ? 3 : 1)) return;
+            const seconds = ahead.reduce((n, x) => n + rows[x.i].lengths[x.k], 0);
+            if (seconds >= 8 * speed) return;
+            const last = ahead.at(-1);
+            const entry = load(...(last ? nextStep(last.i, last.k) : nextStep(index, part)));
+            if (!entry) return;
+            ahead.push(entry);
+            if (!prepare) return;
+            entry.promise.then(result => {
+                if (!ahead.includes(entry) || !live() || !result?.audio) return;
+                try {
+                    entry.clip = readingClip(result, speed, ctx);
+                    entry.rate = speed;
+                    const length = entry.clip.sourceSeconds || entry.clip.audio.duration * entry.clip.ratio;
+                    if (Number.isFinite(length) && length > 0) rows[entry.i].lengths[entry.k] = length;
+                } catch { return; } // Retry decoding at consumption.
+                fill();
+            });
+        }
+        async function play(replacement) {
             const id = ++rev;
             const valid = () => id === rev && live();
             let offset;
-            [index, part, offset] = line.locate(cursor);
-            for (const el of media()) el.pause();
+            if (replacement) {
+                offset = replacement.offset;
+                cursor = line.position(index, part, offset);
+            } else {
+                [index, part, offset] = line.locate(cursor);
+                for (const el of media()) el.pause();
+                if (!ahead[0]?.clip) {
+                    state = "loading";
+                    notify();
+                }
+            }
             sync.write(cursor, true);
-            state = "loading";
-            notify();
+            if (!ctx && root.AudioContext && root.CST_DUB_AUDIO?.speechTempo) {
+                try { ctx = new root.AudioContext(); } catch { /* Native fallback. */ }
+            }
             try {
                 config ||= await settings();
                 if (!valid()) return;
                 if (!rows[index].value) { state = pending() ? "waiting" : "idle"; notify(); return; }
-                [index, part, offset] = line.locate(cursor);
-                const current = buffer?.i === index && buffer.k === part ? buffer : load(index, part);
-                buffer = null;
-                const result = await current.promise;
-                if (!valid()) return;
+                if (!replacement) [index, part, offset] = line.locate(cursor);
+                const current = replacement || ahead.shift() || load(index, part);
+                const result = replacement ? replacement.result : await current.promise;
+                if (!valid()) { discardClip(current.clip); return; }
                 if (!result?.audio) throw Error("voice");
-                const bytes = root.CST_DUB_AUDIO.base64ToBytes(result.audio);
-                url = URL.createObjectURL(new Blob([bytes], { type: result.mimeType || "audio/wav" }));
-                const audio = player = new Audio(url);
+                if (current.clip && current.rate !== speed) {
+                    discardClip(current.clip);
+                    current.clip = null;
+                }
+                clip = current.clip || readingClip(result, speed, ctx);
+                clip.offset = offset;
+                const audio = player = clip.audio;
                 audio.volume = Math.max(0, Math.min(1, config.dubVolume ?? 1));
-                audio.preservesPitch = true;
-                audio.defaultPlaybackRate = audio.playbackRate = speed;
                 const [i, k] = nextStep(index, part);
                 const ready = () => {
                     if (!valid() || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
                     audio.onloadedmetadata = null;
-                    rows[index].lengths[part] = audio.duration;
+                    rows[index].lengths[part] = audio.duration * clip.ratio;
                     if (offset) audio.currentTime = Math.min(offset * audio.duration, Math.max(0, audio.duration - .02));
                     tick();
                 };
@@ -439,8 +615,8 @@
                 };
                 audio.onended = () => {
                     if (!valid()) return;
-                    URL.revokeObjectURL(url);
-                    player = url = null;
+                    discardClip(clip);
+                    player = clip = null;
                     if (i === rows.length) {
                         reset();
                         cursor = 1;
@@ -453,6 +629,19 @@
                     play();
                 };
                 audio.onerror = () => { if (valid()) { reset(); state = "error"; notify(); } };
+                if (state === "paused" || state === "blocked") return;
+                const sourceSeconds = clip.sourceSeconds || (audio.dispose ? audio.duration : 0);
+                if (sourceSeconds && state === "loading" && !ahead.length && speed > 1 &&
+                    (1 - offset) * sourceSeconds < 2 * speed) {
+                    fill(true);
+                    if (ahead.length) {
+                        // Bound cold-start latency even if synthesis stalls.
+                        let timer;
+                        await Promise.race([ahead[0].promise, new Promise(r => { timer = setTimeout(r, 1000); })]);
+                        clearTimeout(timer);
+                        if (!valid()) return;
+                    }
+                }
                 try {
                     await audio.play();
                 } catch (e) {
@@ -466,7 +655,7 @@
                 sync.write(cursor, true);
                 state = "playing";
                 notify();
-                buffer = load(i, k);
+                fill();
             } catch {
                 if (valid()) { reset(); state = "error"; notify(); }
             }
@@ -515,7 +704,7 @@
                 state = "playing";
                 notify();
                 player.play().then(() => {
-                    if (id === rev && live() && !buffer) buffer = load(...nextStep(index, part));
+                    if (id === rev) fill();
                 }).catch(e => {
                     if (id !== rev || !live()) return;
                     if (e?.name === "NotAllowedError") state = "blocked";
@@ -532,7 +721,10 @@
         return { toggle, jump, seek, stop, follow, setRate, changeVoice, times: f => line.times(f),
             get cursor() { return cursor; }, get rate() { return speed; },
             get index() { return index; }, get state() { return state; },
-            progress() { if (state === "waiting" && rows[index]?.value) play(); } };
+            progress() {
+                if (state === "waiting" && rows[index]?.value) play();
+                else fill();
+            } };
     }
 
     const styles = `
