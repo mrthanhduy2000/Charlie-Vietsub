@@ -327,7 +327,7 @@ async function countPromptTokens(model, apiKey, body) {
         });
         if (!res.ok) return 0;
         const d = await res.json().catch(() => null);
-        return Math.max(0, Math.round(Number(d && d.totalTokens) || 0));
+        return tokenCount(d?.totalTokens) ?? 0;
     } catch (e) {
         return 0;
     } finally {
@@ -380,8 +380,7 @@ async function geminiCall(model, apiKey, body, policy = {}) {
         } catch (e) {
             if (timedOut) {
                 err = new GeminiError("timeout", `${model}: ${ERROR_TEXT.timeout} (${Math.round(timeoutMs / 1000)} giây)`);
-                // A request dropped by our own timer still runs to the end at Google and is billed;
-                // the answer never arrives, so the caller estimates its tokens (null data)
+                // A timeout may still incur a charge. Record an estimate until the response arrives.
                 if (policy.onBilled) policy.onBilled(null);
                 if (keepLate) {
                     const cap = setTimeout(() => controller.abort(), LATE_WAIT_MS);
@@ -574,21 +573,56 @@ let unitSchemaUnsupported = false;
 // this prompt shape measures (mostly Vietnamese instructions, ~3 characters a token) and follow
 // the real counts of this session's answered calls, so an estimate tracks the actual prompt.
 const tokenRatio = { prompt: 3, outPerSrc: 0.5 };
-function usageOf(data, promptChars, srcChars) {
-    const u = (data && data.usageMetadata) || {};
-    const real = !!u.promptTokenCount;
-    const thoughts = u.thoughtsTokenCount || 0;
-    const out = data ? (u.candidatesTokenCount != null ? u.candidatesTokenCount : Math.ceil(responseText(data).length / 3)) : 0;
-    if (real && promptChars > 200) tokenRatio.prompt = tokenRatio.prompt * 0.8 + (promptChars / u.promptTokenCount) * 0.2;
-    if (real && srcChars > 40) tokenRatio.outPerSrc = tokenRatio.outPerSrc * 0.8 + ((out + thoughts) / srcChars) * 0.2;
-    return {
-        in: u.promptTokenCount || Math.ceil(promptChars / tokenRatio.prompt),
-        // promptTokenCount includes the part Google served from its implicit cache (billed lower)
-        cached: Math.min(u.cachedContentTokenCount || 0, u.promptTokenCount || 0),
-        out: data ? out : Math.ceil(srcChars * tokenRatio.outPerSrc) + 20,
-        thoughts,
-        estimated: !real
-    };
+function tokenCount(value) {
+    if (typeof value === "string" && /^\d+$/.test(value)) value = Number(value);
+    return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function usageOf(data, promptChars, srcChars, imageTokens = 0, countedPrompt) {
+    const u = data?.usageMetadata || {};
+    const total = tokenCount(u.totalTokenCount);
+    const tool = tokenCount(u.toolUsePromptTokenCount) ?? 0;
+    const cached = tokenCount(u.cachedContentTokenCount) ?? 0;
+    let prompt = tokenCount(u.promptTokenCount) ?? countedPrompt;
+    let out = tokenCount(u.candidatesTokenCount);
+    let thoughts = tokenCount(u.thoughtsTokenCount);
+    let estimated = ["promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount",
+        "cachedContentTokenCount", "toolUsePromptTokenCount", "totalTokenCount"]
+        .some(k => u[k] != null && tokenCount(u[k]) == null);
+
+    // Cached tokens are inside the prompt. Tool prompts are separate input.
+    // Only recover a missing component when the remainder is non-negative.
+    // With neither output field, the combined output is still billable at one rate.
+    if (total != null) {
+        if (prompt == null && out != null && total >= tool + out + (thoughts ?? 0) + cached) {
+            prompt = total - tool - out - (thoughts ?? 0);
+            // Without a thinking count, the input/output split is uncertain.
+            if (thoughts == null) estimated = true;
+        }
+        if (prompt != null) {
+            const generated = total - prompt - tool;
+            if (generated < (out ?? 0) + (thoughts ?? 0)) estimated = true;
+            else if (out == null) out = generated - (thoughts ?? 0);
+            else if (thoughts == null) thoughts = generated - out;
+            else if (generated !== out + thoughts) estimated = true;
+        }
+    }
+    thoughts ??= 0;
+    if (prompt == null || out == null || cached > prompt) estimated = true;
+    const input = prompt ?? Math.max(cached, Math.ceil(promptChars / tokenRatio.prompt) + imageTokens);
+    if (out == null) {
+        out = data ? Math.ceil(responseText(data).length / 3) : Math.ceil(srcChars * tokenRatio.outPerSrc) + 20;
+    }
+    // Learn only from complete text usage. Image tokens would skew the prompt ratio.
+    if (!estimated && !imageTokens && prompt > 0 && promptChars > 200) {
+        const ratio = promptChars / prompt;
+        if (ratio > 1 && ratio < 8) tokenRatio.prompt = tokenRatio.prompt * 0.8 + ratio * 0.2;
+    }
+    if (!estimated && srcChars > 40) {
+        const ratio = (out + thoughts) / srcChars;
+        if (ratio > 0.05 && ratio < 5) tokenRatio.outPerSrc = tokenRatio.outPerSrc * 0.8 + ratio * 0.2;
+    }
+    return { in: input + tool, cached: Math.min(cached, input), out, thoughts, estimated };
 }
 
 // retries: geminiCall's retries for a 5xx / network error. The first model of a chain gets 2; a model
@@ -654,9 +688,9 @@ async function callGeminiUnit(req, apiKey, model, retries = 2, bill = null, onLa
     // bill(usage, replaces, late): replaces is a charge this one corrects; late marks an answer that
     // came after the timeout. The prompt of a timed-out request is then counted exactly by Google's
     // token counter, so only its output stays an estimate until (unless) the answer arrives.
-    let estimate = null, body = null;
+    let estimate = null, body = null, billedUsage = null;
     const onBilled = bill && (data => {
-        const u = usageOf(data, sys.length + user.length, srcChars);
+        const u = billedUsage = usageOf(data, sys.length + user.length, srcChars);
         bill(u);
         if (data) return;
         estimate = u;
@@ -669,7 +703,12 @@ async function callGeminiUnit(req, apiKey, model, retries = 2, bill = null, onLa
         });
     });
     const onLate = (bill || onLateAnswer) && (data => {
-        if (bill && estimate) { const was = estimate; estimate = null; bill(usageOf(data, sys.length + user.length, srcChars), was, true); }
+        if (bill && estimate) {
+            const was = estimate;
+            estimate = null;
+            const counted = was.promptCounted ? was.in : undefined;
+            bill(usageOf(data, sys.length + user.length, srcChars, 0, counted), was, true);
+        }
         if (onLateAnswer) {
             let answer = null;
             try { answer = readUnitAnswer(data, req, allowed); } catch (e) { /* unusable: nothing to keep */ }
@@ -708,7 +747,7 @@ async function callGeminiUnit(req, apiKey, model, retries = 2, bill = null, onLa
             if (e.cutOff && maxTokens < 8192) { maxTokens = Math.min(8192, maxTokens * 2); continue; }
             throw e;
         }
-        const usage = usageOf(data, 0, 0);
+        const usage = billedUsage || usageOf(data, sys.length + user.length, srcChars);
         return {
             ...answer,
             engine: "gemini",
@@ -752,7 +791,7 @@ function usagePatch(model, u) {
     return { trUsd: usd, trCalls: 1, inTok: u.in, outTok: out, thoughtTok: u.thoughts, cachedTok: u.cached, estCalls: u.estimated ? 1 : 0, estUsd: u.estimated ? usd : 0 };
 }
 // prev: the estimate charged when this request timed out; its late answer replaces it
-// (lateCalls counts those, so the card can say how many estimates became real numbers)
+// (lateCalls counts those, so the card can say how many late answers arrived)
 let counterEpoch = 0;
 const chargeOrigins = new WeakMap();
 function trackText(meta, model, u, prev, late = true) {
@@ -764,10 +803,32 @@ function trackText(meta, model, u, prev, late = true) {
     if (prev) {
         const was = usagePatch(model, prev);
         for (const k of Object.keys(patch)) patch[k] -= was[k];
-        if (late) patch.lateCalls = 1;
-        else patch.countedCalls = 1;
+        if (late) {
+            patch.lateCalls = 1;
+            if (prev.promptCounted && !u.estimated) patch.countedCalls = -1;
+        } else patch.countedCalls = 1;
     }
     track(meta, patch, model, origin);
+}
+// Also reconcile late API checks and screen readings. A late answer replaces
+// the same request, including its original day and reset epoch.
+function textBilling(meta, model, promptChars, srcChars, imageTokens = 0, minOutput = 0) {
+    let estimate;
+    return {
+        onBilled(data) {
+            const u = usageOf(data, promptChars, srcChars, imageTokens);
+            if (!data) {
+                u.out = Math.max(u.out, minOutput);
+                estimate = u;
+            }
+            trackText(meta, model, u);
+        },
+        onLate(data) {
+            if (!estimate) return;
+            trackText(meta, model, usageOf(data, promptChars, srcChars, imageTokens), estimate);
+            estimate = null;
+        }
+    };
 }
 // Spend per day, by the machine's own calendar like "Hôm nay" (2.5.6). Until 2.5.5 it was keyed by
 // Google's billing day (Pacific time, 14 to 15 hours behind Vietnam), so this morning's spend sat
@@ -2025,7 +2086,7 @@ async function handleTestKey(req) {
                 contents: [{ parts: [{ text: "Dịch sang tiếng Việt, chỉ trả bản dịch: 'Artificial Intelligence'" }] }],
                 generationConfig: { maxOutputTokens: 40, temperature: 0.1 }
             }, { timeoutMs: 15000, retries: 1, reserve: () => reserveText({}, model, 30, 40, true),
-                onBilled: data => trackText({}, model, usageOf(data, 80, 25)) });
+                ...textBilling({}, model, 80, 25) });
             return { ok: true, model, sample: responseText(data).trim(), latency: Date.now() - t0, skipped: tried.slice(0, -1) };
         } catch (e) {
             if (e.type !== "not_found" && e.type !== "unavailable_for_key") return { ok: false, model, errorType: e.type, error: e.message, skipped: tried.slice(0, -1) };
@@ -2311,11 +2372,7 @@ async function handleReadScreenText(req) {
         tried.add(model);
         const budget = await budgetState(meta, COST.estimateTextCost(model, Math.ceil(promptChars / 3.5) + SCREEN_IMAGE_TOKENS, 120));
         if (!budget.allowed || budget.runaway) return { ok: false, reason: "budget" };
-        const onBilled = d => {
-            const u = usageOf(d, promptChars, 0);
-            if (!d) { u.in += SCREEN_IMAGE_TOKENS; u.out = Math.max(u.out, 120); }
-            trackText(meta, model, u);
-        };
+        const billing = textBilling(meta, model, promptChars, 0, SCREEN_IMAGE_TOKENS, 120);
         const generationConfig = { temperature: 0, maxOutputTokens: 1024, responseMimeType: "application/json", responseSchema: SCREEN_SCHEMA };
         const thinking = thinkingConfigFor(model);
         if (thinking) generationConfig.thinkingConfig = thinking;
@@ -2326,7 +2383,7 @@ async function handleReadScreenText(req) {
         };
         try {
             const reserve = () => reserveText(meta, model, Math.ceil(promptChars / 3.5) + SCREEN_IMAGE_TOKENS, 120);
-            const data = await geminiCall(model, cfg.geminiApiKey, body, { timeoutMs: 12000, retries: 1, onBilled, reserve });
+            const data = await geminiCall(model, cfg.geminiApiKey, body, { timeoutMs: 12000, retries: 1, ...billing, reserve });
             return { ok: true, model, ...readScreenAnswer(data) };
         } catch (e) {
             if (e.type === "invalid" && /thinking/i.test(e.message) && thinking) { noThinkingCfg.add(model); tried.delete(model); continue; }

@@ -4,6 +4,14 @@
 (function (root) {
     const HISTORY = [
         {
+            v: "3.5.2", luc: "02/01/2027", ten: "Đối chiếu token và chi phí Gemini",
+            y: [
+                "Cập nhật giá Gemini 3.8 Flash từ ngày 01/01/2027. Giữ nguyên chi phí đã lưu.",
+                "Đối chiếu tổng token với đầu vào, đầu ra và phần suy nghĩ. Đánh dấu những lượt còn phải ước tính.",
+                "Cập nhật lại chi phí khi Google trả kết quả muộn và hiển thị rõ cả các khoản dưới một đồng."
+            ]
+        },
+        {
             v: "3.5.1", luc: "02/01/2027", ten: "Đổi tốc độ mượt hơn khi Chrome dùng trình phát dự phòng",
             y: [
                 "Charlie luôn dùng âm thanh ban đầu để đổi tốc độ cho giọng đọc WAV, giữ đúng vị trí nghe và trạng thái tạm dừng. Không tạo lại giọng hay tăng tốc hai lần trên cùng một đoạn.",

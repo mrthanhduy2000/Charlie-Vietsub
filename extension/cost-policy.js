@@ -6,8 +6,7 @@
 // DANH MỤC MODEL DUY NHẤT của tiện ích: trang Cài đặt, service worker, lồng tiếng,
 // bước chuyển đổi cài đặt cũ và kiểm thử đều đọc từ đây (không ghi tên model ở nơi khác).
 // Kiểm tra theo tài liệu chính thức Gemini API (trang Models, Pricing, Deprecations
-// cập nhật 16 đến 17/09/2026). Không lưu số tiền trong code (giá có thể đổi): chỉ lưu
-// THỨ TỰ giá (costRank, 1 = rẻ nhất) để chính sách lùi model không bao giờ lén lên model đắt hơn.
+// Routing uses costRank. Standard paid rates below are for estimates and budget checks.
 // ============================================================
 (function (root) {
     "use strict";
@@ -15,7 +14,7 @@
     // access "restricted": model còn hoạt động nhưng Google không cấp cho API key / dự án MỚI
     //   (API trả 404 "no longer available to new users"). Chỉ dùng khi key này gọi được thật.
     // shutdown / replacement: lịch ngừng hỗ trợ theo trang Deprecations.
-    // estPrice: USD per 1M tokens, paid tier, text input (Pricing page re-checked 2026-09-29; output
+    // estPrice: USD per 1M tokens, paid tier, text input (Standard translation rates re-checked 2027-01-02; output
     //   includes thinking tokens; cache: the rate of input served from Google's implicit cache).
     //   Only for the cost estimate and budget, no other decision.
     const TRANSLATION_MODELS = [
@@ -23,7 +22,7 @@
         { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite", hint: "rẻ, mọi API key đều dùng được", costRank: 2, shutdown: "2027-05-07", replacement: "gemini-3.5-flash-lite", estPrice: { in: 0.25, out: 1.50, cache: 0.025 } },
         { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", hint: "hiểu ngữ cảnh tốt hơn, đắt hơn", costRank: 3, estPrice: { in: 0.30, out: 2.50, cache: 0.03 } },
         // Flash thế hệ 3 mặc định "suy nghĩ" mức trung bình (token suy nghĩ tính như đầu ra) -> hạ xuống thấp
-        { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", hint: "hiểu sâu nhất, đắt nhất", costRank: 4, thinkingLevel: "low", estPrice: { in: 0.75, out: 3.75, cache: 0.075 } }
+        { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", hint: "hiểu sâu nhất, đắt nhất", costRank: 4, thinkingLevel: "low", estPrice: { in: 1.50, out: 7.50, cache: 0.15 } }
     ];
     const TTS_MODELS = [
         { id: "gemini-2.5-flash-preview-tts", label: "Gemini 2.5 Flash TTS", costRank: 1, access: "restricted", estPrice: { in: 0.50, out: 10.00 } },
@@ -229,9 +228,9 @@
     // generation ("3.1" + "flash-lite"; a newer generation takes the dearest of its kind). A model
     // of no known kind (a Pro, say) has no price here: PRICE_UNKNOWN is only a placeholder and the
     // Settings card says the amount may be low. how: "exact" | "variant" | "family" | "unknown".
-    const PRICES_CHECKED = "2026-09-29";
+    const PRICES_CHECKED = "2027-01-02";
     const PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing";
-    const PRICE_UNKNOWN = { in: 0.75, out: 3.75 };
+    const PRICE_UNKNOWN = { in: 1.50, out: 7.50 };
     function priceOf(id) {
         const exact = findModel(id);
         if (exact && exact.estPrice) return { price: exact.estPrice, how: "exact", base: exact.id };
@@ -250,7 +249,10 @@
     // cachedTok: the part of inTok Google served from its implicit cache, billed at p.cache
     function estimateTextCost(model, inTok, outTok, cachedTok = 0) {
         const p = priceOf(model).price;
-        const cached = Math.min(cachedTok || 0, inTok);
+        const safe = n => Number.isFinite(n) && n > 0 ? n : 0;
+        inTok = safe(inTok);
+        outTok = safe(outTok);
+        const cached = Math.min(safe(cachedTok), inTok);
         return ((inTok - cached) * p.in + cached * (p.cache != null ? p.cache : p.in) + outTok * p.out) / 1e6;
     }
     function estimateTtsCost(model, textChars, audioSec) {
@@ -284,11 +286,11 @@
     // Enough digits that a single call (~0.0005 USD, ~13 đ) never shows as 0
     function formatUsd(usd) {
         const a = Math.abs(usd || 0);
-        return `${viNumber(usd || 0, a === 0 ? 0 : a >= 100 ? 0 : a >= 1 ? 2 : a >= 0.01 ? 3 : 4)} USD`;
+        return `${viNumber(usd || 0, a === 0 ? 0 : a >= 100 ? 0 : a >= 1 ? 2 : a >= 0.01 ? 3 : a >= 0.0001 ? 4 : 9)} USD`;
     }
     function formatVnd(vnd) {
         const a = Math.abs(vnd || 0);
-        return `${viNumber(vnd || 0, a === 0 || a >= 100 ? 0 : 1)} đ`;
+        return `${viNumber(vnd || 0, a === 0 || a >= 100 ? 0 : a >= 0.1 ? 1 : 5)} đ`;
     }
     // { usd, vnd, text }: text puts đồng first, USD in brackets
     function money(usd, opts) {
