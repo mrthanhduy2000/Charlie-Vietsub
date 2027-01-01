@@ -1,5 +1,9 @@
 # Handoff for 3.5.4
 
+## Offline UI measurements
+- Linux Chrome exercises both real pages with synthetic storage. The dedicated
+  test workflow can emit fixture screenshots on a [ui-proof] push.
+
 ## UI and interaction
 - The subtitle editor shares one preview node between the normal and modal view.
   images/preview-lake.webp is packaged locally. Test backgrounds never save.

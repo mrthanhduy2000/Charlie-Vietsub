@@ -85,3 +85,173 @@ test("settings reflow keeps the picker, preview and actions visible at phone and
     }
     t.diagnostic(results.length + " viewport widths, minimum unused font space " + Math.min(...results.map(r => r.spare)) + " px");
 });
+
+// Use the installed Linux test runner's isolated Chrome. No account, ports, network
+// calls, customer profile, extension install or external fonts are involved.
+test("interactive Chrome audit of settings, search and popup at actual viewport heights", { timeout: 90000 }, async t => {
+    const binary = process.platform === "linux" && "/usr/bin/google-chrome";
+    if (!binary || !fs.existsSync(binary) || typeof WebSocket === "undefined") return t.skip("Linux Chrome and Node 22 required");
+    const { execFileSync, spawn } = require("node:child_process");
+    const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "charlie-ui-"));
+    const url = require("node:url").pathToFileURL;
+    const base = url(path.resolve(__dirname, "..") + path.sep).href;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const chrome = spawn(binary, ["--headless", "--no-first-run", "--disable-extensions", "--disable-background-networking",
+        "--host-resolver-rules=MAP * ~NOTFOUND", "--hide-scrollbars", "--user-data-dir=" + root, "--remote-debugging-pipe", "about:blank"],
+        { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+    t.after(async () => {
+        chrome.kill();
+        await wait(300);
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+    });
+    let seq = 0, sessionId, buffer = "";
+    const pending = new Map();
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+        const id = ++seq;
+        const timer = setTimeout(() => { pending.delete(id); reject(Error(method + " timed out")); }, 12000);
+        pending.set(id, value => { clearTimeout(timer); value.error ? reject(Error(value.error.message)) : resolve(value.result); });
+        chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0");
+    });
+    chrome.stdio[4].setEncoding("utf8").on("data", bytes => {
+        buffer += bytes;
+        let at;
+        while ((at = buffer.indexOf("\0")) !== -1) {
+            const message = JSON.parse(buffer.slice(0, at));
+            buffer = buffer.slice(at + 1);
+            pending.get(message.id)?.(message);
+            pending.delete(message.id);
+        }
+    });
+    const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+    sessionId = (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
+    await send("Page.enable");
+    await send("Performance.enable");
+    const evaluate = async expression => {
+        const reply = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+        if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description || reply.exceptionDetails.text);
+        return reply.result.value;
+    };
+    const setSize = (width, height, deviceScaleFactor = 1) =>
+        send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: false });
+    const sizes = [[320,568],[376,600],[620,700],[621,700],[800,600],[801,600],[1024,768],[1080,720],[1081,720],
+        [1160,760],[1280,800],[1440,900],[1470,956],[1920,1080]];
+    const seed = () => {
+        localStorage.setItem("cstUiTheme", "dark");
+        localStorage.setItem("cst_extension_storage_v8", JSON.stringify({ uiTheme: "dark", subStyle: { fontFamily: "system" },
+            dubEnabled: true, dubLocalVoice: "Kim Thanh", geminiApiKey: "offline-fixture", dualMode: true }));
+        window.issues = [];
+        for (const name of ["error","unhandledrejection"]) addEventListener(name, e => issues.push(e.message || String(e.reason)));
+    };
+    const fixture = () => {
+        const status = { site: "youtube", title: "Từ ý tưởng đến sản phẩm đầu tiên", active: true,
+            busy: false, xong: 64, tong: 100, dub: { on: true, voice: "Kim Thanh" } };
+        chrome.tabs.query = async () => [{ id: 1, url: "https://www.youtube.com/watch?v=example", title: status.title }];
+        chrome.tabs.sendMessage = async () => status;
+        const post = chrome.runtime.sendMessage.bind(chrome.runtime);
+        chrome.runtime.sendMessage = (msg, cb) => {
+            if (msg.action !== "localTtsStatus") return post(msg, cb);
+            const ok = { ok: true, running: true };
+            if (cb) cb(ok);
+            return Promise.resolve(ok);
+        };
+        const observer = new MutationObserver(() => {
+            if (document.querySelector("#saveStatus.show") || document.getElementById("nowTitle")?.textContent === status.title) {
+                window.interactiveAt = performance.now();
+                observer.disconnect();
+            }
+        });
+        observer.observe(document.documentElement, { childList: true, attributes: true, subtree: true });
+    };
+    const stats = async () => {
+        const values = Object.fromEntries((await send("Performance.getMetrics")).metrics.map(m => [m.name, m.value]));
+        return { nodes: values.Nodes, listeners: values.JSEventListeners, heap: Math.round(values.JSHeapUsedSize / 1024),
+            task: Math.round(values.TaskDuration * 1000), dom: await evaluate("document.getElementsByTagName('*').length") };
+    };
+    // A release reviewer can request compact fixture images explicitly on a test push.
+    // Only these generated test pages are captured, never the developer's browser.
+    const proof = process.env.GITHUB_WORKFLOW === "test" && process.env.GITHUB_EVENT_NAME === "push" &&
+        execFileSync("git", ["log", "-1", "--format=%B"], { encoding: "utf8" }).includes("[ui-proof]");
+    async function capture(name) {
+        if (!proof) return;
+        await wait(260);
+        const { data } = await send("Page.captureScreenshot", { format: "jpeg", quality: 74 });
+        for (let start = 0; start < data.length; start += 3800) {
+            t.diagnostic("UI-JPEG " + name + " " + start + " " + data.slice(start, start + 3800));
+        }
+    }
+    for (const page of ["options", "popup"]) {
+        const file = path.join(root, page + ".html");
+        const shim = '<script src="chrome-shim.js"></script>';
+        const html = R(page + ".html").replace("<head>", '<head><base href="' + base + '"><script>(' + seed + ')()</script>')
+            .replace(shim, shim + "<script>(" + fixture + ")()</script>");
+        fs.writeFileSync(file, html);
+        const popup = page === "popup";
+        await setSize(...(popup ? [376,600] : [1280,800]));
+        const ready = [];
+        for (let run = 0; run < 6; run++) {
+            const target = url(file).href + "?run=" + run;
+            await send("Page.navigate", { url: target });
+            let ms;
+            for (let retry = 0; retry < 120 && !ms; retry++) {
+                await wait(25);
+                ms = await evaluate("location.href===" + JSON.stringify(target) + " && window.interactiveAt").catch(() => null);
+            }
+            if (!ms) t.diagnostic(JSON.stringify(await evaluate("[document.readyState,window.issues]")));
+            assert.ok(ms, page + " did not become interactive");
+            ready.push(+ms.toFixed(1));
+        }
+        const initial = await stats();
+        await wait(500);
+        const idle = await stats();
+        await capture(page + "-dark");
+        const measurements = [];
+        for (const [w,h] of popup ? [[320,568],[360,600],[376,600],[400,600]] : sizes) {
+            await setSize(w,h);
+            const item = await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>{' +
+                'const p=document.getElementById("previewContainer")?.getBoundingClientRect();' +
+                'r([innerWidth,innerHeight,document.documentElement.scrollWidth-innerWidth,Math.round(p?.width||0),Math.round(p?.height||document.body.scrollHeight)])})))');
+            measurements.push(item);
+        }
+        t.diagnostic("UI-SUMMARY " + JSON.stringify({ page, ready, initial, idle, measurements, errors: await evaluate("issues") }));
+        assert.deepEqual(await evaluate("issues"), []);
+        await setSize(...(popup ? [376,600] : [1280,800]));
+        await evaluate('document.documentElement.dataset.theme="light"');
+        if (popup) continue;
+        await capture("options-light");
+        const run = async () => {
+            const byId = id => document.getElementById(id), sample = [], delay = [], hits = [];
+            const dialog = byId("settingsFinder"), input = byId("finderInput");
+            for (let i = 0; i < 40; i++) {
+                byId("openFinder").click();
+                input.value = ["Giãn dòng", "Vàng ấm", "Dễ đọc", "Bo góc", "Độ đậm chữ"][i % 5];
+                const start = performance.now();
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+                byId("finderList").getBoundingClientRect();
+                sample.push(performance.now() - start);
+                if (i < 5) {
+                    byId("finderList").querySelector("button")?.click();
+                    await new Promise(resolve => requestAnimationFrame(resolve));
+                    hits.push(document.activeElement.id);
+                }
+                if (dialog.open) dialog.close();
+            }
+            for (let i = 0; i < 40; i++) {
+                const start = performance.now();
+                byId(i % 2 ? "smallerSize" : "largerSize").click();
+                byId("previewBox").getBoundingClientRect();
+                delay.push(performance.now() - start);
+            }
+            for (let i = 0; i < 20; i++) {
+                byId("zoomPreview").click();
+                byId("cinema").close();
+                await new Promise(resolve => requestAnimationFrame(resolve));
+            }
+            const p95 = arr => +arr.sort((a,b) => a-b)[Math.ceil(arr.length * .95)-1].toFixed(2);
+            return { search: p95(sample), change: p95(delay), hits, focus: document.activeElement.id };
+        };
+        const interaction = await evaluate("(" + run + ")()");
+        await wait(350);
+        await send("HeapProfiler.collectGarbage");
+        t.diagnostic("UI-TIMING " + JSON.stringify({ interaction, final: await stats() }));
+    }
+});
